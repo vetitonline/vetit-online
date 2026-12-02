@@ -2,8 +2,9 @@ import test from 'node:test';
 import {createServer} from 'node:net';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {networkInterfaces} from 'node:os';
 import assert from 'node:assert/strict';
-import {phonePreviewPlan} from '../scripts/start-phone-preview.mjs';
+import {phonePreviewPlan, parsePhonePreviewArgs as parsePhonePreviewArgsForTest} from '../scripts/start-phone-preview.mjs';
 test('Windows-compatible preview uses fixture-only session settings and offline Expo Go', () => {
   const plan = phonePreviewPlan('192.168.1.20');
   assert.equal(plan.origin, 'http://192.168.1.20:4324');
@@ -26,7 +27,11 @@ test('CLI dry run starts no services and invalid input fails before launching', 
   assert.equal(run(['--host', '192.168.1.20', '--unexpected']).status, 1);
 });
 
-test('occupied fixture port fails safely before Metro without stopping existing processes', async () => {
+test('occupied fixture port fails safely before Metro without stopping existing processes', async t => {
+  const address = Object.values(networkInterfaces()).flatMap(rows => rows ?? []).find(row => {
+    try {return !row.internal && Boolean(phonePreviewPlan(row.address));} catch {return false;}
+  })?.address;
+  if (!address) {t.skip('This runner has no private interface for a phone preview.'); return;}
   const server = createServer();
   let owned = false;
   await new Promise((resolve, reject) => {
@@ -34,7 +39,7 @@ test('occupied fixture port fails safely before Metro without stopping existing 
     server.listen(4324, '0.0.0.0', () => {owned = true; resolve();});
   });
   try {
-    const result = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/start-phone-preview.mjs', import.meta.url)), '--host', '192.168.1.20'], {encoding: 'utf8', timeout: 15000});
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/start-phone-preview.mjs', import.meta.url)), '--host', address], {encoding: 'utf8', timeout: 15000});
     assert.equal(result.status, 1);
     assert.match(result.stderr, /already in use/);
     assert.doesNotMatch(result.stdout, /scan the Expo Go/);
@@ -49,7 +54,8 @@ test('changed Wi-Fi address is selected only when unambiguous', async () => {
   assert.throws(() => resolvePhoneHost('auto', {}), /No private IPv4/);
   assert.throws(() => resolvePhoneHost('auto', {WiFi: [iface('192.168.50.35')], Ethernet: [iface('10.0.0.2')]}), /Multiple private adapters/);
   assert.throws(() => resolvePhoneHost('auto', {public: [iface('8.8.8.8')]}), /No private IPv4/);
-  assert.equal(resolvePhoneHost('192.168.50.35', {}), '192.168.50.35');
+  assert.equal(resolvePhoneHost('192.168.50.35', {WiFi: [iface('192.168.50.35')]}), '192.168.50.35');
+  assert.throws(() => resolvePhoneHost('192.168.1.35', {WiFi: [iface('192.168.50.35')]}), /not assigned/);
 });
 
 test('CLI options keep LAN defaults and permit a separate Metro port without port collision', async () => {
@@ -59,4 +65,10 @@ test('CLI options keep LAN defaults and permit a separate Metro port without por
   assert.deepEqual(phonePreviewPlan('192.168.50.35', {port: 8090}).args, ['start', '--offline', '--go', '--port', '8090']);
   for (const args of [['--port'], ['--port', 'abc'], ['--host', '--check'], ['--check', '--check'], ['--host', 'auto', '--host', 'auto']]) assert.throws(() => parsePhonePreviewArgs(args));
   for (const port of [4324, 80, 65536, NaN, 8090.5]) assert.throws(() => phonePreviewPlan('192.168.50.35', {port}));
+});
+
+test('clean restart changes only generated Metro cache, keeping fixture and SDK arguments', () => {
+  const options = parsePhonePreviewArgsForTest(['--clear', '--host', '192.168.1.35']);
+  assert.equal(options.clear, true);
+  assert.deepEqual(phonePreviewPlan('192.168.1.35', {clear: options.clear}).args, ['start', '--offline', '--go', '--clear']);
 });

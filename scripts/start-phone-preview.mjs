@@ -4,18 +4,23 @@ import {existsSync} from 'node:fs';
 import {networkInterfaces} from 'node:os';
 import {resolveMobileApiBase} from '../src/lib/supabase/test-endpoints.js';
 
-export function phonePreviewPlan(host, {port = 8081} = {}) {
+export function phonePreviewPlan(host, {port = 8081, clear = false} = {}) {
   if (typeof host !== 'string' || !/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) throw Error('Supply your computer private Wi-Fi IPv4 address with --host.');
   const origin = `http://${host}:4324`;
   resolveMobileApiBase(origin, origin);
   if (host.startsWith('127.') || new URL(origin).hostname !== host) throw Error('Phones need the computer private LAN address, not localhost.');
   // SDK 57 offline mode already selects LAN; --lan together with --offline is rejected.
   if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === 4324) throw Error('Metro port must be 1024–65535 and different from fixture port 4324.');
-  return {origin, env: {EXPO_PUBLIC_VETIT_API_BASE_URL: origin, EXPO_PUBLIC_VETIT_TEST_API_ORIGIN: origin, EXPO_NO_TELEMETRY: '1', REACT_NATIVE_PACKAGER_HOSTNAME: host}, args: ['start', '--offline', '--go', ...(port === 8081 ? [] : ['--port', String(port)])]};
+  return {origin, env: {EXPO_PUBLIC_VETIT_API_BASE_URL: origin, EXPO_PUBLIC_VETIT_TEST_API_ORIGIN: origin, EXPO_NO_TELEMETRY: '1', REACT_NATIVE_PACKAGER_HOSTNAME: host}, args: ['start', '--offline', '--go', ...(port === 8081 ? [] : ['--port', String(port)]), ...(clear ? ['--clear'] : [])]};
 }
 
 export function resolvePhoneHost(host = 'auto', interfaces = networkInterfaces()) {
-  if (host !== 'auto') {phonePreviewPlan(host); return host;}
+  if (host !== 'auto') {
+    phonePreviewPlan(host);
+    const assigned = Object.values(interfaces).flatMap(rows => rows ?? []).some(row => !row.internal && row.address === host);
+    if (!assigned) throw Error('Requested Wi-Fi IP is not assigned to this computer. Use --host auto or the current laptop IPv4 address; no server was started.');
+    return host;
+  }
   const candidates = new Map();
   for (const [name, rows] of Object.entries(interfaces)) {
     for (const row of rows ?? []) {
@@ -36,11 +41,12 @@ export function parsePhonePreviewArgs(args) {
     if (seen.has(flag)) throw Error('Duplicate preview option.');
     seen.add(flag);
     if (flag === '--check') options.check = true;
+    else if (flag === '--clear') options.clear = true;
     else if (['--host', '--port'].includes(flag) && args[i + 1] && !args[i + 1].startsWith('--')) {
       const value = args[++i];
       if (flag === '--host') options.host = value;
       else {if (!/^\d+$/.test(value)) throw Error('Invalid Metro port.'); options.port = Number(value);}
-    } else throw Error('Usage: node scripts/start-phone-preview.mjs [--host auto|PRIVATE_WIFI_IP] [--port PORT] [--check]');
+    } else throw Error('Usage: node scripts/start-phone-preview.mjs [--host auto|PRIVATE_WIFI_IP] [--port PORT] [--check] [--clear]');
   }
   return options;
 }
@@ -48,8 +54,8 @@ export function parsePhonePreviewArgs(args) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const options = parsePhonePreviewArgs(process.argv.slice(2));
-    const host = resolvePhoneHost(options.host);
-    const plan = phonePreviewPlan(host, {port: options.port});
+    const host = options.check && options.host !== 'auto' ? options.host : resolvePhoneHost(options.host);
+    const plan = phonePreviewPlan(host, {port: options.port, clear: options.clear});
     if (options.check) console.log(JSON.stringify(plan, null, 2));
     else {
       const mobile = fileURLToPath(new URL('../mobile/', import.meta.url));

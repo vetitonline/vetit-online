@@ -3,7 +3,9 @@
 param(
     [string]$ExistingCheckout = 'C:\Users\DELL\vetit-online',
     [string]$WifiAddress = 'auto',
-    [ValidateRange(1024, 65535)][int]$MetroPort = 8081
+    [ValidateRange(1024, 65535)][int]$MetroPort = 8081,
+    [switch]$CheckConnection,
+    [switch]$ClearMetroCache
 )
 
 function Invoke-VetitGit {
@@ -104,6 +106,22 @@ function Start-VetitPhonePreview {
     Write-Host "Selected clean checkout: $checkout"
     $launcher = Join-Path $checkout 'scripts\start-phone-preview.mjs'
     if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { throw 'The verified branch does not contain the phone launcher. No branch was switched.' }
+    if ($CheckConnection) {
+        Write-Host 'Read-only laptop checks. No firewall rules, network settings or running processes are changed.'
+        if (Get-Command Get-NetConnectionProfile -ErrorAction SilentlyContinue) {
+            try { Get-NetConnectionProfile | Select-Object InterfaceAlias, NetworkCategory, IPv4Connectivity | Format-Table | Out-Host } catch { Write-Warning 'Network profiles could not be read; continuing with local server checks.' }
+        }
+        if (Get-Command Get-NetFirewallProfile -ErrorAction SilentlyContinue) {
+            try { Get-NetFirewallProfile | Select-Object Name, Enabled, DefaultInboundAction | Format-Table | Out-Host } catch { Write-Warning 'Firewall profiles could not be read; no rules were changed.' }
+        }
+        if (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue) {
+            Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in @(4324, $MetroPort) } | Select-Object LocalAddress, LocalPort, OwningProcess | Format-Table | Out-Host
+        }
+        & $node (Join-Path $checkout 'scripts\check-phone-preview.mjs') --port $MetroPort
+        if ($LASTEXITCODE -ne 0) { throw 'A local API/Metro/bundle check failed. Keep this output and the Metro terminal error.' }
+        Write-Host "Both local bundles passed. On EACH phone open http://LAPTOP-WIFI-IP:$MetroPort/status and http://LAPTOP-WIFI-IP:4324/__device/health. A phone timeout while these local checks pass identifies a network/firewall route problem, not a bundle compilation failure."
+        return
+    }
     $manifest = Get-Content -LiteralPath (Join-Path $checkout 'package.json') -Raw | ConvertFrom-Json
     if ($manifest.packageManager -notmatch '^pnpm@(\d+\.\d+\.\d+)$') { throw 'Repository pnpm version is not exactly pinned.' }
     $pnpmVersion = $Matches[1]
@@ -135,7 +153,9 @@ function Start-VetitPhonePreview {
         Write-Host 'If multiple adapters are listed, rerun this script with -WifiAddress YOUR_CURRENT_WIFI_IPV4. Keep this window open; Ctrl+C stops the preview.'
         Push-Location -LiteralPath $checkout
         try {
-            & $node $launcher --host $WifiAddress --port $MetroPort
+            $previewArgs = @('--host', $WifiAddress, '--port', $MetroPort)
+            if ($ClearMetroCache) { $previewArgs += '--clear' }
+            & $node $launcher @previewArgs
             if ($LASTEXITCODE -ne 0) { throw 'Preview startup failed. Keep the displayed error; all checkout and backup files were preserved.' }
         } finally { Pop-Location }
     } finally {
