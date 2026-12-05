@@ -4,6 +4,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {draftTestExecution} from './draft-test-release-executor.mjs';
 import {requireBackup} from './onboarding-atomic-plan.mjs';
+import {workflowLedger,workflowLedgerSql} from './test-workflow-checkpoint.mjs';
 
 export const frozenManifestHash='1c23b6b330360e5374dc0ad958ba446bc84327181fb9290026481c741a0d8655';
 const quote=x=>"'"+String(x).replaceAll("'","''")+"'";
@@ -36,7 +37,8 @@ export const schemaFingerprintSql=`select md5(coalesce(string_agg(item,E'\\n' or
  union all select jsonb_build_array('enum',n.nspname,t.typname,e.enumsortorder,e.enumlabel)::text from pg_enum e join pg_type t on t.oid=e.enumtypid join pg_namespace n on n.oid=t.typnamespace where n.nspname in ('public','vetit_appointments','vetit_moderation')
 ) metadata`;
 
-export function reconcilePrefix(pkg,rows){
+export function reconcilePrefix(pkg,allRows,{hostedCheckpoint=false}={}){
+ const rows=workflowLedger(allRows,hostedCheckpoint);
  const expected=[...pkg.manifest.foundationPreserve,...pkg.steps];
  if(!Array.isArray(rows)||rows.length<4||rows.length>18)throw Error('Unexpected ledger length');
  const ordered=[...rows].sort((a,b)=>a.version.localeCompare(b.version));
@@ -47,13 +49,14 @@ export function reconcilePrefix(pkg,rows){
  return {prefix:rows.length-4,next:rows.length===18?null:pkg.steps[rows.length-4].version};
 }
 
-export function buildFourteenStep(root,{step,backup,preflight,executorRole,now=Date.now()}={}){
+export function buildFourteenStep(root,{step,backup,preflight,executorRole,hostedCheckpoint=false,now=Date.now()}={}){
  requireBackup(backup,now);
  if(!Number.isInteger(step)||step<1||step>14||!['postgres','vetit_test_admin'].includes(executorRole))throw Error('Explicit step/executor required');
  if(preflight?.projectId!=='apfyfmokcynqiaxqvvxx'||preflight.reviewed!==true||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(preflight.observedAt||'')||!Number.isFinite(Date.parse(preflight.observedAt))||Date.parse(preflight.observedAt)>now||now-Date.parse(preflight.observedAt)>3600000||!Number.isInteger(preflight.prefix)||preflight.prefix<0||preflight.prefix>14||!/^[a-f0-9]{32}$/.test(preflight.schemaHash||'')||typeof preflight.evidenceRef!=='string'||!preflight.evidenceRef.trim()||/[\x00-\x1f\x7f]/.test(preflight.evidenceRef))throw Error('Fresh independently reviewed prerequisite/schema snapshot required');
  const pkg=readFourteenPackage(root),e=pkg.steps[step-1];
  const expected=[...pkg.manifest.foundationPreserve,...pkg.steps];
  const ledger=expected.map((x,i)=>`(${i+1},${quote(x.version)},${quote(x.name)},${i<4?'null::text':quote(x.raw)})`).join(',\n');
+ const checkpoint=workflowLedgerSql(hostedCheckpoint);
  const sql=`-- REVIEW ONLY: independently verify connection identity, prerequisites and backup provenance.
 -- One step only. No automatic hosted connection or retry. Earlier commits survive a later failure.
 begin isolation level read committed;
@@ -64,10 +67,11 @@ do $vetit_fourteen$
 declare prefix integer; actual_hash text; receipt record;
 begin
  if current_user<>${quote(executorRole)} then raise exception 'Unexpected executor role';end if;
- select count(*)-4 into prefix from supabase_migrations.schema_migrations;
+ ${checkpoint.verify}
+ select count(*)-4 into prefix from supabase_migrations.schema_migrations${checkpoint.where};
  if prefix<0 or prefix>14 or exists(
   with expected(ordinal,version,name,payload) as (values ${ledger}),
-  actual as (select *,row_number() over(order by version) ordinal from supabase_migrations.schema_migrations)
+  actual as (select *,row_number() over(order by version) ordinal from supabase_migrations.schema_migrations${checkpoint.where})
   select 1 from actual a left join expected e using(ordinal) where a.version is distinct from e.version or a.name is distinct from e.name or (e.ordinal>4 and a.statements is distinct from array[e.payload]::text[])
  ) then raise exception 'Unexpected ledger, gap or original payload drift';end if;
  select (${schemaFingerprintSql}) into actual_hash;

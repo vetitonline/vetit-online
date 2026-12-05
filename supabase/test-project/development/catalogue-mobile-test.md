@@ -22,4 +22,12 @@ The hosted Test checkpoint has working public catalogue readers and the [launch 
 
 Before provisioning the fixture accounts, reconcile a Test-only release from the hosted migration ledger. In particular, review the catalogue revision guard and the durable, business-scoped moderation dependencies. The seller integration harness also needs a secure Test Auth admin connection and its fixture RPC. Once those prerequisites are verified, provision separate Test identities through Auth and use the existing seller, provider and reviewer workflows. Keep the real fixture photo out of Git and upload it with the seller session.
 
+### Workflow rehearsal and populated acceptance
+
+The reviewed build order is the fourteen frozen workflow prerequisites, onboarding r2 apply, then the catalogue revision guard. The three offline builders accept `hostedCheckpoint: true` for this Test checkpoint. That option pins all existing migration payload digests and excludes only the known catalogue-reader entries from the frozen workflow sequence. Never repair or relabel those entries. Actual hosted execution still requires a verified backup/restore record, fresh schema preflight, an authorized Test executor, and independent Test identity verification before each write.
+
+For local rehearsal, set `VETIT_PGLITE_MODULE` to the absolute path of an installed PGlite package's `dist/index.js` (validated with 0.4.1) and run `node tests/workflow-memory.postgres.mjs --run-memory` from the repository root. The process uses a new in-memory database and has no hosted connection option.
+
+After an authorized product and service are published, set `VETIT_TEST_PRODUCT_SLUG` to the product's actual slug, `VETIT_TEST_SERVICE_TITLE` to the service title if different from the fixture above, and `VETIT_ACCEPTANCE_TEST_ORIGIN` to the local Astro Test origin if different from `http://127.0.0.1:4321`. From the Test host, run `node --env-file=.env.development.local --test tests/published-test-acceptance.mjs`. It checks actual search and category results, signed private Storage image bytes, and a real available slot. It uses public reads, with no account provisioning, booking, payment, cleanup, or deletion.
+
 References: [Supabase migrations](https://supabase.com/docs/guides/deployment/database-migrations), [Row Level Security](https://supabase.com/docs/guides/database/postgres/row-level-security), [Storage access control](https://supabase.com/docs/guides/storage/security/access-control).

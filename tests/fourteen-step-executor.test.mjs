@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFourteenPackage,reconcilePrefix,buildFourteenStep} from '../scripts/fourteen-step-executor.mjs';
+import {buildAtomicPlan} from '../scripts/onboarding-atomic-plan.mjs';
+import {buildCataloguePlan} from '../scripts/catalogue-release-plan.mjs';
+import {fileURLToPath} from 'node:url';
 export const root=new URL('../supabase/test-project/releases/vetit-test-20261021-r1/',import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,'$1');
 const now=Date.parse('2026-10-22T20:00:00Z');
 export const options={step:1,executorRole:'vetit_test_admin',now,
@@ -37,4 +40,21 @@ test('missing, stale, future and malformed gates and unsafe roles rejected',()=>
  for(const change of [{backup:null},{executorRole:'service_role'},{step:15},{preflight:null},...[
   {reviewed:false},{prefix:-1},{schemaHash:'bad'},{observedAt:'2026-10-22T18:00:00Z'},{observedAt:'2026-10-23T20:00:00Z'},{evidenceRef:'\n'}
  ].map(x=>({preflight:{...options.preflight,...x}}))])assert.throws(()=>buildFourteenStep(root,{...options,...change}));
+});
+test('hosted checkpoint mode guards existing reader records in every phase without relaxing prerequisites',()=>{
+ const onboarding=fileURLToPath(new URL('../supabase/test-project/releases/vetit-onboarding-20261022-r2/',import.meta.url));
+ const catalogue=fileURLToPath(new URL('../supabase/test-project/releases/vetit-catalogue-20261022-r1/',import.meta.url));
+ const verified={...options,hostedCheckpoint:true};
+ for(const plan of [buildFourteenStep(root,verified),buildAtomicPlan(onboarding,verified),buildCataloguePlan(catalogue,verified)]){
+  assert.match(plan.sql,/lock table supabase_migrations.schema_migrations in exclusive mode/);
+  assert.match(plan.sql,/pg_catalog.sha256/);
+  assert.match(plan.sql,/Hosted Test checkpoint drift: 20261008223605/);
+  assert.match(plan.sql,/where version not in \('20261205104248','20261205104431','20261205105137'\)/);
+  assert.equal(plan.hostedExecutionSupported,false);
+ }
+ assert.match(buildAtomicPlan(onboarding,verified).sql,/Onboarding prerequisite payload drift: 20261021133642/);
+ const pkg=readFourteenPackage(root);
+ const rows=pkg.manifest.foundationPreserve.map(record=>({...record,statements:['fabricated']}));
+ assert.throws(()=>reconcilePrefix(pkg,rows,{hostedCheckpoint:true}),/Hosted Test checkpoint drift/);
+ assert.throws(()=>buildFourteenStep(root,{...verified,backup:null}),/backup/);
 });

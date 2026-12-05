@@ -4,6 +4,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {readAtomicPackage,requireBackup} from './onboarding-atomic-plan.mjs';
+import {workflowLedgerSql} from './test-workflow-checkpoint.mjs';
 const repo=fileURLToPath(new URL('../',import.meta.url));
 const release='supabase/test-project/releases/';
 const target='apfyfmokcynqiaxqvvxx';
@@ -57,12 +58,13 @@ export function readCataloguePackage(root){
  return{manifest:m,payloads,functions,core,pauseFunction:bodyCheck(payloads.pause,'vetit_catalogue.paused_product_writes()'),priorTexts:texts};
 }
 const fingerprints=(checks,role)=>checks.map(f=>`if not exists(select 1 from pg_proc where oid=to_regprocedure(${literal(f.signature)}) and md5(replace(prosrc,E'\\r\\n',E'\\n'))=${literal(f.md5)} and prosecdef=${f.definer} and proconfig=array['search_path=""'] and pg_get_userbyid(proowner)=${literal(role)}) then raise exception 'Function/owner/security drift: ${f.signature}';end if;`).join('\n');
-export function buildCataloguePlan(root,{action='apply',backup,executorRole,now=Date.now()}={}){
+export function buildCataloguePlan(root,{action='apply',backup,executorRole,hostedCheckpoint=false,now=Date.now()}={}){
  requireBackup(backup,now);
  if(!['apply','pause'].includes(action)||!['postgres','vetit_test_admin'].includes(executorRole))throw Error('Explicit reviewed action/owner required');
  const {manifest:m,payloads,functions,core,pauseFunction}=readCataloguePackage(root),entry=m.entries.find(e=>e.action===action);
  const prior=[...m.prerequisites,...(action==='pause'?[{...m.entries[0],raw:payloads.apply}]:[])];
  const versions=[...m.foundationPreserve,...prior].map(e=>e.version),withEntry=[...versions,entry.version];
+ const checkpoint=workflowLedgerSql(hostedCheckpoint);
  const verifyPrior=[...m.foundationPreserve,...prior].map(e=>{
   const statements=e.action==='preserve-do-not-replay'?'':` and statements=array[${literal(e.raw??fs.readFileSync(path.join(repo,e.path),'utf8'))}]::text[]`;
   return`if not exists(select 1 from supabase_migrations.schema_migrations where version=${literal(e.version)} and name=${literal(e.name)}${statements}) then raise exception 'Predecessor ledger/payload drift: ${e.version}';end if;`;
@@ -91,7 +93,8 @@ do $vetit_catalogue_release$
 declare versions text[];policies_before text;policies_after text;
 begin
  if current_user<>${literal(executorRole)} or current_setting('vetit.verified_test_project',true) is distinct from '${target}' then raise exception 'Verified Test connection/owner attestation required';end if;
- select array_agg(version order by version) into versions from supabase_migrations.schema_migrations;
+ ${checkpoint.verify}
+ select array_agg(version order by version) into versions from supabase_migrations.schema_migrations${checkpoint.where};
  ${verifyPrior}
  if versions=array[${withEntry.map(literal).join(',')}]::text[] then
   if not exists(select 1 from supabase_migrations.schema_migrations where version='${entry.version}' and name='${entry.name}' and statements=array[${literal(raw)}]::text[]) then raise exception 'Recorded catalogue payload drift';end if;

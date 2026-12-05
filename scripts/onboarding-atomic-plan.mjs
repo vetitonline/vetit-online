@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
+import {workflowLedgerSql} from './test-workflow-checkpoint.mjs';
 const target='apfyfmokcynqiaxqvvxx';
 const literal=value=>"'"+String(value).replaceAll("'","''")+"'";
 export function readAtomicPackage(root){
@@ -39,13 +40,23 @@ export function requireBackup(evidence,now=Date.now()){
  const successful=utc(evidence?.successfulAt),inspected=utc(evidence?.inspectedAt);
  if(typeof now!=='number'||!Number.isFinite(now)||evidence?.projectId!==target||evidence?.verified!==true||!Number.isFinite(successful)||!Number.isFinite(inspected)||successful>now||inspected>now||now-successful>86400000||now-inspected>3600000||inspected<successful||typeof evidence.retentionHours!=='number'||!Number.isFinite(evidence.retentionHours)||evidence.retentionHours<24||!reference(evidence.evidenceRef)||!reference(evidence.restoreProcedureRef))throw Error('Recent backup/restore metadata required; provenance must be independently verified');
 }
-export function buildAtomicPlan(root,{action='apply',backup,executorRole,now=Date.now()}={}){
+export function buildAtomicPlan(root,{action='apply',backup,executorRole,hostedCheckpoint=false,now=Date.now()}={}){
  requireBackup(backup,now);
  if(!['apply','pause'].includes(action)||!['postgres','vetit_test_admin'].includes(executorRole))throw Error('Explicit reviewed action/executor required');
  const {manifest:m,payloads}=readAtomicPackage(root),entry=m.entries.find(e=>e.action===action);
  const predecessors=[...m.expectedLedgerBefore,...(action==='pause'?[m.entries[0].version]:[])];
  const expected=predecessors.map(literal).join(','),withEntry=[...predecessors,entry.version].map(literal).join(',');
  const raw=payloads[action],ddl=raw.replace(/^begin;\s*$/m,'').replace(/^commit;\s*$/m,'');
+ const checkpoint=workflowLedgerSql(hostedCheckpoint);
+ const frozenRoot=new URL('../supabase/test-project/releases/vetit-test-20261021-r1/',import.meta.url);
+ const verifyWorkflow=hostedCheckpoint?JSON.parse(fs.readFileSync(new URL('release-manifest.json',frozenRoot),'utf8')).entries.map(step=>{
+  const bytes=fs.readFileSync(new URL(step.migrationPath,frozenRoot));
+  if(createHash('sha256').update(bytes).digest('hex')!==step.payloadSha256.toLowerCase())throw Error('Prerequisite payload drift');
+  return `if not exists(select 1 from supabase_migrations.schema_migrations where version=${literal(step.version)}
+    and name=${literal(path.basename(step.migrationPath,'.sql').slice(15))}
+    and statements=array[${literal(bytes.toString('utf8'))}]::text[])
+    then raise exception 'Onboarding prerequisite payload drift: ${step.version}';end if;`;
+ }).join('\n'):'';
  const fingerprints=m.functionChecks.map(f=>`if not exists(select 1 from pg_proc where oid=to_regprocedure(${literal(f.signature)}) and md5(prosrc)=${literal(f.md5)} and prosecdef=${f.definer} and proconfig=array['search_path=""'] and pg_get_userbyid(proowner)=${literal(executorRole)}) then raise exception 'Ledger/schema drift';end if;`).join('\n');
  const postcheck=`${fingerprints}
  if (select count(*) from pg_trigger where tgrelid='public.businesses'::regclass and tgname in ('vetit_onboarding_validate_input','guard_seller_business_verification','moderation_verification_gate') and tgenabled='O')<>3 then raise exception 'Validation/moderation trigger missing';end if;
@@ -56,11 +67,14 @@ export function buildAtomicPlan(root,{action='apply',backup,executorRole,now=Dat
 begin isolation level read committed;
 set local lock_timeout='5s';set local statement_timeout='120s';
 select pg_advisory_xact_lock(861021,2202);
+lock table supabase_migrations.schema_migrations in exclusive mode;
 do $vetit_atomic$
 declare versions text[];
 begin
  if current_user<>${literal(executorRole)} then raise exception 'Unexpected executor role';end if;
- select array_agg(version order by version) into versions from supabase_migrations.schema_migrations;
+ ${checkpoint.verify}
+ ${verifyWorkflow}
+ select array_agg(version order by version) into versions from supabase_migrations.schema_migrations${checkpoint.where};
  if versions=array[${withEntry}]::text[] then
   if not exists(select 1 from supabase_migrations.schema_migrations where version=${literal(entry.version)} and name=${literal(entry.name)} and statements=array[${literal(raw)}]::text[]) then raise exception 'Recorded payload drift';end if;
   ${postcheck}

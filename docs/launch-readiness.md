@@ -28,3 +28,7 @@ Use the [marketplace roadmap](marketplace-roadmap.md), [customer data requiremen
 ## Current blocker for populated acceptance
 
 The Test read APIs and taxonomy are independent of seller and reviewer workflow activation. Test lacks the current seller save/submit and reviewer RPCs and approved fixture identities. The [fixture runbook](../supabase/test-project/development/catalogue-mobile-test.md) identifies the missing functions and defines the product, service, and image acceptance data. Use that workflow rather than manufacturing successful publication outcomes with direct inserts.
+
+The offline workflow builders now recognize the existing Test checkpoint. They verify the SHA-256 digests of all seven recorded foundation and reader payloads and exclude only the three known reader entries from the frozen workflow prefix. An unknown ledger entry, out-of-order workflow, or modified payload still blocks execution. Backup, schema fingerprint, owner, grants and RLS checks remain required. Hosted activation is deferred at the owner's direction. Zero products, zero services and zero listing-image objects were observed in Test.
+
+The populated HTTP acceptance test treats missing products, photos, services or appointment slots as failures. A successful empty catalogue response does not satisfy it. Passing the disposable PostgreSQL rehearsal confirms the migration code and exercised authorization checks, while payment, delivery, publication and physical phone acceptance require their own evidence.
