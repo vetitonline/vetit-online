@@ -10,15 +10,15 @@ The approved reader migrations are recorded in the hosted Test ledger as `202612
 
 | Fixture | Values |
 | --- | --- |
-| Product | Test Steel Feeding Bowl, fixed price ₹499, Dogs, Test Feeding Accessories |
+| Product | Test Steel Feeding Bowl, fixed price ₹499, Dogs, Feeding Accessories |
 | Seller photo | A real authorized photo of the fixture product, uploaded through the seller flow before publication. Record the actual listing slug for the Maestro catalogue flow. |
-| Service | Test Vet Consultation, Test Veterinary Care, Pune, PIN 411001, public Test provider location and appointment availability |
+| Service | Test Vet Consultation, Veterinary Care, Pune, PIN 411001, public Test provider location and appointment availability |
 
 Check the exact product slug on `/products/<slug>` and `/api/catalog?product=<slug>`. Fetch the returned image URL and confirm it serves the uploaded bytes. Check anonymous shoppers cannot see drafts, hidden photo metadata or private business fields. Run the [mobile tests](../../../mobile/README.md#repeatable-mobile-tests) against the same Test backend. A service or product that has not passed the existing publication process cannot satisfy the native acceptance flows.
 
 ### Seller and provider fixture readiness
 
-The hosted Test checkpoint has working public catalogue readers and fixture taxonomy. It has zero Auth users, businesses, memberships, listings and listing-image objects. The current seller routes require `save_seller_product_v2` and `submit_seller_product_v2`. The review routes require `moderation_open`, `moderation_decide` and `admin_listing_queue`. None were installed during the fixture preflight. The older unversioned seller functions do not implement the current save and approval contracts.
+The hosted Test checkpoint has working public catalogue readers and the [launch taxonomy](marketplace-launch-taxonomy.sql), with 24 animal entries and 52 product categories. The launch seed retained the original fixture category IDs and replaced their Test-only names and slugs. The earlier fixture taxonomy seed is historical for this checkpoint. It has zero Auth users, businesses, memberships, listings and listing-image objects. The current seller routes require `save_seller_product_v2` and `submit_seller_product_v2`. The review routes require `moderation_open`, `moderation_decide` and `admin_listing_queue`. None were installed during the fixture preflight. The older unversioned seller functions do not implement the current save and approval contracts.
 
 Before provisioning the fixture accounts, reconcile a Test-only release from the hosted migration ledger. In particular, review the catalogue revision guard and the durable, business-scoped moderation dependencies. The seller integration harness also needs a secure Test Auth admin connection and its fixture RPC. Once those prerequisites are verified, provision separate Test identities through Auth and use the existing seller, provider and reviewer workflows. Keep the real fixture photo out of Git and upload it with the seller session.
 

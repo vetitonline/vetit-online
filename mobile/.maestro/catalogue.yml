@@ -7,11 +7,14 @@ appId: ${EXPO_GO_APP_ID}
     timeout: 30000
 - scrollUntilVisible:
     element:
-      id: home-category-vetit-test-pet-supplies
+      id: home-category-pet-supplies
     direction: DOWN
 - tapOn:
-    id: home-category-vetit-test-pet-supplies
+    id: home-category-pet-supplies
 - assertVisible: Marketplace
+- tapOn: Search products
+- inputText: ${VETIT_TEST_PRODUCT_QUERY}
+- hideKeyboard
 - scrollUntilVisible:
     element:
       id: product-open-${VETIT_TEST_PRODUCT_SLUG}

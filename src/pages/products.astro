@@ -47,7 +47,7 @@ const browseHref=(categorySlug?:string,requestedPage?:number)=>buildProductsUrl(
           <div>
             <span class="section-label dark-label"><span></span>Marketplace</span>
             <h1>Everything your pets &amp; livestock need.</h1>
-            <p>Search published product listings from Vetit sellers across India.</p>
+            <p>Find products from Vetit sellers across India.</p>
           </div>
         </div>
 
@@ -62,7 +62,7 @@ const browseHref=(categorySlug?:string,requestedPage?:number)=>buildProductsUrl(
           </a>)}
         </nav>
         <p class="catalog-service-link"><a href="/services">Looking for care? Explore Pet &amp; Vet Services →</a></p>
-        <p class="catalog-service-link"><a href={buildProductsUrl({query,animal,category,minPriceRupees:minPriceRaw,maxPriceRupees:maxPriceRaw}).replace('/products','/browse')}>Browse newest with cursor navigation →</a></p>
+        <p class="catalog-service-link"><a href={buildProductsUrl({query,animal,category,minPriceRupees:minPriceRaw,maxPriceRupees:maxPriceRaw}).replace('/products','/browse')}>Browse latest arrivals →</a></p>
 
         <form class="catalog-filters" method="get" action="/products">
           <label class="catalog-search-label">Search products

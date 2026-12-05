@@ -2,6 +2,7 @@
 const assets = Object.freeze({
   dog:'dog', dogs:'dog', cat:'cat', cats:'cat', bird:'bird', birds:'bird',
   fish:'fish', cattle:'livestock', livestock:'livestock', essentials:'essentials',
+  'pond-fish':'fish', 'aquatic-invertebrates':'fish', buffaloes:'livestock',
 });
 export function discoveryImagePath(slug) {
   const key = typeof slug === 'string' && Object.hasOwn(assets, slug) ? assets[slug] : 'essentials';

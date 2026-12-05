@@ -62,7 +62,7 @@ function ProductTile({ product, onPress, onAdd }: { product: FeaturedProduct; on
         <Text style={styles.productPrice}>{money(product)}</Text>
       </View>
     </Pressable>
-    <Pressable disabled={!product.priceIsFrom&&!canAddPreviewProduct(product)} onPress={product.priceIsFrom?onPress:onAdd} style={[styles.addButton, !product.priceIsFrom&&!canAddPreviewProduct(product) && styles.buttonDisabled]} accessibilityRole="button" accessibilityLabel={product.priceIsFrom?`View ${product.title} details`:`Add ${product.title} to preview cart`}>
+    <Pressable disabled={!product.priceIsFrom&&!canAddPreviewProduct(product)} onPress={product.priceIsFrom?onPress:onAdd} style={[styles.addButton, !product.priceIsFrom&&!canAddPreviewProduct(product) && styles.buttonDisabled]} accessibilityRole="button" accessibilityLabel={product.priceIsFrom?`View ${product.title} details`:`Add ${product.title} to cart`}>
       <Text style={styles.addButtonText}>{product.priceIsFrom ? 'View product details' : !canAddPreviewProduct(product) ? 'Price unavailable' : 'Add to cart'}</Text>
     </Pressable>
   </View>;
@@ -283,7 +283,7 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
     <Text style={styles.pageTitle}>Marketplace</Text>
     <Text style={styles.muted}>Find products for pets, livestock and the farm.</Text>
     <TextInput value={query} onChangeText={(value) => { setQuery(value); setPage(1); }} placeholder="Search products" placeholderTextColor={colors.muted} style={styles.input} returnKeyType="search" accessibilityLabel="Search products" />
-    <Pressable accessibilityRole="button" onPress={()=>{setCursorMode(current=>!current);setSort('newest');setPage(1);setCursorPosition({scope:cursorScope});}}><Text style={styles.inlineLink}>{windowMode?'Use numbered pages':'Browse newest with cursor navigation'}</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={()=>{setCursorMode(current=>!current);setSort('newest');setPage(1);setCursorPosition({scope:cursorScope});}}><Text style={styles.inlineLink}>{windowMode?'Use numbered pages':'Browse latest arrivals'}</Text></Pressable>
     {windowMode&&<Text style={styles.note}>Newest first, without page numbers. Products can change while you browse.</Text>}
     <Text style={styles.filterLabel}>Pets & livestock</Text>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalChips}>
@@ -376,7 +376,7 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
   </>;
 
   const renderOther = () => <View style={styles.infoCard}>
-    <Text style={styles.pageTitle}>Your Vetit account</Text><Text style={styles.description}>{nativeModeration?'Use the approved native Test sign-in below. Orders and moderation verify your session for each operation.':'Sign-in uses Vetit’s existing secure OTP flow on the website. Native account features require a verified Test session.'}</Text>
+    <Text style={styles.pageTitle}>Your Vetit account</Text><Text style={styles.description}>{nativeModeration?'Sign in to see your orders and appointments.':'Sign in on the Vetit website to manage your orders and appointments.'}</Text>
     {nativeModeration?<NativeModeration {...nativeModeration} language={language}/>:moderation&&<ModerationWorkspace {...moderation} language={language}/>}
     {nativeModeration&&<NativeBuyerOrders session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language}/>}
     {nativeModeration&&<NativeAppointments session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language}/>}
@@ -385,13 +385,13 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
     <Pressable onPress={() => openWeb('/seller')} style={styles.secondaryButton} accessibilityRole="button"><Text style={styles.secondaryButtonText}>{language === 'hi' ? 'विक्रेता स्थिति और समीक्षा ऑनलाइन' : 'Seller status and review online'}</Text></Pressable>
     <Pressable onPress={() => openWeb('/appointments')} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Appointment history and notifications online</Text></Pressable>
     <Pressable onPress={() => openWeb(`/orders?lang=${language}`)} style={styles.secondaryButton} accessibilityRole="button"><Text style={styles.secondaryButtonText}>{copy.account}</Text></Pressable>
-    <Text style={styles.note}>{nativeModeration?(language==='hi'?'ऑर्डर सत्यापित टेस्ट सत्र से दिखाए जाते हैं। कार्ट केवल स्थानीय पूर्वावलोकन है।':'Orders use the verified Test session. The basket remains a local preview; no order is placed.'):(language === 'hi' ? 'ऑर्डर देखने के लिए ब्राउज़र में लॉग इन करें। ऐप की कार्ट ब्राउज़र में नहीं भेजी जाती।' : 'Orders use your signed-in browser account. The app basket is not transferred to the browser.')}</Text>
+    <Text style={styles.note}>{nativeModeration?(language==='hi'?'ऑर्डर देखने के लिए साइन इन करें। ऐप की कार्ट से ऑर्डर नहीं किया जाता।':'Sign in to view your orders. You cannot place an order from the app cart yet.'):(language === 'hi' ? 'ऑर्डर देखने के लिए ब्राउज़र में लॉग इन करें। ऐप की कार्ट ब्राउज़र में नहीं भेजी जाती।' : 'To view your orders, sign in on the website. Your app cart stays in the app.')}</Text>
   </View>;
 
   return <SafeAreaProvider initialMetrics={initialWindowMetrics}>
   <SafeAreaView edges={['top','left','right']} style={styles.app}>
     <StatusBar barStyle="dark-content" />
-    <View style={styles.topBar}><Image source={require('../Vetit-online-transparent.png')} style={styles.topLogo} resizeMode="contain" /><Pressable accessibilityRole="button" accessibilityLabel="Switch English or Hindi" onPress={() => setLanguage(current => current === 'en' ? 'hi' : 'en')}><Text style={styles.inlineLink}>{language === 'en' ? 'हिन्दी' : 'English'}</Text></Pressable><Pressable onPress={() => setTab('cart')}><Text style={styles.cartBadge}>{copy.cart} · {cartCount}</Text></Pressable></View>
+    <View style={styles.topBar}><View style={styles.topLogoSlot}><Image source={require('../Vetit-online-transparent.png')} style={styles.topLogo} resizeMode="contain" /></View><Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Switch English or Hindi" onPress={() => setLanguage(current => current === 'en' ? 'hi' : 'en')}><Text style={styles.inlineLink}>{language === 'en' ? 'हिन्दी' : 'English'}</Text></Pressable><Pressable style={styles.headerAction} accessibilityRole="button" onPress={() => { setDetailKey(null); setTab('cart'); }}><Text style={styles.cartBadge}>{copy.cart} · {cartCount}</Text></Pressable></View>
     <ScrollView contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
       {webHandoff&&<View style={styles.emptyBox} accessibilityLiveRegion="polite"><Text style={styles.emptyTitle}>{webHandoff.failed?'Website could not be opened':'Opening Vetit Online…'}</Text><Text style={styles.muted}>{webHandoff.failed?'Check that a browser is available, then retry. Your catalogue filters and local preview cart are unchanged. Browser sign-in is separate from the app.':'Your browser may ask you to sign in separately.'}</Text>{webHandoff.failed&&<><Pressable accessibilityRole="button" onPress={()=>void openWeb(webHandoff.path)}><Text style={styles.inlineLink}>Retry opening website</Text></Pressable><Pressable accessibilityRole="button" onPress={()=>setWebHandoff(null)}><Text style={styles.inlineLink}>Stay in app</Text></Pressable></>}</View>}
       {!!cartMessage && <Text style={styles.note} accessibilityLiveRegion="polite">{cartMessage}</Text>}
@@ -416,8 +416,8 @@ function ErrorState({ message, onRetry }: { message: string; onRetry: () => void
 const colors = { violet: '#6339a8', violetDark: '#452779', violetPale: '#f2ecfa', orange: '#f27d32', orangePale: '#fff1e7', background: '#fffdfb', ink: '#292431', muted: '#716b78', border: '#e8e1ed', white: '#ffffff' };
 const styles = StyleSheet.create({
   app: { flex: 1, backgroundColor: colors.background },
-  topBar: { height: 54, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  topLogo: { width: 138, height: 40 }, cartBadge: { color: colors.violet, fontWeight: '700' },
+  topBar: { minHeight: 54, gap: 8, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  topLogoSlot: { flex: 1, minWidth: 0 }, topLogo: { width: '100%', maxWidth: 138, height: 40 }, headerAction: { minHeight: 48, minWidth: 48, flexShrink: 1, justifyContent: 'center', alignItems: 'center' }, cartBadge: { color: colors.violet, fontWeight: '700' },
   screenContent: { paddingHorizontal: 18, paddingTop: 18, paddingBottom: 30 },
   hero: { backgroundColor: colors.violetPale, borderRadius: 22, padding: 20, marginBottom: 22, borderBottomWidth: 4, borderBottomColor: colors.orange },
   heroTitle: { fontSize: 27, lineHeight: 33, fontWeight: '800', color: colors.violetDark },
@@ -431,5 +431,5 @@ const styles = StyleSheet.create({
   primaryButton: { backgroundColor: colors.violet, paddingHorizontal: 18, paddingVertical: 13, borderRadius: 12, alignSelf: 'flex-start', marginTop: 10 }, primaryButtonText: { color: colors.white, fontWeight: '800' }, secondaryButton: { alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 11, borderWidth: 1, borderColor: colors.violet, borderRadius: 11, marginTop: 13 }, secondaryButtonText: { color: colors.violet, fontWeight: '800' }, buttonDisabled: { opacity: 0.45 },
   stateBox: { alignItems: 'center', padding: 28, gap: 10, backgroundColor: colors.violetPale, borderRadius: 16, marginTop: 16 }, emptyBox: { alignItems: 'flex-start', padding: 20, gap: 8, backgroundColor: colors.violetPale, borderRadius: 16, marginTop: 16 }, emptyTitle: { color: colors.ink, fontSize: 17, fontWeight: '800' }, muted: { color: colors.muted, fontSize: 13, lineHeight: 19 }, inlineLink: { color: colors.violet, fontWeight: '800', paddingVertical: 5 }, disabledLink: { color: '#aaa4af', fontWeight: '700' },
   pagination: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 18, paddingVertical: 8 }, detailTitle: { color: colors.ink, fontSize: 27, fontWeight: '800', marginTop: 7 }, description: { color: colors.muted, fontSize: 15, lineHeight: 23, marginTop: 12 }, backLink: { color: colors.violet, fontWeight: '800', paddingVertical: 8 }, note: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 10 },
-  cartLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: colors.border, paddingVertical: 14, gap: 10 }, cartLineText: { flex: 1 }, infoCard: { backgroundColor: colors.violetPale, borderRadius: 18, padding: 18, marginTop: 25 }, tabBar: { flexDirection: 'row', justifyContent: 'space-around', backgroundColor: colors.white, borderTopWidth: 1, borderColor: colors.border, }, tabItem: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 6 }, tabLabel: { textAlign: 'center', color: colors.muted, fontWeight: '600', fontSize: 11 }, tabLabelActive: { color: colors.violet, fontWeight: '900' },
+  cartLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: colors.border, paddingVertical: 14, gap: 10 }, cartLineText: { flex: 1 }, infoCard: { backgroundColor: colors.violetPale, borderRadius: 18, padding: 18, marginTop: 25 }, tabBar: { flexDirection: 'row', justifyContent: 'space-around', backgroundColor: colors.white, borderTopWidth: 1, borderColor: colors.border, }, tabItem: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 6 }, tabLabel: { textAlign: 'center', color: colors.ink, fontWeight: '600', fontSize: 12 }, tabLabelActive: { color: colors.violetDark, fontWeight: '900' },
 });

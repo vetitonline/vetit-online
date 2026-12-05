@@ -22,7 +22,7 @@ The same [Maestro Expo Go flows](https://docs.maestro.dev/get-started/supported-
 
 ```text
 maestro test -e EXPO_GO_APP_ID=<expo-go-id> -e VETIT_EXPO_URL=<open-expo-url> mobile/.maestro/home-account.yml
-maestro test -e EXPO_GO_APP_ID=<expo-go-id> -e VETIT_EXPO_URL=<open-expo-url> -e VETIT_TEST_PRODUCT_SLUG=<published-product-slug> mobile/.maestro/catalogue.yml
+maestro test -e EXPO_GO_APP_ID=<expo-go-id> -e VETIT_EXPO_URL=<open-expo-url> -e VETIT_TEST_PRODUCT_SLUG=<published-product-slug> -e VETIT_TEST_PRODUCT_QUERY="Steel Feeding Bowl" mobile/.maestro/catalogue.yml
 maestro test -e EXPO_GO_APP_ID=<expo-go-id> -e VETIT_EXPO_URL=<open-expo-url> -e VETIT_TEST_SERVICE_CITY=Pune -e VETIT_TEST_SERVICE_POSTCODE=411001 -e VETIT_TEST_SERVICE_TITLE="Test Vet Consultation" mobile/.maestro/services.yml
 ```
 

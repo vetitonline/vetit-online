@@ -34,6 +34,21 @@ test('shared SSR/API/native read contract navigates real taxonomy descendants wi
  assert.equal(contract.parseCatalogParams(new URL(href,'http://localhost').searchParams,taxonomy).category.id,'child');
  assert.deepEqual(navigation.categoryNavigation(taxonomy.categories,'dog','dry-food').breadcrumbs.map(c=>c.slug),['food','dog-food','dry-food']);
 });
+test('species, category, search, sort and price bounds compose across nonempty pages',async()=>{
+ const f=fixture();
+ f.setProducts(Array.from({length:12},(_,i)=>({
+  ...product(i+1),
+  title:i===11?'Other accessory':`Feeding bowl ${i+1}`,
+  priceMinor:(i+1)*10000,
+  species:i===10?['cats']:['dogs'],
+ })));
+ const filters={animal:'dogs',category:'food',query:'feeding bowl',minPriceRupees:'200',maxPriceRupees:'1000',sort:'price-desc',pageSize:3,page:2};
+ const result=await client.fetchCatalog(filters,{baseUrl:'http://localhost:4321',fetchImpl:f.fetchImpl});
+ assert.equal(result.pagination.total,9);
+ assert.equal(result.pagination.pageCount,3);
+ assert.deepEqual(result.products.map(p=>p.priceMinor),[70000,60000,50000]);
+ assert.deepEqual(f.reads.at(-1).filters.categoryIds,['root','child','leaf']);
+});
 test('detail reads use exact slug or UUID, unavailable products stay empty, invalid requests skip data reads',async()=>{
  const f=fixture();for(const key of [product(1).id,product(1).slug]){const result=await client.fetchCatalog({product:key,pageSize:1},{baseUrl:'http://localhost:4321',fetchImpl:f.fetchImpl});assert.equal(result.products[0].id,product(1).id);assert.equal(f.reads.at(-1).filters.pageSize,1);assert.equal(f.reads.at(-1).filters.productKey,key);}
  f.setProducts([]);const missing=await client.fetchCatalog({product:'not-published',pageSize:1},{baseUrl:'http://localhost:4321',fetchImpl:f.fetchImpl});assert.deepEqual(missing.products,[]);
@@ -155,7 +170,7 @@ test('native cursor browsing uses API v2 boundaries, resets changed filters and 
  f.windowFetch=async url=>{const params=new URL(url).searchParams;windows.push(params);const next=params.get('cursor')==='window-next';const start=next?25:1;const products=Array.from({length:next?6:24},(_,i)=>product(start+i));
  return Response.json({apiVersion:2,state:'available',marketCode:'IN',products,taxonomy,filters:{query:'',animal:null,category:null,product:null,minPriceMinor:null,maxPriceMinor:null,sort:'newest'},window:{pageSize:24,hasNext:!next,hasPrevious:next,nextCursor:next?null:'window-next',previousCursor:next?'window-back':null}});};
  const ui=mobile(f);await settle(ui);ui.button('Explore marketplace').props.onPress();ui.render();await settle(ui);
- ui.button('Browse newest with cursor navigation').props.onPress();ui.render();await settle(ui);
+ ui.button('Browse latest arrivals').props.onPress();ui.render();await settle(ui);
  assert.equal(windows.length,1);assert.equal(windows[0].has('page'),false);assert.ok(ui.text().includes('Use numbered pages'));
  ui.button('Next ›').props.onPress();ui.render();await settle(ui);assert.equal(windows.at(-1).get('cursor'),'window-next');
  ui.button('‹ Previous').props.onPress();ui.render();await settle(ui);assert.equal(windows.at(-1).get('cursor'),'window-back');

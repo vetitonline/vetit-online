@@ -1,0 +1,30 @@
+# Vetit Online launch requirements and readiness
+
+Use the [marketplace roadmap](marketplace-roadmap.md), [customer data requirements](customer-marketplace-data-requirements.md), and [Test release plan](browser-acceptance-and-test-release-plan-2026-10-21.md) as the historical requirements baseline. This checklist tracks current evidence and what must pass before launch.
+
+## Environment and release gates
+
+- [ ] Confirm the two environments by project reference before database operations. Development and fixture writes use Vetit Online Test `apfyfmokcynqiaxqvvxx`. Production `aaqnglzqcfdytythqzju` needs separate deployment approval.
+- [ ] Reconcile the hosted Test ledger with the frozen seller, moderation, and catalogue-revision release dependencies. Verify backup/recovery, execute in dependency order, and test permissions with anonymous, buyer, seller, provider, reviewer, and unrelated users.
+- [ ] Verify Test-only Auth provisioning, seller/provider roles, legal and moderated publication, and private Storage. Use authenticated seller upload and signed readback for fixture photos, and keep account credentials out of Git.
+- [ ] Use an isolated Test release and confirm runtime logs, rollback steps, and signed-off acceptance before promoting anything.
+
+## Shared marketplace and mobile
+
+- [x] Web and Expo consume one admin-governed hierarchy and shared published catalogue readers. The [launch taxonomy seed](../supabase/test-project/development/marketplace-launch-taxonomy.sql) adds coverage for pets, aquatics, birds, small animals, reptiles, equines, cattle, buffaloes, sheep, goats, poultry, and other livestock.
+- [ ] Verify each combination of All, species, category, search, sort, price bounds, numbered pages and latest-arrivals navigation against published Test products. Include variants, base and variant prices, stock, hidden listings, and seller-uploaded photos.
+- [x] English remains the default with a shared registry for India's scheduled languages and reviewed translation fallback. India/INR remains the starting market with per-market availability, compliance and pricing.
+- [ ] Run Android and iPhone acceptance with gesture and button navigation, large text, image crops, hardware back, and screen-reader labels. Verify tabs, search, catalogue details, cart, account and appointments. Keep internal actions native and retain explicit handoffs for capabilities that still require the website.
+
+## Business flows and launch evidence
+
+- [ ] Seller and provider onboarding, verification, memberships, inventory and variants. Exercise draft, submission, reviewer decision, publication and safe edits through existing authorization, including denial for unrelated actors.
+- [ ] Buyer cart, stock-aware checkout and orders. Validate server-side totals, reservation concurrency, expiry, idempotency, authorization, and buyer/seller fulfillment views. A browser or native preview cart is insufficient launch evidence.
+- [ ] Payments and delivery. Confirm Razorpay Route eligibility and sandbox credentials, record signed webhook/retry/refund cases, and test shipment tracking, returns and split settlement. Production payment/delivery activation is separate.
+- [ ] Location-based vet, grooming, daycare, boarding and livestock services. Validate location consent and availability, service details, appointment requests, confirmation, cancellation, rescheduling and waitlists with separate customer/provider sessions.
+- [ ] Community, safety and moderation. Preserve existing reports and protections, review seller verification and regulated goods, and verify only supported community features are exposed.
+- [ ] Run Node and database regression suites plus the [mobile Maestro flows](../mobile/README.md#repeatable-mobile-tests). Record real product and service counts, signed photo readback, allowed/denied operations and actual device runs. Keep browser/HTTP, simulated clients, emulators and physical device evidence distinct.
+
+## Current blocker for populated acceptance
+
+The Test read APIs and taxonomy are independent of seller and reviewer workflow activation. Test lacks the current seller save/submit and reviewer RPCs and approved fixture identities. The [fixture runbook](../supabase/test-project/development/catalogue-mobile-test.md) identifies the missing functions and defines the product, service, and image acceptance data. Use that workflow rather than manufacturing successful publication outcomes with direct inserts.
