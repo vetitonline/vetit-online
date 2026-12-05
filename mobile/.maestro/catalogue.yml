@@ -1,0 +1,34 @@
+appId: ${EXPO_GO_APP_ID}
+---
+- stopApp
+- openLink: ${VETIT_EXPO_URL}
+- extendedWaitUntil:
+    visible: 'Everything your pets & livestock need.'
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: home-category-vetit-test-pet-supplies
+    direction: DOWN
+- tapOn:
+    id: home-category-vetit-test-pet-supplies
+- assertVisible: Marketplace
+- scrollUntilVisible:
+    element:
+      id: product-open-${VETIT_TEST_PRODUCT_SLUG}
+    direction: DOWN
+- tapOn:
+    id: product-open-${VETIT_TEST_PRODUCT_SLUG}
+- scrollUntilVisible:
+    element:
+      id: product-photo-${VETIT_TEST_PRODUCT_SLUG}
+    direction: UP
+- scrollUntilVisible:
+    element: Add to cart
+    direction: DOWN
+- tapOn: Add to cart
+- tapOn:
+    id: tab-cart
+- assertVisible:
+    id: cart-line-${VETIT_TEST_PRODUCT_SLUG}
+- tapOn: Clear preview cart
+- assertVisible: Your cart is empty

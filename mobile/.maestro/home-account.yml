@@ -1,0 +1,39 @@
+appId: ${EXPO_GO_APP_ID}
+---
+- stopApp
+- openLink: ${VETIT_EXPO_URL}
+- runFlow:
+    when:
+      visible: 'Open in “Expo Go”?'
+    commands:
+      - tapOn: Open
+- extendedWaitUntil:
+    visible: 'Everything your pets & livestock need.'
+    timeout: 30000
+- assertVisible: Shop products
+- scrollUntilVisible:
+    element:
+      id: home-shortcut-products-loaded
+    direction: DOWN
+- assertVisible:
+    id: home-shortcut-animals-loaded
+- scrollUntilVisible:
+    element:
+      id: home-shortcut-services-loaded
+    direction: DOWN
+- assertVisible:
+    id: home-shortcut-appointments-loaded
+- tapOn:
+    id: tab-cart
+- assertVisible: Your cart is empty
+- tapOn:
+    id: tab-account
+- assertVisible: Your Vetit account
+- assertVisible: Continue to sign in online
+- scrollUntilVisible:
+    element: Appointment history and notifications online
+    direction: DOWN
+- tapOn: Appointment history and notifications online
+- extendedWaitUntil:
+    visible: Manage bookings and waiting-list offers with your signed-in Vetit account.
+    timeout: 30000

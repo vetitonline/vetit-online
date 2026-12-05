@@ -14,6 +14,20 @@ The app uses public catalogue and service APIs for browsing. The in-memory baske
 
 `metro.config.js` exposes the shared repository contracts and original logo to Expo while excluding the web dependency cache and generated builds. Reuse the installed dependencies for validation. Android/iOS JavaScript export is a bundle check; it does not certify Hermes bytecode, an installable app, simulator/device rendering, protected OS storage or hosted sign-in.
 
+## Repeatable mobile tests
+
+From the repository root run `pnpm test:mobile` and `pnpm -C mobile typecheck`. The Node suite exercises the native component handlers and shared HTTP contracts with offline fixtures, including catalogue navigation, seller-photo fallback, cart, account, service location filters, appointments, and language fallback.
+
+The same [Maestro Expo Go flows](https://docs.maestro.dev/get-started/supported-platform/react-native) run on Android and iOS. Use an Android ADB device/emulator or an iOS Simulator on macOS. Install SDK 58 Expo Go, sign in with the CLI account on iOS, and set up the device's browser before testing navigation. Use the existing Expo tunnel URL and a Test API address reachable by the device and its browser. Run from the repository root, substituting the Expo Go app ID (`host.exp.exponent` on Android, `host.exp.Exponent` on iOS) and the current tunnel URL:
+
+```text
+maestro test -e EXPO_GO_APP_ID=<expo-go-id> -e VETIT_EXPO_URL=<open-expo-url> mobile/.maestro/home-account.yml
+maestro test -e EXPO_GO_APP_ID=<expo-go-id> -e VETIT_EXPO_URL=<open-expo-url> -e VETIT_TEST_PRODUCT_SLUG=<published-product-slug> mobile/.maestro/catalogue.yml
+maestro test -e EXPO_GO_APP_ID=<expo-go-id> -e VETIT_EXPO_URL=<open-expo-url> -e VETIT_TEST_SERVICE_CITY=Pune -e VETIT_TEST_SERVICE_POSTCODE=411001 -e VETIT_TEST_SERVICE_TITLE="Test Vet Consultation" mobile/.maestro/services.yml
+```
+
+The home flow waits for all four artwork load events. The catalogue flow expects the Test taxonomy and a fixed-price listing with a real uploaded photo. The services flow expects a published service at the supplied city/postcode and a working public availability endpoint. The flows open appointment pages without booking or submitting payment. One physical-device pass should also check the browser's location permission and the exact image crops. Cloud builds are optional and require a separately prepared Test build and a reachable Test API.
+
 Appointment lifecycle contracts live in `src/lib/services/appointment-lifecycle*.js`. The native view supports personal/provider reads and explicit provider booking confirmation, completion and cancellation through the existing API when a verified native Test session and coordinated runtime are available. Customer booking/cancellation/rescheduling and provider slot/policy editing continue through the authenticated web page `/appointments`. Lifecycle RPCs remain proposal-only until separately approved and installed; missing RPCs report unavailable. Initial provider terms allow free changes until 24 hours before the appointment and expire waiting-list offers after 15 minutes. Email/push outbox entries remain disabled and refunds require review.
 # Native moderation session and queue integration (local candidate)
 

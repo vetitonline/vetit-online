@@ -1,0 +1,27 @@
+appId: ${EXPO_GO_APP_ID}
+---
+- stopApp
+- openLink: ${VETIT_EXPO_URL}
+- extendedWaitUntil:
+    visible: 'Everything your pets & livestock need.'
+    timeout: 30000
+- tapOn:
+    id: tab-services
+- tapOn: Service city
+- inputText: ${VETIT_TEST_SERVICE_CITY}
+- tapOn: Service postcode
+- inputText: ${VETIT_TEST_SERVICE_POSTCODE}
+- hideKeyboard
+- tapOn: Search services
+- scrollUntilVisible:
+    element: ${VETIT_TEST_SERVICE_TITLE}
+    direction: DOWN
+- tapOn: 'Check appointment availability for ${VETIT_TEST_SERVICE_TITLE}'
+- assertVisible: 'Next available .*|No appointment times found.*'
+- scrollUntilVisible:
+    element: Appointments and waiting list online
+    direction: DOWN
+- tapOn: Appointments and waiting list online
+- extendedWaitUntil:
+    visible: Manage bookings and waiting-list offers with your signed-in Vetit account.
+    timeout: 30000

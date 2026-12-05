@@ -4,8 +4,7 @@
     "strict": true,
     "noEmit": true,
     "allowJs": true,
-    "checkJs": false,
-    "baseUrl": "."
+    "checkJs": false
   },
   "include": ["**/*.ts", "**/*.tsx", "../src/lib/marketplace/catalog-client.d.ts", "../src/lib/marketplace/catalog-contract.d.ts"]
 }

@@ -27,7 +27,15 @@ test('web seller images fall back for network errors and cached failures without
   assert.equal(image.hidden,true);assert.equal(fallback.hidden,false);detach();
  }
 });
-const modules={'react-native':{Image:'Image',Text:'Text',View:'View'}};
+const modules={'expo-image':{Image:'Image'},'react-native':{Text:'Text',View:'View'}};
+test('native photo renders a bundled asset without a remote URI',()=>{
+ const ui=mountNativeComponent('ProductPhoto.tsx','PhotoAttempt',{asset:7,label:'Editorial photo',fallback:'Unavailable',testID:'loaded-photo',style:{width:'100%',height:88}},modules);
+ const {props}=ui.nodes().find(node=>node.type==='Image');
+ assert.equal(props.source,7);assert.equal(props.contentFit,'cover');assert.equal(props.style.height,88);
+ assert.equal(props.testID,undefined);
+ props.onLoad();ui.render();assert.equal(ui.nodes().find(node=>node.type==='Image').props.testID,'loaded-photo');
+ props.onError();ui.render();assert.match(ui.text(),/Unavailable/);
+});
 test('actual native photo handler replaces failed image with labelled fallback',()=>{
  const ui=mountNativeComponent('ProductPhoto.tsx','PhotoAttempt',{uri:'https://example.invalid/photo.jpg',label:'Seller photo',fallback:'Seller photo unavailable',style:{}},modules);
  const image=ui.nodes().find(n=>n.type==='Image');assert.ok(image);

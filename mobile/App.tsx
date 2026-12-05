@@ -15,7 +15,8 @@ import type { PreviewCartLine } from '../src/lib/marketplace/preview-cart.js';
 import { workspaceCopy, formatWorkspaceMoney } from '../src/lib/marketplace/workspace-copy.js';
 import { categoryNavigation } from '../src/lib/marketplace/category-navigation.js';
 import {catalogPriceRange} from '../src/lib/marketplace/catalog-contract.js';
-import {categoryDiscoveryArt,discoveryImagePath} from '../src/lib/marketplace/discovery-images.js';
+import {categoryDiscoveryArt} from '../src/lib/marketplace/discovery-images.js';
+import {discoveryImageSource} from './src/discovery-images';
 import {
   ActivityIndicator, Image, Linking, Pressable, ScrollView, StatusBar, StyleSheet,
   Text, TextInput, View,
@@ -52,7 +53,7 @@ function Chip({ label, selected, onPress }: { label: string; selected?: boolean;
 
 function ProductTile({ product, onPress, onAdd }: { product: FeaturedProduct; onPress: () => void; onAdd: () => void }) {
   return <View style={styles.productCard}>
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`View ${product.title}`}>
+    <Pressable onPress={onPress} testID={`product-open-${product.slug}`} accessibilityRole="button" accessibilityLabel={`View ${product.title}`}>
       <ProductPhoto uri={product.imageUrl} style={styles.productImage} fallbackStyle={styles.imageFallback} label={product.imageAlt || product.title} fallback={`${product.category} · Seller photo unavailable`} />
       <View style={styles.productInfo}>
         <Text style={styles.sellerName} numberOfLines={1}>{product.sellerName}</Text>
@@ -69,7 +70,7 @@ function ProductTile({ product, onPress, onAdd }: { product: FeaturedProduct; on
 function ProductDetail({ product, onBack, onAdd, onCategory, onOpenWeb }: { product: FeaturedProduct; onBack: () => void; onAdd: () => void; onCategory:()=>void;onOpenWeb:(path:string)=>void }) {
   return <View>
     <Pressable onPress={onBack}><Text style={styles.backLink}>‹ Back to browsing</Text></Pressable>
-    <ProductPhoto uri={product.imageUrl} style={styles.detailImage} fallbackStyle={[styles.imageFallback, styles.detailFallback]} label={product.imageAlt || product.title} fallback={`${product.category} · Seller photo unavailable`} />
+    <ProductPhoto uri={product.imageUrl} testID={`product-photo-${product.slug}`} style={styles.detailImage} fallbackStyle={styles.imageFallback} label={product.imageAlt || product.title} fallback={`${product.category} · Seller photo unavailable`} />
     <Pressable accessibilityRole="button" accessibilityLabel={`Browse ${product.category}`} onPress={onCategory}><Text style={styles.eyebrow}>{product.category}</Text></Pressable>
     <Text style={styles.detailTitle}>{product.title}</Text>
     <Text style={styles.sellerName}>{product.sellerName}</Text>
@@ -248,12 +249,11 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
 
   const renderHome = () => <>
     <View style={styles.hero}>
-      <Image source={require('../Vetit-online-transparent.png')} style={styles.logo} resizeMode="contain" accessibilityLabel="Vetit Online" />
       <Text style={styles.heroTitle}>Everything your pets & livestock need.</Text>
       <Text style={styles.heroBody}>Browse real products from Vetit’s marketplace.</Text>
       <Pressable onPress={() => setTab('shop')} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Explore marketplace</Text></Pressable>
     </View>
-    <MarketplaceShortcuts imageBaseUrl={API_BASE_URL} language={language} onNavigate={(key:MarketplaceDestinationKey)=>{
+    <MarketplaceShortcuts language={language} onNavigate={(key:MarketplaceDestinationKey)=>{
       const target=marketplaceNavigation(key);
       if(target.path){openWeb(target.path);return;}
       if(target.clearFilters)resetFilters();
@@ -261,7 +261,7 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
     }}/>
     <Text style={styles.sectionTitle}>Shop by pets & livestock</Text>
     <SpeciesDiscovery animals={taxonomy?.animals??[]} categories={taxonomy?.categories??[]}
-      imageBaseUrl={API_BASE_URL} selectedSlug={animalSlug} onSelect={browseAnimal}/>
+      selectedSlug={animalSlug} onSelect={browseAnimal}/>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalChips}>
       <Chip label="All" selected={!animalSlug} onPress={() => browseAnimal(null)} />
       {(taxonomy?.animals ?? []).map((animal) => <Chip key={animal.id} label={animal.label} selected={animalSlug === animal.slug} onPress={() => browseAnimal(animal)} />)}
@@ -269,8 +269,8 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
     <Text style={styles.sectionTitle}>Browse categories</Text>
     <View style={styles.categoryGrid}>
       {(taxonomy?.categories ?? []).filter((category) => !category.parentId).map((category, index) => (
-        <Pressable key={category.id} onPress={() => browseCategory(category)} style={[styles.categoryCard, index % 2 === 0 ? styles.categoryViolet : styles.categoryOrange]}>
-          <ProductPhoto uri={API_BASE_URL.replace(/\/$/,'')+discoveryImagePath(categoryDiscoveryArt(category,taxonomy?.categories??[],taxonomy?.animals??[]))} label={category.label} fallback={category.label} style={{width:'100%',height:94,borderRadius:8}}/><Text style={styles.categoryTitle}>{category.label}</Text><Text style={styles.categoryLink}>Explore ›</Text>
+        <Pressable key={category.id} testID={`home-category-${category.slug}`} onPress={() => browseCategory(category)} style={[styles.categoryCard, index % 2 === 0 ? styles.categoryViolet : styles.categoryOrange]}>
+          <ProductPhoto asset={discoveryImageSource(categoryDiscoveryArt(category,taxonomy?.categories??[],taxonomy?.animals??[]))} label={category.label} fallback={category.label} style={{width:'100%',height:94,borderRadius:8}}/><Text style={styles.categoryTitle}>{category.label}</Text><Text style={styles.categoryLink}>Explore ›</Text>
         </Pressable>
       ))}
     </View>
@@ -328,7 +328,7 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
     <Text style={styles.pageTitle}>{copy.cart}</Text>
     <Text style={styles.muted}>{copy.preview} {language === 'hi' ? 'यह कार्ट केवल ऐप खुला रहने तक रहती है।' : 'This basket stays in memory while the app is open.'}</Text>
     {cart.length === 0 ? <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Your cart is empty</Text><Pressable onPress={() => setTab('shop')}><Text style={styles.inlineLink}>Browse products</Text></Pressable></View> : <>
-      {cart.map((line) => <View key={line.product.id} style={styles.cartLine}>
+      {cart.map((line) => <View key={line.product.id} testID={`cart-line-${line.product.slug}`} style={styles.cartLine}>
         <View style={styles.cartLineText}><Text style={styles.productTitle}>{line.product.title}</Text><Text style={styles.muted}>{money(line.product)} · {copy.qty} {line.quantity}</Text>
           <View style={styles.filterRow}>
             <Pressable disabled={line.quantity <= 1} accessibilityRole="button" accessibilityLabel={`${copy.decrease}: ${line.product.title}`} onPress={() => setCart(items => changePreviewCart(items,{action:'quantity',id:line.product.id,quantity:line.quantity-1}))}><Text style={line.quantity <= 1 ? styles.disabledLink : styles.inlineLink}>−</Text></Pressable>
@@ -389,7 +389,7 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
   </View>;
 
   return <View style={styles.app}>
-    <StatusBar barStyle="dark-content" backgroundColor={colors.background} />
+    <StatusBar barStyle="dark-content" />
     <View style={styles.topBar}><Image source={require('../Vetit-online-transparent.png')} style={styles.topLogo} resizeMode="contain" /><Pressable accessibilityRole="button" accessibilityLabel="Switch English or Hindi" onPress={() => setLanguage(current => current === 'en' ? 'hi' : 'en')}><Text style={styles.inlineLink}>{language === 'en' ? 'हिन्दी' : 'English'}</Text></Pressable><Pressable onPress={() => setTab('cart')}><Text style={styles.cartBadge}>{copy.cart} · {cartCount}</Text></Pressable></View>
     <ScrollView contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
       {webHandoff&&<View style={styles.emptyBox} accessibilityLiveRegion="polite"><Text style={styles.emptyTitle}>{webHandoff.failed?'Website could not be opened':'Opening Vetit Online…'}</Text><Text style={styles.muted}>{webHandoff.failed?'Check that a browser is available, then retry. Your catalogue filters and local preview cart are unchanged. Browser sign-in is separate from the app.':'Your browser may ask you to sign in separately.'}</Text>{webHandoff.failed&&<><Pressable accessibilityRole="button" onPress={()=>void openWeb(webHandoff.path)}><Text style={styles.inlineLink}>Retry opening website</Text></Pressable><Pressable accessibilityRole="button" onPress={()=>setWebHandoff(null)}><Text style={styles.inlineLink}>Stay in app</Text></Pressable></>}</View>}
@@ -397,7 +397,7 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
       {detailKey ? detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} onOpenWeb={path=>void openWeb(path)} onBack={() => setDetailKey(null)} onAdd={() => addToCart(selectedProduct)} onCategory={()=>{setCategorySlug(selectedProduct.categorySlug);setAnimalSlug('');setPage(1);setTab('shop');setDetailKey(null);}} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
         : tab === 'home' ? renderHome() : tab === 'shop' ? renderShop() : tab === 'cart' ? renderCart() : tab === 'services' ? renderServices() : renderOther()}
     </ScrollView>
-    <View style={styles.tabBar}>{tabs.map((item) => <Pressable key={item.id} onPress={() => { setDetailKey(null); setTab(item.id); }} style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: tab === item.id }}>
+    <View style={styles.tabBar}>{tabs.map((item) => <Pressable key={item.id} testID={`tab-${item.id}`} onPress={() => { setDetailKey(null); setTab(item.id); }} style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: tab === item.id }}>
       <Text style={[styles.tabLabel, tab === item.id && styles.tabLabelActive]}>{item.label}{item.id === 'cart' && cartCount > 0 ? ` (${cartCount})` : ''}</Text>
     </Pressable>)}</View>
   </View>;
@@ -418,14 +418,14 @@ const styles = StyleSheet.create({
   topLogo: { width: 138, height: 40 }, cartBadge: { color: colors.violet, fontWeight: '700' },
   screenContent: { paddingHorizontal: 18, paddingTop: 18, paddingBottom: 30 },
   hero: { backgroundColor: colors.violetPale, borderRadius: 22, padding: 20, marginBottom: 22, borderBottomWidth: 4, borderBottomColor: colors.orange },
-  logo: { width: 190, height: 58, alignSelf: 'flex-start', marginBottom: 10 }, heroTitle: { fontSize: 27, lineHeight: 33, fontWeight: '800', color: colors.violetDark },
+  heroTitle: { fontSize: 27, lineHeight: 33, fontWeight: '800', color: colors.violetDark },
   heroBody: { fontSize: 15, color: colors.muted, marginTop: 8, marginBottom: 16 },
   pageTitle: { fontSize: 27, fontWeight: '800', color: colors.ink, marginBottom: 6 }, sectionTitle: { fontSize: 19, fontWeight: '800', color: colors.ink, marginTop: 16, marginBottom: 11 },
   eyebrow: { color: colors.orange, fontWeight: '800', textTransform: 'uppercase', marginTop: 18 },
   horizontalChips: { gap: 8, paddingBottom: 7 }, chip: { borderWidth: 1, borderColor: colors.border, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: colors.white }, chipSelected: { backgroundColor: colors.violet, borderColor: colors.violet }, chipText: { color: colors.ink, fontSize: 13, fontWeight: '600' }, chipTextSelected: { color: colors.white },
   categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, categoryCard: { width: '47%', minHeight: 118, padding: 13, borderRadius: 16, justifyContent: 'space-between' }, categoryViolet: { backgroundColor: colors.violetPale }, categoryOrange: { backgroundColor: colors.orangePale }, categoryMark: { color: colors.violet, fontSize: 21, fontWeight: '900' }, categoryTitle: { color: colors.ink, fontSize: 15, fontWeight: '800' }, categoryLink: { color: colors.violet, fontSize: 12, fontWeight: '700' },
   input: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 12, minHeight: 46, paddingHorizontal: 13, color: colors.ink, marginTop: 12 }, filterLabel: { color: colors.ink, fontWeight: '700', marginTop: 13, marginBottom: 8 }, filterRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }, priceInput: { flex: 1, minWidth: 90 }, sortGroup: { flexDirection: 'row', gap: 5 },
-  productList: { gap: 13, marginTop: 12 }, serviceList: { gap: 12, marginTop: 12 }, serviceCard: { backgroundColor: colors.white, borderRadius: 16, padding: 15, borderWidth: 1, borderColor: colors.border }, productCard: { backgroundColor: colors.white, borderRadius: 17, overflow: 'hidden', borderWidth: 1, borderColor: colors.border, paddingBottom: 12 }, productImage: { width: '100%', height: 190, backgroundColor: colors.violetPale }, imageFallback: { width: '100%', height: 150, backgroundColor: colors.violetPale, alignItems: 'center', justifyContent: 'center', padding: 16 }, detailImage: { width: '100%', height: 270, borderRadius: 18, backgroundColor: colors.violetPale, marginTop: 14 }, detailFallback: { height: 240, borderRadius: 18, marginTop: 14 }, fallbackCategory: { color: colors.violet, fontSize: 20, fontWeight: '800' }, fallbackCaption: { color: colors.muted, fontSize: 12, marginTop: 5 }, productInfo: { paddingHorizontal: 14, paddingTop: 12 }, sellerName: { color: colors.muted, fontSize: 12 }, productTitle: { color: colors.ink, fontSize: 16, fontWeight: '700', marginTop: 5 }, productPrice: { color: colors.violetDark, fontWeight: '800', fontSize: 17, marginTop: 7 }, addButton: { alignSelf: 'flex-start', marginHorizontal: 14, marginTop: 12, backgroundColor: colors.orange, paddingHorizontal: 15, paddingVertical: 10, borderRadius: 10 }, addButtonText: { color: colors.white, fontWeight: '800', fontSize: 13 },
+  productList: { gap: 13, marginTop: 12 }, serviceList: { gap: 12, marginTop: 12 }, serviceCard: { backgroundColor: colors.white, borderRadius: 16, padding: 15, borderWidth: 1, borderColor: colors.border }, productCard: { backgroundColor: colors.white, borderRadius: 17, overflow: 'hidden', borderWidth: 1, borderColor: colors.border, paddingBottom: 12 }, productImage: { width: '100%', height: 190, backgroundColor: colors.violetPale }, imageFallback: { backgroundColor: colors.violetPale, alignItems: 'center', justifyContent: 'center', padding: 16 }, detailImage: { width: '100%', height: 270, borderRadius: 18, backgroundColor: colors.violetPale, marginTop: 14 }, fallbackCategory: { color: colors.violet, fontSize: 20, fontWeight: '800' }, fallbackCaption: { color: colors.muted, fontSize: 12, marginTop: 5 }, productInfo: { paddingHorizontal: 14, paddingTop: 12 }, sellerName: { color: colors.muted, fontSize: 12 }, productTitle: { color: colors.ink, fontSize: 16, fontWeight: '700', marginTop: 5 }, productPrice: { color: colors.violetDark, fontWeight: '800', fontSize: 17, marginTop: 7 }, addButton: { alignSelf: 'flex-start', marginHorizontal: 14, marginTop: 12, backgroundColor: colors.orange, paddingHorizontal: 15, paddingVertical: 10, borderRadius: 10 }, addButtonText: { color: colors.white, fontWeight: '800', fontSize: 13 },
   primaryButton: { backgroundColor: colors.violet, paddingHorizontal: 18, paddingVertical: 13, borderRadius: 12, alignSelf: 'flex-start', marginTop: 10 }, primaryButtonText: { color: colors.white, fontWeight: '800' }, secondaryButton: { alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 11, borderWidth: 1, borderColor: colors.violet, borderRadius: 11, marginTop: 13 }, secondaryButtonText: { color: colors.violet, fontWeight: '800' }, buttonDisabled: { opacity: 0.45 },
   stateBox: { alignItems: 'center', padding: 28, gap: 10, backgroundColor: colors.violetPale, borderRadius: 16, marginTop: 16 }, emptyBox: { alignItems: 'flex-start', padding: 20, gap: 8, backgroundColor: colors.violetPale, borderRadius: 16, marginTop: 16 }, emptyTitle: { color: colors.ink, fontSize: 17, fontWeight: '800' }, muted: { color: colors.muted, fontSize: 13, lineHeight: 19 }, inlineLink: { color: colors.violet, fontWeight: '800', paddingVertical: 5 }, disabledLink: { color: '#aaa4af', fontWeight: '700' },
   pagination: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 18, paddingVertical: 8 }, detailTitle: { color: colors.ink, fontSize: 27, fontWeight: '800', marginTop: 7 }, description: { color: colors.muted, fontSize: 15, lineHeight: 23, marginTop: 12 }, backLink: { color: colors.violet, fontWeight: '800', paddingVertical: 8 }, note: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 10 },

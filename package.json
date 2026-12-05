@@ -9,6 +9,7 @@
     "preview": "astro preview",
     "check": "astro check",
     "test:marketplace-ui": "node --test --test-isolation=none tests/marketplace-workspace.test.mjs tests/marketplace-pages.test.mjs",
+    "test:mobile": "node --test --test-isolation=none tests/buyer-catalog-integration.test.mjs tests/catalog-client.test.mjs tests/catalogue-browse-controls.test.mjs tests/development-discovery.test.mjs tests/marketplace-taxonomy-discovery.test.mjs tests/indian-locale-fallback.test.mjs tests/service-client.test.mjs tests/service-search.test.mjs tests/appointment-client.test.mjs tests/secure-native-auth.test.mjs \"tests/native-*.test.mjs\"",
     "test:acceptance-readiness": "node --test --test-isolation=none tests/test-acceptance-readiness.test.mjs",
     "check:test-config": "node scripts/check-test-readiness.mjs",
     "test:moderation-enforcement": "node --test --test-isolation=none tests/durable-moderation.test.mjs",

@@ -54,12 +54,12 @@ test('shared discovery images use real existing assets and safe neutral fallback
  }
 });
 test('native species cards preserve taxonomy, scoped category text and selection callbacks',()=>{
- const selected=[];const props={animals:[animals[0]],categories,imageBaseUrl:'http://localhost:4321/',selectedSlug:'dogs',onSelect:value=>selected.push(value)};
- const modules={'react-native':{View:'View',Text:'Text',Pressable:'Pressable'},'../../src/lib/marketplace/category-navigation.js':navigation,'../../src/lib/marketplace/discovery-images.js':{discoveryImagePath},'./ProductPhoto':{ProductPhoto:'ProductPhoto'}};
+ const selected=[];const props={animals:[animals[0]],categories,selectedSlug:'dogs',onSelect:value=>selected.push(value)};
+ const modules={'react-native':{View:'View',Text:'Text',Pressable:'Pressable'},'../../src/lib/marketplace/category-navigation.js':navigation,'./discovery-images':{discoveryImageSource:slug=>slug==='dogs'?7:0},'./ProductPhoto':{ProductPhoto:'ProductPhoto'}};
  const ui=mountNativeComponent('SpeciesDiscovery.tsx','SpeciesDiscovery',props,modules);
  const button=ui.nodes().find(n=>n.type==='Pressable');assert.equal(button.props.accessibilityState.selected,true);
  button.props.onPress();assert.equal(selected[0],animals[0]);
- assert.equal(ui.nodes().find(n=>n.type==='ProductPhoto').props.uri,'http://localhost:4321/images/discovery/dog.webp');
+ assert.equal(ui.nodes().find(n=>n.type==='ProductPhoto').props.asset,7);
  assert.match(ui.text(),/dog-food/);assert.ok(!ui.text().includes('cat-food'));
  props.animals=[];ui.render();assert.equal(ui.nodes().some(n=>n.type==='Pressable'),false);
 });

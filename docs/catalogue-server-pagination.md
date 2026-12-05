@@ -1,5 +1,7 @@
 # Bounded public catalogue reader — development candidate
 
+The dedicated Test activation and hosted migration ledger are recorded in the [catalogue Test runbook](../supabase/test-project/development/catalogue-mobile-test.md). The candidate notes below describe the original local checkpoint.
+
 Website `/products`, product detail and `/shop` listing routes share `readPublicCatalog` with the native `/api/catalog` client. They now call `read_public_catalogue_page` rather than loading and filtering the first 1,000 listings in application memory. API v1, filters, category descendants, page numbers, exact totals and image fallback contracts remain intact. No fixture fallback ships in the application.
 
 ## Implementation and security

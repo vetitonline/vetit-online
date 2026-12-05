@@ -4,7 +4,7 @@
 begin;
 
 do $prerequisites$
-declare relation_name text; caller_name text;
+declare relation_name text; caller_name text; column_name text;
 begin
   foreach relation_name in array array['listings','categories','businesses','markets',
     'listing_markets','listing_species','animal_species','category_species',
@@ -14,7 +14,14 @@ begin
       raise exception 'Public catalogue requires existing RLS on public.%', relation_name;
     end if;
     foreach caller_name in array array['anon','authenticated'] loop
-      if not has_table_privilege(caller_name,format('public.%I',relation_name),'SELECT') then
+      if relation_name = 'businesses' then
+        -- The private-fields migration grants only public business columns.
+        foreach column_name in array array['id','display_name','verification_status','is_active','archived_at'] loop
+          if not has_column_privilege(caller_name,'public.businesses',column_name,'SELECT') then
+            raise exception 'Reviewed public SELECT grant missing for % on businesses.%',caller_name,column_name;
+          end if;
+        end loop;
+      elsif not has_table_privilege(caller_name,format('public.%I',relation_name),'SELECT') then
         raise exception 'Reviewed public SELECT grant missing for % on %',caller_name,relation_name;
       end if;
     end loop;
