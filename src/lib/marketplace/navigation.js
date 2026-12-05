@@ -12,7 +12,7 @@ export function marketplaceDestinations(language='en'){
  return copy[locale.language].map(([key,title,description,href,image,art])=>({key,title,description,href,image:'/images/discovery/'+image,art}));
 }
 export function marketplaceNavigation(key){
- if(key==='appointments')return{tab:null,path:'/appointments',clearFilters:false};
+ if(key==='appointments')return{tab:'account',path:null,clearFilters:false};
  if(key==='services')return{tab:'services',path:null,clearFilters:false};
  if(key==='products'||key==='animals')return{tab:'shop',path:null,clearFilters:true};
  throw new Error('Unsupported marketplace destination');

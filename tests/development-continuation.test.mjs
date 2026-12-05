@@ -10,14 +10,15 @@ test('four shared hero destinations use actual routes/assets with English fallba
  assert.deepEqual(navigation.marketplaceDestinations('ta-IN'),tiles);
  for(const tile of tiles){assert.ok(fs.existsSync(new URL('../public'+tile.image,import.meta.url)));assert.ok(fs.existsSync(new URL('../src/pages'+(tile.href==='/shop'?'/shop/index.astro':tile.href+'.astro'),import.meta.url)));}
  assert.deepEqual(navigation.marketplaceNavigation('products'),{tab:'shop',path:null,clearFilters:true});
- assert.equal(navigation.marketplaceNavigation('services').tab,'services');assert.equal(navigation.marketplaceNavigation('appointments').path,'/appointments');
+ assert.equal(navigation.marketplaceNavigation('services').tab,'services');assert.deepEqual(navigation.marketplaceNavigation('appointments'),{tab:'account',path:null,clearFilters:false});
  assert.throws(()=>navigation.marketplaceNavigation('admin'));
 });
 test('actual native shortcuts invoke all four bounded navigation actions',()=>{
- const calls=[];const ui=mountNativeComponent('MarketplaceShortcuts.tsx','MarketplaceShortcuts',{onNavigate:key=>calls.push(key),imageBaseUrl:'https://test.example.invalid',language:'en'},
- {'../../src/lib/marketplace/navigation.js':navigation,'./ProductPhoto':{ProductPhoto:'ProductPhoto'}});
- const buttons=ui.nodes().filter(n=>n.type==='Pressable');assert.equal(buttons.length,4);
- for(const button of buttons)button.props.onPress();assert.deepEqual(calls,['products','animals','services','appointments']);
+ const calls=[];const ui=mountNativeComponent('MarketplaceShortcuts.tsx','MarketplaceShortcuts',{onNavigate:key=>calls.push(key),language:'en'},
+ {'../../src/lib/marketplace/navigation.js':navigation,'./ProductPhoto':{ProductPhoto:'ProductPhoto'},'./discovery-images':{discoveryImageSource:()=>1}});
+ const shortcuts=ui.nodes().filter(n=>typeof n.type==='function'&&n.type.name==='Shortcut');assert.equal(shortcuts.length,4);
+ for(const shortcut of shortcuts)shortcut.type(shortcut.props).props.onPress();
+ assert.deepEqual(calls,['products','animals','services','appointments']);ui.unmount();
 });
 test('seller onboarding website validation matches SQL URL limits without URL-parser normalization bypass',()=>{
  const form=new FormData();form.set('display_name','Test farm');form.set('website_url','https://example.in');assert.equal(sellerBusinessInput(form).websiteUrl,'https://example.in');

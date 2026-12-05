@@ -21,6 +21,7 @@ import {
   ActivityIndicator, Image, Linking, Pressable, ScrollView, StatusBar, StyleSheet,
   Text, TextInput, View,
 } from 'react-native';
+import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import type { CatalogApiResponse, CatalogRequestFilters, CatalogWindowResponse } from '../src/lib/marketplace/catalog-client';
 import { CatalogClientError, fetchCatalog, fetchCatalogWindow } from '../src/lib/marketplace/catalog-client';
 import type { FeaturedProduct, ProductAnimal, ProductCategory } from '../src/lib/marketplace/catalog-types';
@@ -255,9 +256,8 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
     </View>
     <MarketplaceShortcuts language={language} onNavigate={(key:MarketplaceDestinationKey)=>{
       const target=marketplaceNavigation(key);
-      if(target.path){openWeb(target.path);return;}
       if(target.clearFilters)resetFilters();
-      setDetailKey(null);if(target.tab)setTab(target.tab);
+      setDetailKey(null);setTab(target.tab);
     }}/>
     <Text style={styles.sectionTitle}>Shop by pets & livestock</Text>
     <SpeciesDiscovery animals={taxonomy?.animals??[]} categories={taxonomy?.categories??[]}
@@ -388,7 +388,8 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
     <Text style={styles.note}>{nativeModeration?(language==='hi'?'ऑर्डर सत्यापित टेस्ट सत्र से दिखाए जाते हैं। कार्ट केवल स्थानीय पूर्वावलोकन है।':'Orders use the verified Test session. The basket remains a local preview; no order is placed.'):(language === 'hi' ? 'ऑर्डर देखने के लिए ब्राउज़र में लॉग इन करें। ऐप की कार्ट ब्राउज़र में नहीं भेजी जाती।' : 'Orders use your signed-in browser account. The app basket is not transferred to the browser.')}</Text>
   </View>;
 
-  return <View style={styles.app}>
+  return <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+  <SafeAreaView edges={['top','left','right']} style={styles.app}>
     <StatusBar barStyle="dark-content" />
     <View style={styles.topBar}><Image source={require('../Vetit-online-transparent.png')} style={styles.topLogo} resizeMode="contain" /><Pressable accessibilityRole="button" accessibilityLabel="Switch English or Hindi" onPress={() => setLanguage(current => current === 'en' ? 'hi' : 'en')}><Text style={styles.inlineLink}>{language === 'en' ? 'हिन्दी' : 'English'}</Text></Pressable><Pressable onPress={() => setTab('cart')}><Text style={styles.cartBadge}>{copy.cart} · {cartCount}</Text></Pressable></View>
     <ScrollView contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
@@ -397,10 +398,11 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
       {detailKey ? detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} onOpenWeb={path=>void openWeb(path)} onBack={() => setDetailKey(null)} onAdd={() => addToCart(selectedProduct)} onCategory={()=>{setCategorySlug(selectedProduct.categorySlug);setAnimalSlug('');setPage(1);setTab('shop');setDetailKey(null);}} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
         : tab === 'home' ? renderHome() : tab === 'shop' ? renderShop() : tab === 'cart' ? renderCart() : tab === 'services' ? renderServices() : renderOther()}
     </ScrollView>
-    <View style={styles.tabBar}>{tabs.map((item) => <Pressable key={item.id} testID={`tab-${item.id}`} onPress={() => { setDetailKey(null); setTab(item.id); }} style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: tab === item.id }}>
+    <SafeAreaView edges={['bottom']} style={styles.tabBar}>{tabs.map((item) => <Pressable key={item.id} testID={`tab-${item.id}`} onPress={() => { setDetailKey(null); setTab(item.id); }} style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: tab === item.id }}>
       <Text style={[styles.tabLabel, tab === item.id && styles.tabLabelActive]}>{item.label}{item.id === 'cart' && cartCount > 0 ? ` (${cartCount})` : ''}</Text>
-    </Pressable>)}</View>
-  </View>;
+    </Pressable>)}</SafeAreaView>
+  </SafeAreaView>
+  </SafeAreaProvider>;
 }
 
 function LoadingState() {
@@ -413,7 +415,7 @@ function ErrorState({ message, onRetry }: { message: string; onRetry: () => void
 
 const colors = { violet: '#6339a8', violetDark: '#452779', violetPale: '#f2ecfa', orange: '#f27d32', orangePale: '#fff1e7', background: '#fffdfb', ink: '#292431', muted: '#716b78', border: '#e8e1ed', white: '#ffffff' };
 const styles = StyleSheet.create({
-  app: { flex: 1, backgroundColor: colors.background, paddingTop: 40 },
+  app: { flex: 1, backgroundColor: colors.background },
   topBar: { height: 54, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   topLogo: { width: 138, height: 40 }, cartBadge: { color: colors.violet, fontWeight: '700' },
   screenContent: { paddingHorizontal: 18, paddingTop: 18, paddingBottom: 30 },
@@ -429,5 +431,5 @@ const styles = StyleSheet.create({
   primaryButton: { backgroundColor: colors.violet, paddingHorizontal: 18, paddingVertical: 13, borderRadius: 12, alignSelf: 'flex-start', marginTop: 10 }, primaryButtonText: { color: colors.white, fontWeight: '800' }, secondaryButton: { alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 11, borderWidth: 1, borderColor: colors.violet, borderRadius: 11, marginTop: 13 }, secondaryButtonText: { color: colors.violet, fontWeight: '800' }, buttonDisabled: { opacity: 0.45 },
   stateBox: { alignItems: 'center', padding: 28, gap: 10, backgroundColor: colors.violetPale, borderRadius: 16, marginTop: 16 }, emptyBox: { alignItems: 'flex-start', padding: 20, gap: 8, backgroundColor: colors.violetPale, borderRadius: 16, marginTop: 16 }, emptyTitle: { color: colors.ink, fontSize: 17, fontWeight: '800' }, muted: { color: colors.muted, fontSize: 13, lineHeight: 19 }, inlineLink: { color: colors.violet, fontWeight: '800', paddingVertical: 5 }, disabledLink: { color: '#aaa4af', fontWeight: '700' },
   pagination: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 18, paddingVertical: 8 }, detailTitle: { color: colors.ink, fontSize: 27, fontWeight: '800', marginTop: 7 }, description: { color: colors.muted, fontSize: 15, lineHeight: 23, marginTop: 12 }, backLink: { color: colors.violet, fontWeight: '800', paddingVertical: 8 }, note: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 10 },
-  cartLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: colors.border, paddingVertical: 14, gap: 10 }, cartLineText: { flex: 1 }, infoCard: { backgroundColor: colors.violetPale, borderRadius: 18, padding: 18, marginTop: 25 }, tabBar: { flexDirection: 'row', justifyContent: 'space-around', backgroundColor: colors.white, borderTopWidth: 1, borderColor: colors.border, paddingTop: 9, paddingBottom: 17 }, tabItem: { paddingHorizontal: 4, paddingVertical: 6 }, tabLabel: { color: colors.muted, fontWeight: '600', fontSize: 11 }, tabLabelActive: { color: colors.violet, fontWeight: '900' },
+  cartLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: colors.border, paddingVertical: 14, gap: 10 }, cartLineText: { flex: 1 }, infoCard: { backgroundColor: colors.violetPale, borderRadius: 18, padding: 18, marginTop: 25 }, tabBar: { flexDirection: 'row', justifyContent: 'space-around', backgroundColor: colors.white, borderTopWidth: 1, borderColor: colors.border, }, tabItem: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 6 }, tabLabel: { textAlign: 'center', color: colors.muted, fontWeight: '600', fontSize: 11 }, tabLabelActive: { color: colors.violet, fontWeight: '900' },
 });

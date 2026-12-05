@@ -24,6 +24,18 @@ appId: ${EXPO_GO_APP_ID}
 - assertVisible:
     id: home-shortcut-appointments-loaded
 - tapOn:
+    id: home-shortcut-appointments-loaded
+- assertVisible: Your Vetit account
+- tapOn:
+    id: tab-home
+- assertVisible: 'Everything your pets & livestock need.'
+- tapOn:
+    id: tab-shop
+- assertVisible: Marketplace
+- tapOn:
+    id: tab-services
+- assertVisible: Pet & vet services
+- tapOn:
     id: tab-cart
 - assertVisible: Your cart is empty
 - tapOn:

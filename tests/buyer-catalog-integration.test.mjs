@@ -66,7 +66,7 @@ test('actual website detail frontmatter uses shared exact read and returns 404/5
 });
 function mobile(f,nativeOverrides={}){
  const components=Object.fromEntries(['ModerationWorkspace','NativeModeration','NativeBuyerOrders','NativeCheckoutReview','NativeAppointments','NativeSellerCatalogue','ProductPhoto','MarketplaceShortcuts','SpeciesDiscovery'].map(name=>['./src/'+name,{[name]:name}]));
- return mountNativeComponent('../App.tsx','default',{}, {...components,'../Vetit-online-transparent.png':'offline-logo','../src/lib/supabase/test-endpoints.js':{resolveMobileApiBase:()=> 'http://localhost:4321'},'../src/lib/marketplace/catalog-contract.js':contract,'../src/lib/marketplace/discovery-images.js':images,'./src/discovery-images':{discoveryImageSource:images.discoveryImagePath},'../src/lib/marketplace/navigation.js':shortcuts,'../src/lib/marketplace/preview-cart.js':cart,'../src/lib/marketplace/workspace-copy.js':copy,'../src/lib/marketplace/category-navigation.js':navigation,'../src/lib/marketplace/catalog-client':{...client,fetchCatalogWindow:(filters,options)=>client.fetchCatalogWindow(filters,{...options,fetchImpl:f.windowFetch??f.fetchImpl}),fetchCatalog:(filters,options)=>client.fetchCatalog(filters,{...options,fetchImpl:f.fetchImpl})},'../src/lib/services/service-client':{},'../src/lib/services/appointment-client.js':{}},{ScrollView:'ScrollView',Image:'Image',StatusBar:'StatusBar',StyleSheet:{create:s=>s},...nativeOverrides});
+ return mountNativeComponent('../App.tsx','default',{}, {...components,'react-native-safe-area-context':{SafeAreaProvider:'SafeAreaProvider',SafeAreaView:'SafeAreaView'},'../Vetit-online-transparent.png':'offline-logo','../src/lib/supabase/test-endpoints.js':{resolveMobileApiBase:()=> 'http://localhost:4321'},'../src/lib/marketplace/catalog-contract.js':contract,'../src/lib/marketplace/discovery-images.js':images,'./src/discovery-images':{discoveryImageSource:images.discoveryImagePath},'../src/lib/marketplace/navigation.js':shortcuts,'../src/lib/marketplace/preview-cart.js':cart,'../src/lib/marketplace/workspace-copy.js':copy,'../src/lib/marketplace/category-navigation.js':navigation,'../src/lib/marketplace/catalog-client':{...client,fetchCatalogWindow:(filters,options)=>client.fetchCatalogWindow(filters,{...options,fetchImpl:f.windowFetch??f.fetchImpl}),fetchCatalog:(filters,options)=>client.fetchCatalog(filters,{...options,fetchImpl:f.fetchImpl})},'../src/lib/services/service-client':{},'../src/lib/services/appointment-client.js':{}},{ScrollView:'ScrollView',Image:'Image',StatusBar:'StatusBar',StyleSheet:{create:s=>s},...nativeOverrides});
 }
 const settle=async ui=>{await new Promise(resolve=>setTimeout(resolve,15));await drainNativeTasks();ui.render();};
 const chip=(ui,label)=>ui.nodes().find(n=>typeof n.type==='function'&&n.type.name==='Chip'&&n.props.label===label);
@@ -75,6 +75,17 @@ test('mobile home starts in English and shows the brand logo only in the header'
  assert.equal(ui.nodes().filter(node=>node.type==='Image'&&node.props.source==='offline-logo').length,1);
  assert.match(ui.text(),/Everything your pets & livestock need\./);
  assert.ok(ui.nodes().some(node=>node.type==='MarketplaceShortcuts'&&node.props.language==='en'));
+ ui.unmount();
+});
+test('mobile tabs keep 48-point targets inside the bottom safe area and appointments open in app',()=>{
+ const opened=[];const ui=mobile(fixture(),{Linking:{openURL:async url=>opened.push(url)}});
+ const bar=ui.nodes().find(node=>node.type==='SafeAreaView'&&node.props.edges.includes('bottom'));
+ const buttons=bar.children.flat().filter(node=>node?.type==='Pressable');
+ assert.deepEqual(buttons.map(node=>node.props.testID),['tab-home','tab-shop','tab-services','tab-cart','tab-account']);
+ assert.ok(buttons.every(node=>node.props.style.minHeight>=48&&node.props.style.flex===1));
+ ui.nodes().find(node=>node.type==='MarketplaceShortcuts').props.onNavigate('appointments');ui.render();
+ assert.match(ui.text(),/Your Vetit account/);assert.deepEqual(opened,[]);
+ assert.equal(ui.nodes().find(node=>node.props?.testID==='tab-account').props.accessibilityState.selected,true);
  ui.unmount();
 });
 test('actual native App selects subcategories, opens exact product detail and returns to its category',async()=>{
