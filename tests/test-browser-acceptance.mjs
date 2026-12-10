@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { assertTestSupabaseUrl, resolveMobileApiBase } from '../src/lib/supabase/test-endpoints.js';
+
+assertTestSupabaseUrl(process.env.PUBLIC_SUPABASE_URL);
+const suppliedOrigin = process.env.VETIT_ACCEPTANCE_TEST_ORIGIN ?? 'http://127.0.0.1:4321';
+const origin = resolveMobileApiBase(suppliedOrigin, suppliedOrigin);
+assert.equal(new URL(origin).protocol, 'http:', 'Use the local or LAN Astro Test server');
+const runtime = process.env.VETIT_PLAYWRIGHT_MODULE ?? '';
+assert.ok(path.isAbsolute(runtime), 'Set VETIT_PLAYWRIGHT_MODULE to playwright-core/index.mjs');
+const { chromium } = await import(pathToFileURL(runtime));
+
+const profiles = [
+  ['desktop web', { viewport: { width: 1440, height: 900 } }],
+  ['mobile web (Chromium emulation)', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }],
+];
+
+async function visible(locator) {
+  await locator.waitFor({ state: 'visible' });
+}
+
+for (const [name, profile] of profiles) {
+  test(`${name}: catalogue art, search and location filters, account entry and empty-cart checkout`, { timeout: 90000 }, async () => {
+    const browser = await chromium.launch({ executablePath: process.env.VETIT_BROWSER_EXECUTABLE, headless: true });
+    try {
+      const context = await browser.newContext(profile);
+      const page = await context.newPage();
+      page.setDefaultTimeout(15000);
+      const visit = async route => {
+        const response = await page.goto(new URL(route, origin).href, { waitUntil: 'domcontentloaded', timeout: 35000 });
+        assert.equal(response?.status(), 200, `Expected HTTP 200 for ${route}`);
+        assert.equal(new URL(page.url()).origin, origin);
+      };
+
+      await visit('/products');
+      const animals = page.getByRole('navigation', { name: 'Browse products by pet or livestock' });
+      const dogs = animals.locator('a[href="/shop/dogs"]');
+      const art = dogs.locator('img');
+      await art.scrollIntoViewIfNeeded();
+      await art.evaluate(img => img.decode());
+      assert.ok(await art.evaluate(img => img.naturalWidth > 0), 'Editorial category image must decode');
+      await dogs.click();
+      await page.waitForURL('**/shop/dogs');
+      await visible(page.getByRole('link', { name: 'Feeding Accessories', exact: true }).first());
+
+      await visit('/products');
+      await page.getByRole('searchbox', { name: 'Search products' }).fill('feeding bowl');
+      await page.locator('select[name="animal"]').selectOption('dogs');
+      await page.locator('select[name="category"]').selectOption('feeding-accessories');
+      await page.locator('select[name="sort"]').selectOption('price-asc');
+      await page.getByRole('button', { name: 'Apply filters' }).click();
+      await page.waitForURL(url => url.searchParams.get('q') === 'feeding bowl');
+      assert.equal(new URL(page.url()).searchParams.get('category'), 'feeding-accessories');
+      assert.equal(await page.locator('select[name="sort"]').inputValue(), 'price-asc');
+
+      await visit('/login');
+      await visible(page.getByRole('heading', { name: 'Welcome back' }));
+      await visit('/seller/onboarding');
+      assert.equal(new URL(page.url()).searchParams.get('next'), '/seller/onboarding');
+      await visible(page.getByRole('heading', { name: 'Join Vetit for free' }));
+      const email = page.getByLabel('Email address');
+      await email.fill('invalid-email');
+      assert.equal(await email.evaluate(input => input.checkValidity()), false);
+
+      await visit('/cart');
+      await visible(page.getByText('Your cart is empty.', { exact: false }));
+      await visit('/checkout');
+      await page.getByRole('button', { name: /Check current prices/ }).click();
+      assert.ok(await page.locator('#quote-payment').isDisabled());
+      await visible(page.getByRole('status').filter({ hasText: /cart|basket/i }));
+
+      await visit('/services');
+      await page.locator('input[name="city"]').fill('Pune');
+      await page.locator('input[name="postalCode"]').fill('411001');
+      await page.getByRole('button', { name: 'Search services' }).click();
+      await page.waitForURL(url => url.searchParams.get('postalCode') === '411001');
+      assert.equal(await page.locator('input[name="city"]').inputValue(), 'Pune');
+      await visit('/appointments');
+      await visible(page.getByRole('heading', { name: 'Your appointments' }));
+    } finally {
+      await browser.close();
+    }
+  });
+}

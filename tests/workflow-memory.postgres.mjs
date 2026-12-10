@@ -66,6 +66,19 @@ try {
       schemaHash: await scalar(schemaFingerprintSql),
       evidenceRef: 'Synthetic schema only',
     } });
+    if (step === 7) {
+      const before = await scalar(schemaFingerprintSql);
+      const ledgerCount = () => scalar('select count(*)::int from supabase_migrations.schema_migrations');
+      const count = await ledgerCount();
+      const boundary = '-- FAULT_TEST_BOUNDARY: production builder never injects failures.';
+      assert.ok(plan.sql.includes(boundary));
+      await assert.rejects(db.exec(plan.sql.replace(boundary, "raise exception 'Local recovery rehearsal';")), /Local recovery rehearsal/);
+      await db.exec('rollback');
+      assert.equal(await scalar(schemaFingerprintSql), before);
+      assert.equal(await ledgerCount(), count);
+      assert.equal(await scalar('select max(step) from vetit_release_executor.steps'), step - 1);
+      console.log('PASS interrupted prerequisite rolled back its DDL and preserved the migration ledger');
+    }
     try { await db.exec(plan.sql); }
     catch (error) { throw Error(`Prerequisite ${step} failed: ${error.message}`); }
   }
