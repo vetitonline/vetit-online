@@ -6,14 +6,16 @@ import * as validation from '../src/lib/seller/validation.js';
 import * as permissions from '../src/lib/seller/permissions.js';
 import * as security from '../src/lib/api/request-security.js';
 import {normalizeCatalogueSave} from '../src/lib/seller/catalogue-contract.js';
+import * as revision from '../src/lib/seller/catalogue-revision.js';
 const user='10000000-0000-4000-8000-000000000001',business='20000000-0000-4000-8000-000000000001',listing='40000000-0000-4000-8000-000000000001';
 const category='30000000-0000-4000-8000-000000000001',animal='70000000-0000-4000-8000-000000000001';
 const categories=[{id:category,species:[animal]}],taxonomy=new Map([[category,new Set([animal])]]);
 function form(){const f=new FormData();for(const [key,value] of Object.entries({business_id:business,title:'पशु आहार',description:'Synthetic feed',category_id:category,species_ids:animal,base_amount_minor:'',variant_sku:'FEED-1',variant_name:'Size',variant_value:'छोटा',variant_amount_minor:'10'}))f.set(key,value);return f;}
 function fixture(options={}){
  const calls=[];let authCalls=0;
- const client={from:table=>{const query={select:()=>query,eq:()=>query,maybeSingle:async()=>({data:table==='business_memberships'?{profile_id:user,business_id:business,member_role:'owner',membership_status:'active',...options.membership}:table==='businesses'?{id:business,is_active:true,archived_at:null,...options.business}:{business_id:business,kind:'product',archived_at:null,moderation_status:'draft',...options.listing}})};return query;},rpc:async(name,args)=>{calls.push({name,args});return{data:options.savedId===undefined?listing:options.savedId,error:options.rpcError};}};
+ const client={from:table=>{const query={select:()=>query,eq:()=>query,maybeSingle:async()=>({data:table==='business_memberships'?{profile_id:user,business_id:business,member_role:'owner',membership_status:'active',...options.membership}:table==='businesses'?{id:business,is_active:true,archived_at:null,...options.business}:{business_id:business,kind:'product',archived_at:null,moderation_status:'draft',...options.listing}})};return query;},rpc:async(name,args)=>{calls.push({name,args});return{data:options.savedId===undefined?{apiVersion:2,listingId:args.p_listing_id?.toLowerCase()??listing,revision:'2'}:options.savedId,error:options.rpcError};}};
  const modules={
+  '../../../lib/seller/catalogue-revision.js':revision,
   '../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>{authCalls++;return{state:options.authState??'authenticated',user:{id:user},supabase:client};}},
   '../../../lib/supabase/config':{getSupabasePublicConfig:()=>true},
   '../../../lib/seller/data':{getSellerTaxonomy:async()=>({state:'available',categories})},
@@ -56,11 +58,11 @@ test('actual draft route distinguishes Auth outage from sign-out without attempt
 });
 test('draft route preserves origin, business membership and reviewed-listing authorization boundaries',async()=>{
  const cross=fixture();assert.equal((await cross.post(form(),{origin:'https://foreign.invalid'})).status,403);assert.equal(cross.authCalls(),0);
- for(const options of [{membership:{profile_id:listing}},{membership:{business_id:listing}},{membership:{member_role:'viewer'}},{membership:{membership_status:'suspended'}},{business:{is_active:false}},{business:{archived_at:'2026-01-01'}},{listing:{kind:'service'}},{listing:{moderation_status:'submitted'}},{listing:{moderation_status:'published'}},{listing:{business_id:listing}},{listing:{archived_at:'2026-01-01'}}]){const r=fixture(options),f=form();f.set('listing_id',listing);assert.equal((await r.post(f)).status,403);assert.equal(r.calls.length,0);}
+ for(const options of [{membership:{profile_id:listing}},{membership:{business_id:listing}},{membership:{member_role:'viewer'}},{membership:{membership_status:'suspended'}},{business:{is_active:false}},{business:{archived_at:'2026-01-01'}},{listing:{kind:'service'}},{listing:{moderation_status:'submitted'}},{listing:{moderation_status:'published'}},{listing:{business_id:listing}},{listing:{archived_at:'2026-01-01'}}]){const r=fixture(options),f=form();f.set('listing_id',listing);f.set('expected_revision','1');assert.equal((await r.post(f)).status,403);assert.equal(r.calls.length,0);}
 });
 test('only valid matching save receipts report success; uncertain writes remain unconfirmed',async()=>{
- for(const savedId of [null,'invalid',{id:listing},business]){const r=fixture({savedId}),f=form();f.set('listing_id',listing);const response=await r.post(f);assert.equal(response.status,503);assert.deepEqual(await response.json(),{error:'draft_save_unconfirmed'});assert.equal(r.calls.length,1);}
- const r=fixture(),response=await r.post();assert.equal(response.status,201);assert.deepEqual(await response.json(),{listingId:listing});assert.equal(r.calls[0].name,'save_seller_product');assert.equal(r.calls[0].args.p_variants[0].amount_minor,1000);assert.ok(!('moderation_status' in r.calls[0].args));
- const mixedId='4abc0000-0000-4000-8000-000000000001';const manager=fixture({membership:{member_role:'catalog_manager'},savedId:mixedId}),edit=form();edit.set('listing_id',mixedId.toUpperCase());assert.equal((await manager.post(edit)).status,201);
+ for(const savedId of [null,'invalid',{id:listing},business,{apiVersion:2,listingId:listing,revision:'1'}]){const r=fixture({savedId}),f=form();f.set('listing_id',listing);f.set('expected_revision','1');const response=await r.post(f);assert.equal(response.status,503);assert.deepEqual(await response.json(),{error:'draft_save_unconfirmed'});assert.equal(r.calls.length,1);}
+ const r=fixture(),response=await r.post();assert.equal(response.status,201);assert.deepEqual(await response.json(),{listingId:listing,revision:'2'});assert.equal(r.calls[0].name,'save_seller_product_v2');assert.equal(r.calls[0].args.p_variants[0].amount_minor,1000);assert.ok(!('moderation_status' in r.calls[0].args));
+ const mixedId='4abc0000-0000-4000-8000-000000000001';const manager=fixture({membership:{member_role:'catalog_manager'}}),edit=form();edit.set('listing_id',mixedId.toUpperCase());edit.set('expected_revision','1');assert.equal((await manager.post(edit)).status,201);
  const conflict=fixture({rpcError:{code:'23505',message:'private diagnostic'}});const denied=await conflict.post();assert.equal(denied.status,409);assert.ok(!(await denied.text()).includes('private'));
 });
