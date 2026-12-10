@@ -87,6 +87,15 @@ for (const [name, profile] of profiles) {
       assert.equal(await page.locator('input[name="city"]').inputValue(), 'Pune');
       await visit('/appointments');
       await visible(page.getByRole('heading', { name: 'Your appointments' }));
+      await page.locator('#appointment-signin').click();
+      await page.waitForURL(url => url.pathname === '/login' && url.searchParams.get('next') === '/appointments');
+
+      for (const route of ['/admin', '/admin/review', '/admin/cases']) {
+        await visit(route);
+        assert.equal(new URL(page.url()).pathname, '/admin/login');
+        await visible(page.getByRole('heading', { name: 'Admin sign in' }));
+        assert.equal(await page.getByRole('heading', { name: 'Marketplace controls' }).count(), 0);
+      }
     } finally {
       await browser.close();
     }

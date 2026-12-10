@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$PoolerHost,
     [Parameter(Mandatory)][string]$OutputParent,
+    [switch]$PromptPassword,
     [string]$PostgresBin = 'D:/VetitTestTools/Postgres17/pgsql/bin'
 )
 
@@ -11,7 +12,7 @@ if ($PoolerHost -notmatch '^aws-[0-9]+-eu-west-1\.pooler\.supabase\.com$') {
     throw 'Use the eu-west-1 Session pooler hostname from the Vetit Online Test Connect panel.'
 }
 $passwordFile = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'postgresql/pgpass.conf'
-if (-not (Test-Path -LiteralPath $passwordFile -PathType Leaf)) {
+if (-not $PromptPassword -and -not (Test-Path -LiteralPath $passwordFile -PathType Leaf)) {
     throw 'The PostgreSQL per-user password file is required.'
 }
 $parent = Get-Item -LiteralPath $OutputParent
@@ -42,6 +43,14 @@ try {
     foreach ($name in $environment.Keys) {
         $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
         [Environment]::SetEnvironmentVariable($name, $environment[$name], 'Process')
+    }
+    if ($PromptPassword) {
+        $secret = Read-Host 'Vetit Online Test database password' -AsSecureString
+        try {
+            if ($secret.Length -eq 0) { throw 'No password entered.' }
+            $env:PGPASSWORD = [System.Net.NetworkCredential]::new('', $secret).Password
+        }
+        finally { $secret.Dispose() }
     }
     $version = & (Join-Path $PostgresBin 'psql.exe') @connection -X -A -t -v ON_ERROR_STOP=1 -c 'show server_version_num'
     if ($LASTEXITCODE -ne 0 -or $version -notmatch '^17[0-9]{4}$') {

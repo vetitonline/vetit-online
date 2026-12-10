@@ -44,6 +44,8 @@ The populated HTTP acceptance test treats missing products, photos, services or 
 ## Follow-up from checkpoint 36eb19b
 
 - The owner confirmed that the Free Test project has no scheduled backups. The [manual backup runbook](test-manual-backup.md) replaces scheduled backup discovery with a logical export and isolated restoration. The hosted gate stays open until the actual Test archive is restored and validated.
+- The owner confirmed the Test Session pooler endpoint. A one-entry local password prompt is available for the read-only export. Hosted recovery still requires a successful archive receipt and isolated restore.
+- Desktop and mobile-emulated browser runs both passed appointment sign-in return navigation and the signed-out redirects from Admin, Listing Review and Moderation Cases. Existing-account access and reviewer permissions still require a signed-in Test run.
 
 - The Supabase connector confirmed that the project named Vetit Online Test has ref `apfyfmokcynqiaxqvvxx`, matching the application Test origin. The connector has no backup-list capability. The [Test recovery record](test-backup-evidence-and-restore-review-2026-10-22.md) still needs authenticated backup evidence and a validated isolated target before release SQL or hosted fixture writes.
 - The documented recovery options are a [local restore from a downloaded backup](https://supabase.com/docs/guides/local-development/restoring-downloaded-backup) or [restoration to a new project](https://supabase.com/docs/guides/platform/clone-project). Before a binary clone, verify that copied cron jobs, webhooks and external extensions cannot contact live systems. Validate the restored ledger, RLS and grants on the isolated target, and verify Storage bytes separately.
