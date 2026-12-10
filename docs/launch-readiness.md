@@ -43,6 +43,8 @@ The populated HTTP acceptance test treats missing products, photos, services or 
 
 ## Follow-up from checkpoint 36eb19b
 
+- The owner confirmed that the Free Test project has no scheduled backups. The [manual backup runbook](test-manual-backup.md) replaces scheduled backup discovery with a logical export and isolated restoration. The hosted gate stays open until the actual Test archive is restored and validated.
+
 - The Supabase connector confirmed that the project named Vetit Online Test has ref `apfyfmokcynqiaxqvvxx`, matching the application Test origin. The connector has no backup-list capability. The [Test recovery record](test-backup-evidence-and-restore-review-2026-10-22.md) still needs authenticated backup evidence and a validated isolated target before release SQL or hosted fixture writes.
 - The documented recovery options are a [local restore from a downloaded backup](https://supabase.com/docs/guides/local-development/restoring-downloaded-backup) or [restoration to a new project](https://supabase.com/docs/guides/platform/clone-project). Before a binary clone, verify that copied cron jobs, webhooks and external extensions cannot contact live systems. Validate the restored ledger, RLS and grants on the isolated target, and verify Storage bytes separately.
 - Android system Back now closes product details and returns non-home tabs to Home inside the app. It delegates to Android from Home. The native component harness exercises these transitions and listener cleanup. The Android step in the existing home/account Maestro flow still needs a device run.
