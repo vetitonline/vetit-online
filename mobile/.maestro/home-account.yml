@@ -32,6 +32,12 @@ appId: ${EXPO_GO_APP_ID}
 - tapOn:
     id: tab-shop
 - assertVisible: Marketplace
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - assertVisible: 'Everything your pets & livestock need.'
 - tapOn:
     id: tab-services
 - assertVisible: Pet & vet services

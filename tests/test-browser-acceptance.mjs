@@ -71,6 +71,14 @@ for (const [name, profile] of profiles) {
       assert.ok(await page.locator('#quote-payment').isDisabled());
       await visible(page.getByRole('status').filter({ hasText: /cart|basket/i }));
 
+      await page.getByRole('main').getByRole('link', { name: /Your orders/ }).click();
+      await page.waitForURL('**/orders');
+      await visible(page.getByRole('heading', { name: 'Your orders', exact: true }));
+      const ordersSignIn = page.locator('#orders-signin');
+      await visible(ordersSignIn);
+      await ordersSignIn.click();
+      await page.waitForURL(url => url.pathname === '/login' && url.searchParams.get('next') === '/orders');
+
       await visit('/services');
       await page.locator('input[name="city"]').fill('Pune');
       await page.locator('input[name="postalCode"]').fill('411001');

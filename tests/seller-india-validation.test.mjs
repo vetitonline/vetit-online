@@ -1,4 +1,5 @@
 import test from 'node:test';
+import * as revision from '../src/lib/seller/catalogue-revision.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
@@ -35,8 +36,8 @@ function route(kind,{role='owner',state='draft',owner=id,authenticated=true,fail
  const client={auth:{getUser:async()=>({data:{user:authenticated?{id}:null}})},from:table=>{
   queries++;const data=table==='business_memberships'?{profile_id:id,business_id:id,member_role:role,membership_status:'active'}:table==='businesses'?{id,business_type:'farm',is_active:true,archived_at:null}:{business_id:owner,kind:'product',archived_at:null,moderation_status:state};
   const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data}),update:values=>{writes.push({update:values});return{eq:async()=>({error:null})};}};return q;
- },rpc:async(name,args)=>{writes.push({name,args});if(fail)throw Error('synthetic private diagnostic');return{data:rpcError?null:id,error:rpcError};}};
- const modules={'../../../lib/supabase/server':{createSupabaseServerClient:()=>client},'../../../lib/supabase/config':{getSupabasePublicConfig:()=>true},'../../../lib/seller/data':{getSellerTaxonomy:async()=>({state:'available',categories:[{id:category,species:[species]}]})},'../../../lib/seller/validation.js':validation,'../../../lib/seller/permissions.js':permissions,'../../../lib/api/request-security.js':security};
+ },rpc:async(name,args)=>{writes.push({name,args});if(fail)throw Error('synthetic private diagnostic');return{data:rpcError?null:name.endsWith('_v2')?{apiVersion:2,listingId:id,revision:'2'}:id,error:rpcError};}};
+ const modules={'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>authenticated?{state:'authenticated',user:{id},supabase:client}:{state:'unauthenticated'}},'../../../lib/seller/catalogue-revision.js':revision,'../../../lib/supabase/config':{getSupabasePublicConfig:()=>true},'../../../lib/seller/data':{getSellerTaxonomy:async()=>({state:'available',categories:[{id:category,species:[species]}]})},'../../../lib/seller/validation.js':validation,'../../../lib/seller/permissions.js':permissions,'../../../lib/api/request-security.js':security};
  const source=fs.readFileSync(new URL(`../src/pages/api/seller/${kind}.ts`,import.meta.url),'utf8'),compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const exports={};new Function('require','exports','console',compiled)(name=>{if(!(name in modules))throw Error('Unexpected dependency');return modules[name];},exports,{error:(...parts)=>logs.push(parts.join(' '))});
  return{writes,logs,queries:()=>queries,post:async(values,origin='http://localhost:4321',accept='text/html')=>{const body=new URLSearchParams();for(const [key,value]of Object.entries(values))for(const item of Array.isArray(value)?value:[value])body.append(key,item);return exports.POST({request:new Request(`http://localhost:4321/api/seller/${kind}`,{method:'POST',headers:{origin,accept,'content-type':'application/x-www-form-urlencoded'},body}),cookies:{}});}};
 }
@@ -45,8 +46,8 @@ test('actual routes reject malformed/ambiguous seller identifiers before busines
 });
 test('Hindi product drafts use only validated RPC fields and reject published/cross-business edits',async()=>{
  const values={business_id:id,title:'कुत्तों का भोजन',category_id:category,species_ids:species,base_amount_minor:'499',moderation_status:'published'};
- const r=route('product');assert.equal((await r.post(values)).status,303);assert.equal(r.writes[0].name,'save_seller_product');assert.equal(r.writes[0].args.p_title,values.title);assert.equal(r.writes[0].args.p_base_amount_minor,49900);assert.ok(!('moderation_status'in r.writes[0].args));
- for(const options of [{state:'published'},{owner:other},{role:'viewer'}]){const denied=route('product',options);assert.equal((await denied.post({...values,listing_id:id})).status,403);assert.equal(denied.writes.length,0);}
+ const r=route('product');assert.equal((await r.post(values)).status,303);assert.equal(r.writes[0].name,'save_seller_product_v2');assert.equal(r.writes[0].args.p_title,values.title);assert.equal(r.writes[0].args.p_base_amount_minor,49900);assert.ok(!('moderation_status'in r.writes[0].args));
+ for(const options of [{state:'published'},{owner:other},{role:'viewer'}]){const denied=route('product',options);assert.equal((await denied.post({...values,listing_id:id,expected_revision:'1'})).status,403);assert.equal(denied.writes.length,0);}
 });
 test('business creation/update preserve verification and business-type approval restrictions',async()=>{
  const r=route('business');assert.equal((await r.post({display_name:'स्थानीय विक्रेता',business_type:'farm',verification_status:'verified'})).status,303);assert.equal(r.writes[0].name,'create_seller_business');assert.ok(!('verification_status'in r.writes[0].args));
@@ -61,5 +62,5 @@ test('product API separates validation, conflict and uncertain save outcomes wit
  const values={business_id:id,title:'Synthetic draft',category_id:category,species_ids:species,base_amount_minor:'499'};
  const invalid=route('product');const bad=await invalid.post({...values,base_amount_minor:'invalid'},undefined,'application/json');assert.equal(bad.status,422);assert.equal(invalid.writes.length,0);
  const uncertain=route('product',{fail:true});const lost=await uncertain.post(values,undefined,'application/json');assert.equal(lost.status,503);assert.deepEqual(await lost.json(),{error:'draft_save_unconfirmed'});assert.equal(uncertain.writes.length,1);
- const conflict=route('product',{rpcError:{code:'23505',message:'private duplicate detail'}});const duplicate=await conflict.post(values,undefined,'application/json');assert.equal(duplicate.status,409);assert.deepEqual(await duplicate.json(),{error:'draft_conflict'});assert.match(duplicate.headers.get('cache-control'),/no-store/);
+ const conflict=route('product',{rpcError:{code:'23505',message:'private duplicate detail'}});const duplicate=await conflict.post(values,undefined,'application/json');assert.equal(duplicate.status,409);assert.deepEqual(await duplicate.json(),{state:'conflict',error:'draft_conflict'});assert.match(duplicate.headers.get('cache-control'),/no-store/);
 });

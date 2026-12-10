@@ -18,7 +18,7 @@ import {catalogPriceRange} from '../src/lib/marketplace/catalog-contract.js';
 import {categoryDiscoveryArt} from '../src/lib/marketplace/discovery-images.js';
 import {discoveryImageSource} from './src/discovery-images';
 import {
-  ActivityIndicator, Image, Linking, Pressable, ScrollView, StatusBar, StyleSheet,
+  ActivityIndicator, BackHandler, Image, Linking, Platform, Pressable, ScrollView, StatusBar, StyleSheet,
   Text, TextInput, View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
@@ -92,6 +92,19 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
   const [cartMessage, setCartMessage] = useState('');
   const [tab, setTab] = useState<Tab>('home');
   const [detailKey, setDetailKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (detailKey) {
+        setDetailKey(null);
+        return true;
+      }
+      if (tab === 'home') return false;
+      setTab('home');
+      return true;
+    });
+    return () => subscription.remove();
+  }, [detailKey, tab]);
   const [query, setQuery] = useState('');
   const [animalSlug, setAnimalSlug] = useState('');
   const [categorySlug, setCategorySlug] = useState('');

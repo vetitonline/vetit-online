@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {resolveIndianLocale} from '../src/lib/i18n/locales.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -38,7 +39,7 @@ async function mount(file,dependencies,query='',saved='[]') {
   await flush();
   return {elements,document,events,flush};
 }
-function orderDependencies(fetchImpl){return{createOrderWorkspace:options=>createOrderWorkspace({...options,read:input=>requestBuyerOrders({...input,baseUrl:'http://localhost:4321',fetchImpl})}),workspaceCopy,orderStatusLabel,formatWorkspaceMoney};}
+function orderDependencies(fetchImpl){return{createOrderWorkspace:options=>createOrderWorkspace({...options,read:input=>requestBuyerOrders({...input,baseUrl:'http://localhost:4321',fetchImpl})}),workspaceCopy,orderStatusLabel,formatWorkspaceMoney,resolveIndianLocale};}
 test('actual order-page script renders list, switches language without refetch and builds safe detail links',async()=>{
   let calls=0;
   const page=await mount('src/pages/orders.astro',orderDependencies(async()=>{calls++;return new Response(JSON.stringify({apiVersion:1,state:'available',orders:[order],nextCursor:null}));}));
