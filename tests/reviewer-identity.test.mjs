@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import ts from 'typescript';
 import {createModerationRoutes,fixtureDecision} from './moderation-api-fixture.mjs';
 import {loadReviewQueue} from '../src/lib/moderation/queue.js';
+import {searchCategoryPaths} from '../src/lib/marketplace/category-navigation.js';
 function sessionRoute(user){const source=fs.readFileSync(new URL('../src/pages/api/moderation-session.ts',import.meta.url),'utf8');const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;const exports={};new Function('require','exports',compiled)(()=>({authenticateApiRequest:async()=>({state:'authenticated',user})}),exports);return exports.GET;}
 test('only dedicated trusted reviewer identity reaches review APIs; editable/global admin claims do not',async()=>{
  for(const user of [{app_metadata:{vetit_admin:true}},{user_metadata:{vetit_reviewer:true}},{app_metadata:{vetit_reviewer:false}}]){
@@ -36,5 +37,29 @@ test('staff sign-in separates outages, ordinary accounts and trusted staff route
   assert.equal(response.status,status);
   assert.equal(response.headers.get('cache-control'),'private, no-store');
   assert.deepEqual(result,route ? {path:route,code:302} : undefined);
+ }
+});
+test('admin taxonomy loads only for a verified administrator and finds a deep category', async () => {
+ const file = fs.readFileSync(new URL('../src/pages/admin/index.astro', import.meta.url), 'utf8');
+ const frontmatter = file.split('---')[1].replace(/^import .*$/gm, '');
+ const run = new Function('Astro', 'authenticateApiRequest', 'getProductTaxonomy', 'searchCategoryPaths',
+  `return (async () => {${frontmatter}\nreturn matches;})();`);
+ const categories = [
+  {id:'pets',parentId:null,label:'Pets'},
+  {id:'dogs',parentId:'pets',label:'Dogs'},
+  {id:'feeding',parentId:'dogs',label:'Feeding Accessories'},
+ ];
+ for (const [user, status, count] of [
+  [{user_metadata:{vetit_admin:true}},403,0],
+  [{app_metadata:{vetit_reviewer:true}},403,0],
+  [{app_metadata:{vetit_admin:true}},200,1],
+ ]) {
+  let reads = 0;
+  const response = {status:200,headers:new Headers()};
+  const matches = await run({response,url:new URL('http://localhost/admin?q=feeding')},
+   async()=>({state:'authenticated',user}), async()=>{reads++;return {categories};}, searchCategoryPaths);
+  assert.equal(response.status,status);
+  assert.equal(reads,count);
+  assert.deepEqual(matches.map(({path})=>path.map(({id})=>id)),count ? [['pets','dogs','feeding']] : []);
  }
 });

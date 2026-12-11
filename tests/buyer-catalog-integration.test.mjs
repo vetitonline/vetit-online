@@ -12,6 +12,14 @@ import * as images from '../src/lib/marketplace/discovery-images.js';
 import * as copy from '../src/lib/marketplace/workspace-copy.js';
 import {mountNativeComponent,drainNativeTasks} from './native-component-harness.mjs';
 const taxonomy={state:'available',animals:[{id:'dog',slug:'dogs',label:'Dogs'},{id:'cat',slug:'cats',label:'Cats'}],categories:[{id:'root',slug:'food',label:'Food',parentId:null,species:['dog','cat']},{id:'child',slug:'dog-food',label:'Dog Food',parentId:'root',species:['dog']},{id:'leaf',slug:'dry-food',label:'Dry Food',parentId:'child',species:['dog']}]};
+test('admin category searches include deep matches and their complete paths', () => {
+ const categories = taxonomy.categories;
+ const [match] = navigation.searchCategoryPaths(categories, ' DRY ');
+ assert.equal(match.category.slug, 'dry-food');
+ assert.deepEqual(match.path.map(category => category.label), ['Food', 'Dog Food', 'Dry Food']);
+ assert.deepEqual(navigation.searchCategoryPaths(categories, 'Dog Food').map(({category}) => category.slug), ['dog-food', 'dry-food']);
+ assert.deepEqual(navigation.searchCategoryPaths(categories, 'unlisted'), []);
+});
 const product=n=>({id:`10000000-0000-4000-8000-${String(n).padStart(12,'0')}`,slug:`synthetic-feed-${n}`,title:`Synthetic fixture feed ${n}`,description:'Offline test fixture only',category:'Dry Food',categorySlug:'dry-food',categoryId:'leaf',species:['dogs'],brand:null,sellerName:'Synthetic seller',priceMinor:10000+n,priceIsFrom:false,currencyCode:'INR',imageUrl:null,imageAlt:null});
 function compile(file,modules){const output=ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},reportDiagnostics:true});assert.ok(!output.diagnostics?.some(d=>d.category===ts.DiagnosticCategory.Error));const exports={};new Function('require','exports',output.outputText)(name=>{assert.ok(name in modules,`Unexpected module ${name}`);return modules[name];},exports);return exports;}
 function fixture(){
