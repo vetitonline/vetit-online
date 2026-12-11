@@ -146,6 +146,13 @@ const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/'
     if (reason === 'session-expired') showStatus('Your session has ended. Sign in again to continue.');
     if (reason === 'signed-out') showStatus('You are signed out on this device.');
     if (reason === 'callback-failed') showStatus('That sign-in link could not be completed. Request a new code.', true);
+    const authFragment = new URLSearchParams(window.location.hash.slice(1));
+    if (authFragment.has('error') || authFragment.has('access_token') || authFragment.has('refresh_token')) {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+      showStatus(authFragment.get('error_code') === 'otp_expired'
+        ? 'That verification link has expired or was already used. Request a fresh code.'
+        : 'That sign-in link could not be completed. Request a new code.', true);
+    }
   </script>
 </body>
 </html>

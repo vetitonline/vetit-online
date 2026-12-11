@@ -48,7 +48,7 @@ export async function requestTestAdministratorOtp(env, verify = verifyTestTarget
   if (!key?.startsWith('sb_publishable_')) throw new Error('A Test publishable key is required for the OTP pilot.');
   const configuredOrigin = env.VETIT_TEST_OTP_ORIGIN;
   const origin = resolveMobileApiBase(configuredOrigin, configuredOrigin);
-  if (new URL(origin).protocol !== 'http:') throw new Error('Dedicated OTP delivery requires the local or LAN Test web origin.');
+  if (new URL(origin).protocol !== 'https:') throw new Error('Dedicated OTP delivery requires a reachable HTTPS Test web origin.');
   const callback = new URL('/auth/callback?next=%2Fadmin%2Flogin', origin);
   const client = clientFactory(target.url, key, {
     auth: { persistSession:false, autoRefreshToken:false, detectSessionInUrl:false },

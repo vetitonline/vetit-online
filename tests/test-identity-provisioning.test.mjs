@@ -61,7 +61,7 @@ test('the administrator delivery pilot uses Test publishable Auth and cannot cre
     ...env,
     PUBLIC_SUPABASE_URL:'https://apfyfmokcynqiaxqvvxx.supabase.co',
     PUBLIC_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_synthetic_fixture',
-    VETIT_TEST_OTP_ORIGIN:'http://127.0.0.1:4321',
+    VETIT_TEST_OTP_ORIGIN:'https://vetit-test.example.invalid',
   };
   const calls = [];
   const clientFactory = (url, key) => {
@@ -73,10 +73,11 @@ test('the administrator delivery pilot uses Test publishable Auth and cannot cre
     }}};
   };
   await assert.rejects(requestTestAdministratorOtp({...settings,VETIT_TEST_OTP_ORIGIN:'https://vetit.online'}, verify, clientFactory), /production is forbidden/);
+  await assert.rejects(requestTestAdministratorOtp({...settings,VETIT_TEST_OTP_ORIGIN:'http://localhost:3000'}, verify, clientFactory), /reachable HTTPS Test/);
   const result = await requestTestAdministratorOtp(settings, verify, clientFactory);
   assert.deepEqual(result, {accepted:false,status:400,code:'email_address_not_authorized'});
   assert.deepEqual(calls,[{email:env.VETIT_TEST_IDENTITY_EMAIL,options:{
-    shouldCreateUser:false,emailRedirectTo:'http://127.0.0.1:4321/auth/callback?next=%2Fadmin%2Flogin',
+    shouldCreateUser:false,emailRedirectTo:'https://vetit-test.example.invalid/auth/callback?next=%2Fadmin%2Flogin',
   }}]);
 });
 

@@ -1,0 +1,84 @@
+---
+import '../../../styles.css';
+import { readBoundedBody, RequestTooLargeError } from '../../lib/api/read-bounded-body';
+import { isSameOriginFormMutation } from '../../lib/api/request-security.js';
+import { safeNextPath } from '../../lib/auth/navigation.js';
+import { createSupabaseServerClient } from '../../lib/supabase/server';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+const posting = Astro.request.method === 'POST';
+const types = ['email', 'signup', 'magiclink', 'invite', 'recovery'] as const;
+type MailType = typeof types[number];
+let input = Astro.url.searchParams;
+if (posting) {
+  if (!isSameOriginFormMutation(Astro.request)) {
+    return new Response('This confirmation request was blocked.', {status:403,headers:Astro.response.headers});
+  }
+  if (Astro.request.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded') {
+    return new Response('Invalid confirmation request.', {status:415,headers:Astro.response.headers});
+  }
+  try { input = new URLSearchParams(await readBoundedBody(Astro.request, 4096)); }
+  catch (error) {
+    return new Response('Invalid confirmation request.', {status:error instanceof RequestTooLargeError ? 413 : 400,headers:Astro.response.headers});
+  }
+}
+const token = input.get('token_hash');
+const suppliedType = input.get('type');
+const type = typeof suppliedType === 'string' && types.includes(suppliedType as MailType) ? suppliedType as MailType : null;
+const valid = input.getAll('token_hash').length === 1 && input.getAll('type').length === 1 &&
+  !input.has('error') && !input.has('error_code') && typeof token === 'string' && /^[A-Za-z0-9_-]{20,256}$/.test(token) && type !== null;
+const rawNext = input.get('next');
+const next = safeNextPath(typeof rawNext === 'string' ? rawNext : null, Astro.url.origin);
+let message = valid ? '' : 'This link is invalid or no longer available. Request a new sign-in code.';
+if (!valid) Astro.response.status = 400;
+
+if (posting && valid && typeof token === 'string' && type) {
+  const password = input.get('password');
+  if (type === 'recovery' && (input.getAll('password').length !== 1 || typeof password !== 'string' || password.length < 12 || password.length > 72)) {
+    Astro.response.status = 400;
+    message = 'Enter a new password with 12 to 72 characters.';
+  } else {
+    let client: ReturnType<typeof createSupabaseServerClient> | undefined;
+    let sessionCreated = false;
+    try {
+      client = createSupabaseServerClient({ request: Astro.request, cookies: Astro.cookies });
+      const verified = await client.auth.verifyOtp({ token_hash:token, type });
+      if (verified.error || !verified.data.session) {
+        Astro.response.status = (verified.error?.status ?? 0) >= 500 ? 503 : 400;
+        message = Astro.response.status === 503 ? 'Confirmation is temporarily unavailable.' : 'This link could not be confirmed. Request a fresh email, or sign in with a code.';
+      } else {
+        sessionCreated = true;
+        if (type === 'recovery' && typeof password === 'string') {
+          const updated = await client.auth.updateUser({password});
+          if (updated.error) throw new Error('Password update was not confirmed.');
+        }
+        return new Response(null, {status:303,headers:{
+          Location:next,'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',
+        }});
+      }
+    } catch {
+      if (sessionCreated) {
+        try { await client?.auth.signOut({scope:'local'}); } catch { /* Never surface provider details. */ }
+      }
+      Astro.response.status = 503;
+      message = 'The requested account action could not be completed. Request a fresh email before retrying.';
+    }
+  }
+}
+---
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Confirm Test account | Vetit Online</title></head>
+<body><main class="auth-page"><section class="auth-card">
+  <h1>{type === 'recovery' ? 'Set a new password' : 'Confirm your Vetit account'}</h1>
+  {message && <p role="alert">{message}</p>}
+  {valid && (!posting || (type === 'recovery' && Astro.response.status === 400 && message === 'Enter a new password with 12 to 72 characters.')) &&
+    <form class="auth-form" method="post" action="/auth/confirm">
+      <input type="hidden" name="token_hash" value={token} />
+      <input type="hidden" name="type" value={type} />
+      <input type="hidden" name="next" value={next} />
+      {type === 'recovery' && <label>New password <input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="72" required /></label>}
+      <button class="button button-primary" type="submit">{type === 'recovery' ? 'Update password' : 'Confirm and continue'}</button>
+    </form>}
+  <a href={`/login?next=${encodeURIComponent(next)}`}>Sign in with a code</a>
+</section></main></body></html>
