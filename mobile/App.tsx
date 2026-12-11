@@ -123,6 +123,7 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
   const [serviceLocality, setServiceLocality] = useState('');
   const [servicePostalCode, setServicePostalCode] = useState('');
   const [serviceCategory, setServiceCategory] = useState('');
+  const [appliedServiceLocation, setAppliedServiceLocation] = useState({city:'',locality:'',postalCode:''});
   const [serviceReload, setServiceReload] = useState(0);
   const [serviceResults, setServiceResults] = useState<ServiceLoadState>({ loading: false, data: null, error: null });
   const [availability, setAvailability] = useState<Record<string, AvailabilityState>>({});
@@ -197,7 +198,7 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
     setServiceResults((current) => ({ ...current, loading: true, error: null }));
     void requestServices({
       baseUrl: API_BASE_URL,
-      filters: { city: serviceCity, locality: serviceLocality, postalCode: servicePostalCode, category: serviceCategory },
+      filters: { ...appliedServiceLocation, category: serviceCategory },
       signal: controller.signal,
     }).then((data) => { if (!controller.signal.aborted) setServiceResults({ loading: false, data, error: null }); })
       .catch((error: unknown) => {
@@ -205,7 +206,7 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
         setServiceResults((current) => ({ ...current, loading: false, error: error instanceof ServiceClientError ? error.message : 'Service discovery is unavailable.' }));
       });
     return () => controller.abort();
-  }, [tab, serviceReload]);
+  }, [tab, serviceReload, appliedServiceLocation, serviceCategory]);
 
   const products = catalog.data?.products ?? [];
   const numbered=catalog.data&&'pagination' in catalog.data?catalog.data.pagination:null;
@@ -365,11 +366,11 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
     <TextInput value={serviceCity} onChangeText={setServiceCity} placeholder="City" placeholderTextColor={colors.muted} style={styles.input} accessibilityLabel="Service city" />
     <TextInput value={serviceLocality} onChangeText={setServiceLocality} placeholder="Area or locality" placeholderTextColor={colors.muted} style={styles.input} accessibilityLabel="Service locality" />
     <TextInput value={servicePostalCode} onChangeText={setServicePostalCode} placeholder="Postcode / PIN code" placeholderTextColor={colors.muted} style={styles.input} accessibilityLabel="Service postcode" autoCapitalize="characters" />
-    <Pressable onPress={() => setServiceReload((current) => current + 1)} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Search services</Text></Pressable>
+    <Pressable onPress={() => setAppliedServiceLocation({city:serviceCity,locality:serviceLocality,postalCode:servicePostalCode})} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Search services</Text></Pressable>
     <Text style={styles.filterLabel}>Service type</Text>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalChips}>
-      <Chip label="All services" selected={!serviceCategory} onPress={() => { setServiceCategory(''); setServiceReload((current) => current + 1); }} />
-      {(serviceResults.data?.categories ?? []).map((category) => <Chip key={category.slug} label={category.name} selected={serviceCategory === category.slug} onPress={() => { setServiceCategory(category.slug); setServiceReload((current) => current + 1); }} />)}
+      <Chip label="All services" selected={!serviceCategory} onPress={() => setServiceCategory('')} />
+      {(serviceResults.data?.categories ?? []).map((category) => <Chip key={category.slug} label={category.name} selected={serviceCategory === category.slug} onPress={() => setServiceCategory(category.slug)} />)}
     </ScrollView>
     {serviceResults.loading && serviceResults.data && <Text style={styles.note} accessibilityLiveRegion="polite">Updating services… / सेवाएँ अपडेट हो रही हैं…</Text>}
     {serviceResults.loading && !serviceResults.data ? <LoadingState /> : serviceResults.error ? <ErrorState message={serviceResults.error} onRetry={() => setServiceReload((current) => current + 1)} /> : (serviceResults.data?.services.length ?? 0) === 0 ?

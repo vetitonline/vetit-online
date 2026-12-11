@@ -98,7 +98,7 @@ test('native service search submits locality together with city and postcode', a
  for (const OS of ['ios','android']) {
   const f=fixture();
   const requests=[];
-  f.requestServices=async ({filters})=>{requests.push(filters);return {categories:[],services:[]};};
+  f.requestServices=async ({filters})=>{requests.push(filters);return {categories:[{slug:'grooming',name:'Grooming'}],services:[]};};
   const ui=mobile(f,{Platform:{OS},BackHandler:{addEventListener:()=>({remove(){}})}});
   ui.nodes().find(node=>node.props.testID==='tab-services').props.onPress();
   ui.render();
@@ -113,6 +113,16 @@ test('native service search submits locality together with city and postcode', a
   ui.render();
   await settle(ui);
   assert.deepEqual(requests.at(-1),{city:'Pune',locality:'Kothrud',postalCode:'411038',category:''});
+  ui.nodes().find(node=>node.props.accessibilityLabel==='Service locality').props.onChangeText('Aundh');
+  ui.render();
+  chip(ui,'Grooming').props.onPress();
+  ui.render();
+  await settle(ui);
+  assert.deepEqual(requests.at(-1),{city:'Pune',locality:'Kothrud',postalCode:'411038',category:'grooming'});
+  ui.button('Search services').props.onPress();
+  ui.render();
+  await settle(ui);
+  assert.deepEqual(requests.at(-1),{city:'Pune',locality:'Aundh',postalCode:'411038',category:'grooming'});
   ui.unmount();
  }
 });
