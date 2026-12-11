@@ -1,4 +1,4 @@
-import { isProtectedPath, sessionLoginPath } from './navigation.js';
+import { isBuyerWorkspacePath, isProtectedPath, sessionLoginPath } from './navigation.js';
 
 /** Inject browser effects so session transitions can be tested without Auth calls. */
 export function createSessionController({ auth, location, render }) {
@@ -6,16 +6,18 @@ export function createSessionController({ auth, location, render }) {
   let loggingOut = false;
   let revision = 0;
   let disposed = false;
-  function update(user) {
+  function update(user, signOutEvent = false) {
+    const hadSession = signedIn;
     signedIn = Boolean(user);
     render(signedIn);
-    if (!signedIn && !loggingOut && isProtectedPath(location.pathname)) {
+    if (!signedIn && !loggingOut && isProtectedPath(location.pathname) &&
+        (hadSession || signOutEvent || !isBuyerWorkspacePath(location.pathname))) {
       location.replace(sessionLoginPath(location.pathname + location.search, location.origin));
     }
   }
   const { data: { subscription } } = auth.onAuthStateChange((event) => {
     if (disposed) return;
-    if (event === 'SIGNED_OUT') { revision++; update(null); }
+    if (event === 'SIGNED_OUT') { revision++; update(null, true); }
     // No awaited Auth calls inside the SDK callback (which holds its auth lock).
     else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') queueMicrotask(() => void check());
   });

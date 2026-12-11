@@ -26,7 +26,7 @@ test('mobile development requires an explicit matching Test origin and rejects p
   for (const [url, expected] of [[undefined, undefined], [origin, undefined], [origin, 'https://other.invalid'], ['https://vetit.online', 'https://vetit.online'], ['https://www.vetit.online', 'https://www.vetit.online'], ['http://remote.invalid', 'http://remote.invalid'], [`${origin}/path`, origin], ['https://user:synthetic@test.example.invalid', origin]]) assert.throws(() => resolveMobileApiBase(url, expected, true));
   assert.throws(() => resolveMobileApiBase(undefined, undefined));
 });
-function fixture(result = { data: { user: { id: 'synthetic' } }, error: null }) {
+function fixture(result = { data: { user: { id: 'synthetic' } }, error: null }, pathname = '/seller') {
   let listener;
   let unsubscribed = false;
   const redirects = [], renders = [], scopes = [];
@@ -35,7 +35,7 @@ function fixture(result = { data: { user: { id: 'synthetic' } }, error: null }) 
     async getUser() { return result; },
     async signOut(options) { scopes.push(options); listener('SIGNED_OUT', null); return { error: null }; },
   };
-  const controller = createSessionController({ auth, location: { origin, pathname: '/seller', search: '?tab=products', replace: path => redirects.push(path) }, render: state => renders.push(state) });
+  const controller = createSessionController({ auth, location: { origin, pathname, search: '?tab=products', replace: path => redirects.push(path) }, render: state => renders.push(state) });
   return { auth, controller, redirects, renders, scopes, emit: event => listener(event, null), unsubscribed: () => unsubscribed };
 }
 test('verified session renders signed-in state', async () => {
@@ -45,6 +45,20 @@ test('missing and expired sessions redirect with return path', async () => {
   for (const error of [null, { status: 401 }, { name: 'AuthSessionMissingError' }]) {
     const f = fixture({ data: { user: null }, error }); await f.controller.check();
     assert.equal(new URL(f.redirects[0], origin).searchParams.get('next'), '/seller?tab=products');
+  }
+});
+test('buyer workspaces keep their guest view but redirect after a verified session expires', async () => {
+  for (const path of ['/checkout', '/orders', '/appointments']) {
+    const signedOut = {data:{user:null},error:{name:'AuthSessionMissingError'}};
+    const guest = fixture(signedOut, path);
+    await guest.controller.check();
+    assert.deepEqual(guest.redirects, []);
+    assert.deepEqual(guest.renders, [false]);
+    const customer = fixture(undefined, path);
+    await customer.controller.check();
+    customer.auth.getUser = async () => signedOut;
+    await customer.controller.check();
+    assert.equal(new URL(customer.redirects[0], origin).searchParams.get('next'), `${path}?tab=products`);
   }
 });
 test('network failure does not falsely sign the user out', async () => {
@@ -137,10 +151,11 @@ test('disposed controller does not navigate after pending logout', async () => {
 });
 test('trailing-slash protected workspaces retain safe session-expiry behavior', async () => {
   const redirects = [];
-  const auth = { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), getUser: async () => ({ data: { user: null }, error: null }) };
   for (const pathname of ['/appointments/', '/admin/login/']) {
+    let user = {id:'synthetic'};
+    const auth = { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), getUser: async () => ({ data: { user }, error: null }) };
     const controller = createSessionController({ auth, location: { origin, pathname, search: '', replace: value => redirects.push(value) }, render() {} });
-    await controller.check(); controller.dispose();
+    await controller.check(); user = null; await controller.check(); controller.dispose();
   }
   assert.equal(redirects.length, 1); assert.equal(new URL(redirects[0], origin).searchParams.get('next'), '/appointments/');
 });
