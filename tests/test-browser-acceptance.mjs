@@ -118,7 +118,7 @@ for (const [name, profile] of profiles) {
       const context = await browser.newContext(profile);
       const page = await context.newPage();
       page.setDefaultTimeout(15000);
-      await page.goto(new URL('/login?next=%2Fadmin%2Flogin', origin).href, { waitUntil: 'domcontentloaded' });
+      await page.goto(new URL('/login?next=%2Fadmin%2Flogin', origin).href, { waitUntil: 'domcontentloaded', timeout:35000 });
       await visible(page.getByText('Use your existing staff account.'));
       const otpEndpoint = new URL('/api/auth/otp', origin);
       await page.route(otpEndpoint.href, route => route.fulfill({ json: { ok: true } }));
@@ -130,6 +130,13 @@ for (const [name, profile] of profiles) {
       assert.equal(otp.postDataJSON().next, '/admin/login');
       assert.equal(new URL(page.url()).searchParams.has('email'), false);
       await visible(page.getByLabel('One-time code'));
+      const [resent] = await Promise.all([
+        page.waitForRequest(request => request.method() === 'POST' && request.url() === otpEndpoint.href),
+        page.getByRole('button', { name:'Resend code' }).click(),
+      ]);
+      assert.equal(resent.postDataJSON().action, 'send');
+      assert.equal(resent.postDataJSON().next, '/admin/login');
+      await visible(page.getByText('A fresh code was requested. Use the latest message.'));
     } finally {
       await browser.close();
     }

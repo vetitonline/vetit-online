@@ -4,12 +4,12 @@ Use only Supabase project `apfyfmokcynqiaxqvvxx`. Keep the existing Auth credent
 
 ## Dashboard configuration
 
-1. In Test **Authentication → URL Configuration**, set **Site URL** to the verified HTTPS Test origin. Allow the exact HTTPS callback URL used by staff email requests, including `/auth/callback?next=%2Fadmin%2Flogin` if the pilot requests that URL. Keep any other Test redirect entries that are still needed. Exclude live domains from this Test flow.
+1. In Test **Authentication → URL Configuration**, set **Site URL** to the verified HTTPS Test origin. Allow the exact HTTPS callback URL used by staff email requests, including `/auth/callback?next=%2Fadmin%2Flogin` if the pilot requests that URL, and `/auth/confirm` for password recovery. Keep any other Test redirect entries that are still needed. Exclude live domains from this Test flow.
 2. Under **Authentication → Emails → Templates**, use links to the new confirmation screen. For example, in Magic Link and Confirm signup use `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email`. Staff can add `&amp;next=%2Fadmin%2Flogin` when using a staff-specific template. Also include `{{ .Token }}` in the template if testers need to enter a code instead of tapping a link.
 3. For Invite user use the same link with `type=invite`. For Reset password use `type=recovery`. The confirmation page requires an explicit POST so opening a link in an email scanner does not consume it. A recovery form asks for a new password and redirects only after a confirmed update.
 4. Check the email OTP expiry under **Authentication → Sign In / Providers → Email**. Use a suitable short duration such as one hour. A link can be invalidated before that time by a previous redemption. A fresh message after configuration is required.
 
-For native Test, enter the email OTP in the app when its secure Auth configuration is enabled. A web confirmation in Safari or Chrome establishes a browser session, separate from the native session. Android and iOS need their own signed-in acceptance runs. Keep all links and codes private.
+For native Test, enter the email OTP in the app when its secure Auth configuration is enabled. The current Expo entry point still requires a configured secure native session owner before that feature is available in a device build. A web confirmation in Safari or Chrome establishes a browser session, separate from the native session. The HTTPS login page can navigate to the app's Account tab via `vetit://account` on an installed development build. The app ignores account links carrying tokens or query parameters and requires an HTTPS Test origin before opening web account pages. Android and iOS need their own signed-in acceptance runs. Keep all links and codes private.
 
 ## Acceptance
 

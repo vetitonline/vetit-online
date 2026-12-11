@@ -5,6 +5,7 @@ import { safeNextPath } from '../lib/auth/navigation.js';
 const joining = Astro.url.searchParams.get('mode') === 'join';
 const returnRoute = new URL(safeNextPath(Astro.url.searchParams.get('next'), Astro.url.origin), Astro.url.origin).pathname;
 const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/');
+const secureSite = Astro.url.protocol === 'https:';
 ---
 <!DOCTYPE html>
 <html lang="en">
@@ -32,6 +33,18 @@ const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/'
             <input id="auth-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com">
             <button class="button button-primary" type="submit" disabled>Send email code</button>
           </form>
+          {secureSite && <details>
+            <summary>Use an email password or reset it</summary>
+            <form class="auth-form" method="post" data-password-form>
+              <label>Email address <input name="email" type="email" autocomplete="username" required /></label>
+              <label>Password <input name="password" type="password" autocomplete="current-password" required /></label>
+              <button class="button button-primary" type="submit" disabled>Sign in with password</button>
+            </form>
+            <form class="auth-form" method="post" data-recovery-form>
+              <label>Recovery email address <input name="email" type="email" autocomplete="email" required /></label>
+              <button class="button button-secondary" type="submit" disabled>Send password reset email</button>
+            </form>
+          </details>}
           <form class="auth-form" method="post" data-phone-form>
             <label for="auth-phone">Indian mobile number</label>
             <input id="auth-phone" name="phone" type="tel" autocomplete="tel-national" inputmode="tel" required placeholder="10-digit mobile number">
@@ -44,6 +57,7 @@ const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/'
           <label for="auth-code">One-time code</label>
           <input id="auth-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,8}" minlength="6" maxlength="8" required>
           <button class="button button-primary" type="submit">Verify and continue</button>
+          <button class="auth-back" type="button" data-auth-resend>Resend code</button>
           <button class="auth-back" type="button" data-auth-back>Use a different email or phone</button>
         </form>
 
@@ -51,6 +65,7 @@ const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/'
         <noscript><p>Sign-in requires JavaScript. Enable it in your browser and reload this page.</p></noscript>
         <p class="auth-footnote">{staffSignIn ? 'Use your existing staff account.' : 'A first-time sign-in creates your Vetit account. Seller profiles are created separately and remain pending until Vetit verifies the business.'}</p>
         <p class="auth-footnote"><a href="/seller">Continue to the seller workspace</a></p>
+        {secureSite && <p class="auth-footnote"><a href="vetit://account">Open the Vetit app</a></p>}
         <a class="button button-ghost auth-home" href="/">Back to Vetit marketplace</a>
       </section>
     </main>
@@ -66,6 +81,7 @@ const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/'
     const verifyPrompt = document.querySelector<HTMLElement>('[data-verify-prompt]')!;
     const authCode = document.querySelector<HTMLInputElement>('#auth-code')!;
     const authBack = document.querySelector<HTMLButtonElement>('[data-auth-back]')!;
+    const authResend = document.querySelector<HTMLButtonElement>('[data-auth-resend]')!;
     let challenge: { method: 'email' | 'phone', contact: string } | undefined;
 
     const nextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'), window.location.origin);
@@ -75,7 +91,7 @@ const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/'
       status.classList.toggle('is-error', isError);
     }
 
-    async function submitOtp(payload: { action: 'send' | 'verify', method: 'email' | 'phone', contact: string, code?: string }) {
+    async function submitOtp(payload: { action: 'send' | 'verify' | 'recover' | 'password', method: 'email' | 'phone', contact: string, code?: string, password?: string }) {
       const response = await fetch('/api/auth/otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -116,6 +132,37 @@ const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/'
 
     emailForm.addEventListener('submit', (event) => requestCode(event, 'email'));
     phoneForm.addEventListener('submit', (event) => requestCode(event, 'phone'));
+    for (const [selector, action] of [['[data-password-form]', 'password'], ['[data-recovery-form]', 'recover']] as const) {
+      document.querySelector<HTMLFormElement>(selector)?.addEventListener('submit', async event => {
+        event.preventDefault();
+        const form = event.currentTarget as HTMLFormElement;
+        const values = new FormData(form);
+        const button = form.querySelector<HTMLButtonElement>('button')!;
+        button.disabled = true;
+        try {
+          await submitOtp({action, method:'email', contact:String(values.get('email') ?? ''), password:String(values.get('password') ?? '')});
+          if (action === 'recover') showStatus('If this address has an account, a password reset email will arrive.');
+          else window.location.replace(nextPath);
+        } catch (error) { onError(error); }
+        finally {
+          const password = form.querySelector<HTMLInputElement>('input[type=password]');
+          if (password) password.value = '';
+          button.disabled = false;
+        }
+      });
+    }
+
+    authResend.addEventListener('click', async () => {
+      if (!challenge) return;
+      authResend.disabled = true;
+      try {
+        await submitOtp({ action: 'send', ...challenge });
+        authCode.value = '';
+        authCode.focus();
+        showStatus('A fresh code was requested. Use the latest message.');
+      } catch (error) { onError(error); }
+      finally { authResend.disabled = false; }
+    });
 
     verifyForm.addEventListener('submit', async (event: SubmitEvent) => {
       event.preventDefault();

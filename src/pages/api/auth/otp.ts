@@ -22,13 +22,19 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       : reply(400, 'Invalid sign-in request.');
   }
   if (!raw || typeof raw !== 'object') return reply(400, 'Invalid sign-in request.');
-  const { action, method, contact, code, next } = raw as Record<string, unknown>;
-  if ((action !== 'send' && action !== 'verify') || (method !== 'email' && method !== 'phone') ||
+  const { action, method, contact, code, next, password } = raw as Record<string, unknown>;
+  const passwordAction = action === 'recover' || action === 'password';
+  if ((!passwordAction && action !== 'send' && action !== 'verify') || (method !== 'email' && method !== 'phone') ||
       typeof contact !== 'string' || contact.length > 254 || !contact.trim() ||
+      (passwordAction && (method !== 'email' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.trim()))) ||
+      (action === 'password' && (typeof password !== 'string' || !password.length || password.length > 256)) ||
       (action === 'verify' && (typeof code !== 'string' || !/^\d{6,8}$/.test(code)))) {
     return reply(400, 'Check your contact details and one-time code.');
   }
   const origin = new URL(request.url).origin;
+  if (passwordAction && new URL(origin).protocol !== 'https:') {
+    return reply(400, 'Password sign-in and recovery require the secure Vetit Test site.');
+  }
   const returnPath = safeNextPath(typeof next === 'string' ? next : null, origin);
   const route = new URL(returnPath, origin).pathname;
   const shouldCreateUser = route !== '/admin' && !route.startsWith('/admin/');
@@ -36,6 +42,21 @@ export const POST: APIRoute = async ({ request, cookies }) => {
   callback.searchParams.set('next', returnPath);
   try {
     const client = createSupabaseServerClient({request, cookies});
+    if (passwordAction) {
+      const email = contact.trim().toLowerCase();
+      if (action === 'recover') {
+        const { error } = await client.auth.resetPasswordForEmail(email, {
+          redirectTo: new URL('/auth/confirm', origin).href,
+        });
+        if (error?.status === 429) return reply(429, 'Too many attempts. Wait before trying again.');
+        if ((error?.status ?? 0) >= 500) return reply(503, 'Sign-in is temporarily unavailable. Try again shortly.');
+        return reply(200);
+      }
+      const { data, error } = await client.auth.signInWithPassword({email, password:String(password)});
+      if (error?.status === 429) return reply(429, 'Too many attempts. Wait before trying again.');
+      if ((error?.status ?? 0) >= 500) return reply(503, 'Sign-in is temporarily unavailable. Try again shortly.');
+      return error || !data.session ? reply(400, 'Check your email and password and try again.') : reply(200);
+    }
     const outcome = action === 'send'
       ? method === 'email'
         ? await sendEmailOtp(client, contact, callback.href, shouldCreateUser)

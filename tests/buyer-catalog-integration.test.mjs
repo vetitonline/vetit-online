@@ -92,7 +92,7 @@ test('actual website detail frontmatter uses shared exact read and returns 404/5
 function mobile(f,nativeOverrides={}){
  nativeOverrides={Platform:{OS:'ios'},...nativeOverrides};
  const components=Object.fromEntries(['ModerationWorkspace','NativeModeration','NativeBuyerOrders','NativeCheckoutReview','NativeAppointments','NativeSellerCatalogue','ProductPhoto','MarketplaceShortcuts','SpeciesDiscovery'].map(name=>['./src/'+name,{[name]:name}]));
- return mountNativeComponent('../App.tsx','default',{}, {...components,'react-native-safe-area-context':{SafeAreaProvider:'SafeAreaProvider',SafeAreaView:'SafeAreaView'},'../Vetit-online-transparent.png':'offline-logo','../src/lib/supabase/test-endpoints.js':{resolveMobileApiBase:()=> 'http://localhost:4321'},'../src/lib/marketplace/catalog-contract.js':contract,'../src/lib/marketplace/discovery-images.js':images,'./src/discovery-images':{discoveryImageSource:images.discoveryImagePath},'../src/lib/marketplace/navigation.js':shortcuts,'../src/lib/marketplace/preview-cart.js':cart,'../src/lib/marketplace/workspace-copy.js':copy,'../src/lib/marketplace/category-navigation.js':navigation,'../src/lib/marketplace/catalog-client':{...client,fetchCatalogWindow:(filters,options)=>client.fetchCatalogWindow(filters,{...options,fetchImpl:f.windowFetch??f.fetchImpl}),fetchCatalog:(filters,options)=>client.fetchCatalog(filters,{...options,fetchImpl:f.fetchImpl})},'../src/lib/services/service-client':{requestServices:f.requestServices},'../src/lib/services/appointment-client.js':{...slotClient,requestAppointmentSlots:f.requestAppointmentSlots??slotClient.requestAppointmentSlots},'./src/appointments.js':appointmentWorkspace},{ScrollView:'ScrollView',Image:'Image',StatusBar:'StatusBar',StyleSheet:{create:s=>s},...nativeOverrides});
+ return mountNativeComponent('../App.tsx','default',{}, {...components,'react-native-safe-area-context':{SafeAreaProvider:'SafeAreaProvider',SafeAreaView:'SafeAreaView'},'../Vetit-online-transparent.png':'offline-logo','../src/lib/supabase/test-endpoints.js':{resolveMobileApiBase:()=> f.apiBase??'http://localhost:4321'},'../src/lib/marketplace/catalog-contract.js':contract,'../src/lib/marketplace/discovery-images.js':images,'./src/discovery-images':{discoveryImageSource:images.discoveryImagePath},'../src/lib/marketplace/navigation.js':shortcuts,'../src/lib/marketplace/preview-cart.js':cart,'../src/lib/marketplace/workspace-copy.js':copy,'../src/lib/marketplace/category-navigation.js':navigation,'../src/lib/marketplace/catalog-client':{...client,fetchCatalogWindow:(filters,options)=>client.fetchCatalogWindow(filters,{...options,fetchImpl:f.windowFetch??f.fetchImpl}),fetchCatalog:(filters,options)=>client.fetchCatalog(filters,{...options,fetchImpl:f.fetchImpl})},'../src/lib/services/service-client':{requestServices:f.requestServices},'../src/lib/services/appointment-client.js':{...slotClient,requestAppointmentSlots:f.requestAppointmentSlots??slotClient.requestAppointmentSlots},'./src/appointments.js':appointmentWorkspace},{ScrollView:'ScrollView',Image:'Image',StatusBar:'StatusBar',StyleSheet:{create:s=>s},...nativeOverrides});
 }
 const settle=async ui=>{await new Promise(resolve=>setTimeout(resolve,15));await drainNativeTasks();ui.render();};
 const chip=(ui,label)=>ui.nodes().find(n=>typeof n.type==='function'&&n.type.name==='Chip'&&n.props.label===label);
@@ -225,12 +225,30 @@ test('native supports name sorting and real editorial category imagery without n
 
 test('native buyer and account handoffs redact launch errors, coalesce taps and retry the exact route',async()=>{
  let fail=true,release;const urls=[];const f=fixture();
+ f.apiBase='https://vetit-test.example.invalid';
  const ui=mobile(f,{Linking:{openURL:async url=>{urls.push(url);await new Promise(resolve=>release=resolve);if(fail)throw Error('private-token');}}});await settle(ui);
  ui.button('Account').props.onPress();ui.render();ui.button('Continue to sign in online').props.onPress();ui.button('Continue to sign in online').props.onPress();ui.render();
  assert.equal(urls.length,1);assert.match(ui.text(),/Opening Vetit Online/);release();await drainNativeTasks();ui.render();
  assert.match(ui.text(),/Website could not be opened/);assert.ok(!ui.text().includes('private-token'));
- fail=false;ui.button('Retry opening website').props.onPress();ui.render();assert.equal(urls[1],urls[0]);assert.equal(urls[1],'http://localhost:4321/login');release();await drainNativeTasks();ui.render();
+ fail=false;ui.button('Retry opening website').props.onPress();ui.render();assert.equal(urls[1],urls[0]);assert.equal(urls[1],'https://vetit-test.example.invalid/login');release();await drainNativeTasks();ui.render();
  assert.ok(!ui.text().includes('Website could not be opened'));ui.unmount();
+});
+
+test('native account links carry no session data and LAN account handoffs stay in the app',async()=>{
+ const opened=[]; let linkHandler; let removed=false;
+ const ui=mobile(fixture(),{Linking:{
+  getInitialURL:async()=> 'vetit://account?access_token=synthetic',
+  addEventListener:(_event,handler)=>{linkHandler=handler;return{remove(){removed=true;}};},
+  openURL:async url=>opened.push(url),
+ }});
+ await settle(ui);
+ assert.doesNotMatch(ui.text(),/Your Vetit account/);
+ linkHandler({url:'vetit://account'});ui.render();
+ assert.match(ui.text(),/Your Vetit account/);
+ ui.button('Continue to sign in online').props.onPress();ui.render();
+ assert.match(ui.text(),/require a secure HTTPS Test website/);
+ assert.deepEqual(opened,[]);
+ ui.unmount();assert.equal(removed,true);
 });
 
 

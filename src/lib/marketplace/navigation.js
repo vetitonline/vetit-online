@@ -17,3 +17,7 @@ export function marketplaceNavigation(key){
  if(key==='products'||key==='animals')return{tab:'shop',path:null,clearFilters:true};
  throw new Error('Unsupported marketplace destination');
 }
+
+export function isNativeAccountLink(value) {
+ return value === 'vetit://account' || value === 'vetit://account/';
+}

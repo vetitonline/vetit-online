@@ -91,12 +91,20 @@ test('same-origin staff OTP uses the server cookie client and blocks cross-site 
   const sent = [];
   const cookies = {};
   let providerStatus;
+  const recovery = [];
   const imports = {
     '../../../lib/api/read-bounded-body': bounded,
     '../../../lib/api/request-security.js': {isSameOriginFormMutation},
     '../../../lib/auth/navigation.js': {safeNextPath},
     '../../../lib/auth/otp': {sendEmailOtp: async (...args)=>{sent.push(args);return {error:providerStatus ? {status:providerStatus,message:'private diagnostic'} : null};}},
-    '../../../lib/supabase/server': {createSupabaseServerClient: options=>{assert.equal(options.cookies,cookies);return 'cookie-client';}},
+    '../../../lib/supabase/server': {createSupabaseServerClient: options=>{
+      assert.equal(options.cookies,cookies);
+      if(new URL(options.request.url).protocol==='http:') return 'cookie-client';
+      return {auth:{
+        resetPasswordForEmail: async (_email,options)=>{recovery.push(options.redirectTo);return {error:{status:404}};},
+        signInWithPassword: async credentials=>({data:{session:credentials.password==='fixture password' ? {} : null},error:null}),
+      }};
+    }},
   };
   new Function('require','exports',outputText)(name=>imports[name],exports);
   const post = (origin, extra = '') => exports.POST({cookies,request:new Request('http://localhost/api/auth/otp',{
@@ -114,4 +122,15 @@ test('same-origin staff OTP uses the server cookie client and blocks cross-site 
   const unavailable = await post('http://localhost');
   assert.equal(unavailable.status,503);
   assert.doesNotMatch(await unavailable.text(), /private diagnostic/);
+  const passwordPost = (base,action,password) => exports.POST({cookies,request:new Request(`${base}/api/auth/otp`,{
+    method:'POST',headers:{origin:base,'content-type':'application/json'},
+    body:JSON.stringify({action,method:'email',contact:'staff@example.invalid',password}),
+  })});
+  assert.equal((await passwordPost('http://localhost','recover')).status,400);
+  assert.deepEqual(recovery,[]);
+  const secure='https://vetit-test.example.invalid';
+  assert.equal((await passwordPost(secure,'recover')).status,200);
+  assert.deepEqual(recovery,[`${secure}/auth/confirm`]);
+  assert.equal((await passwordPost(secure,'password','fixture password')).status,200);
+  assert.equal((await passwordPost(secure,'password','wrong')).status,400);
 });

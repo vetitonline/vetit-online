@@ -9,7 +9,7 @@ import {NativeSellerCatalogue} from './src/NativeSellerCatalogue';
 import {ProductPhoto} from './src/ProductPhoto';
 import {MarketplaceShortcuts} from './src/MarketplaceShortcuts';
 import {SpeciesDiscovery} from './src/SpeciesDiscovery';
-import {marketplaceNavigation,type MarketplaceDestinationKey} from '../src/lib/marketplace/navigation.js';
+import {isNativeAccountLink,marketplaceNavigation,type MarketplaceDestinationKey} from '../src/lib/marketplace/navigation.js';
 import { canAddPreviewProduct, changePreviewCart, previewCartSubtotal } from '../src/lib/marketplace/preview-cart.js';
 import type { PreviewCartLine } from '../src/lib/marketplace/preview-cart.js';
 import { workspaceCopy, formatWorkspaceMoney } from '../src/lib/marketplace/workspace-copy.js';
@@ -132,11 +132,27 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
   const [cart, setCart] = useState<CartLine[]>([]);
   const [catalog, setCatalog] = useState<LoadState>({ loading: true, data: null, error: null });
   const [detail, setDetail] = useState<LoadState>({ loading: false, data: null, error: null });
-  const [webHandoff,setWebHandoff]=useState<{path:string;failed:boolean}|null>(null);
+  const [webHandoff,setWebHandoff]=useState<{path:string;failed:boolean;secureRequired?:boolean}|null>(null);
   const handoff=useRef({active:true,pending:false});
   useEffect(()=>{handoff.current.active=true;return()=>{handoff.current.active=false;};},[]);
+  useEffect(() => {
+    let active = true;
+    const navigate = (url: string | null | undefined) => {
+      if (active && isNativeAccountLink(url)) {
+        setDetailKey(null);
+        setTab('account');
+      }
+    };
+    void Linking.getInitialURL?.().then(navigate).catch(() => {});
+    const listener = Linking.addEventListener?.('url', event => navigate(event.url));
+    return () => { active = false; listener?.remove(); };
+  }, []);
   const openWeb=async(path:string)=>{
     if(handoff.current.pending)return;
+    if (/^\/(login|orders|appointments|seller|admin)(?:[/?]|$)/.test(path) && !API_BASE_URL.startsWith('https://')) {
+      setWebHandoff({path,failed:true,secureRequired:true});
+      return;
+    }
     handoff.current.pending=true;setWebHandoff({path,failed:false});
     try{
       await Linking.openURL(`${API_BASE_URL.replace(/\/$/, '')}${path}`);
@@ -416,7 +432,7 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
     <StatusBar barStyle="dark-content" />
     <View style={styles.topBar}><View style={styles.topLogoSlot}><Image source={require('../Vetit-online-transparent.png')} style={styles.topLogo} resizeMode="contain" /></View><Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Switch English or Hindi" onPress={() => setLanguage(current => current === 'en' ? 'hi' : 'en')}><Text style={styles.inlineLink}>{language === 'en' ? 'हिन्दी' : 'English'}</Text></Pressable><Pressable style={styles.headerAction} accessibilityRole="button" onPress={() => { setDetailKey(null); setTab('cart'); }}><Text style={styles.cartBadge}>{copy.cart} · {cartCount}</Text></Pressable></View>
     <ScrollView contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
-      {webHandoff&&<View style={styles.emptyBox} accessibilityLiveRegion="polite"><Text style={styles.emptyTitle}>{webHandoff.failed?'Website could not be opened':'Opening Vetit Online…'}</Text><Text style={styles.muted}>{webHandoff.failed?'Check that a browser is available, then retry. Your catalogue filters and local preview cart are unchanged. Browser sign-in is separate from the app.':'Your browser may ask you to sign in separately.'}</Text>{webHandoff.failed&&<><Pressable accessibilityRole="button" onPress={()=>void openWeb(webHandoff.path)}><Text style={styles.inlineLink}>Retry opening website</Text></Pressable><Pressable accessibilityRole="button" onPress={()=>setWebHandoff(null)}><Text style={styles.inlineLink}>Stay in app</Text></Pressable></>}</View>}
+      {webHandoff&&<View style={styles.emptyBox} accessibilityLiveRegion="polite"><Text style={styles.emptyTitle}>{webHandoff.failed?'Website could not be opened':'Opening Vetit Online…'}</Text><Text style={styles.muted}>{webHandoff.secureRequired?'Account pages require a secure HTTPS Test website.':webHandoff.failed?'Check that a browser is available, then retry. Your catalogue filters and local preview cart are unchanged. Browser sign-in is separate from the app.':'Your browser may ask you to sign in separately.'}</Text>{webHandoff.failed&&<>{!webHandoff.secureRequired&&<Pressable accessibilityRole="button" onPress={()=>void openWeb(webHandoff.path)}><Text style={styles.inlineLink}>Retry opening website</Text></Pressable>}<Pressable accessibilityRole="button" onPress={()=>setWebHandoff(null)}><Text style={styles.inlineLink}>Stay in app</Text></Pressable></>}</View>}
       {!!cartMessage && <Text style={styles.note} accessibilityLiveRegion="polite">{cartMessage}</Text>}
       {detailKey ? detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} onOpenWeb={path=>void openWeb(path)} onBack={() => setDetailKey(null)} onAdd={() => addToCart(selectedProduct)} onCategory={()=>{setCategorySlug(selectedProduct.categorySlug);setAnimalSlug('');setPage(1);setTab('shop');setDetailKey(null);}} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
         : tab === 'home' ? renderHome() : tab === 'shop' ? renderShop() : tab === 'cart' ? renderCart() : tab === 'services' ? renderServices() : renderOther()}
