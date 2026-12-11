@@ -1,0 +1,70 @@
+---
+import '../../../../styles.css';
+import SiteHeader from '../../../components/SiteHeader.astro';
+import { isSameOriginFormMutation } from '../../../lib/api/request-security.js';
+import { isSellerUuid } from '../../../lib/seller/validation.js';
+import { authenticateApiRequest } from '../../../lib/supabase/api-auth';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('Vary', 'Cookie, Authorization');
+const request = Astro.request;
+const auth = await authenticateApiRequest(request, Astro.cookies);
+if (auth.state === 'unauthenticated') return Astro.redirect('/admin/login', 302);
+if (auth.state !== 'authenticated') return new Response('Staff authentication is temporarily unavailable.', {status: 503, headers: Astro.response.headers});
+if (![true, 'true'].includes(auth.user.app_metadata?.vetit_admin)) {
+  return new Response('Administrator access required.', {status: 403, headers: Astro.response.headers});
+}
+
+const id = Astro.params.id ?? '';
+if (!isSellerUuid(id)) return new Response('Category not found.', {status: 404, headers: Astro.response.headers});
+const { supabase } = auth;
+const productKinds = ['product', 'both'];
+let message = '';
+if (request.method === 'POST') {
+  if (!isSameOriginFormMutation(request)) {
+    return new Response('Cross-origin changes are not allowed.', {status: 403, headers: Astro.response.headers});
+  }
+  let form: FormData | undefined;
+  try { form = await request.formData(); } catch { /* Invalid form submission. */ }
+  const names = form?.getAll('name');
+  const revisions = form?.getAll('updated_at');
+  const name = typeof names?.[0] === 'string' ? names[0].trim() : '';
+  const revision = typeof revisions?.[0] === 'string' ? revisions[0] : '';
+  if (names?.length !== 1 || revisions?.length !== 1 || !name || name.length > 120 ||
+      /[\u0000-\u001f\u007f]/.test(name) ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(revision) || !Number.isFinite(Date.parse(revision))) {
+    Astro.response.status = 400;
+    message = 'Enter a category name of 1 to 120 characters.';
+  } else {
+    const { data: changed, error } = await supabase.from('categories')
+      .update({ name, updated_at: new Date(Math.max(Date.now(), Date.parse(revision) + 1)).toISOString() })
+      .eq('id', id).in('kind', productKinds).eq('updated_at', revision).select('id').maybeSingle();
+    if (!error && changed) return Astro.redirect(`/admin/categories/${encodeURIComponent(id)}?saved=1`, 303);
+    Astro.response.status = error ? (error.code === '42501' ? 403 : 503) : 409;
+    message = error ? 'The category could not be saved.' : 'This category changed. Review the current name before saving again.';
+  }
+}
+
+const { data: category, error } = await supabase.from('categories')
+  .select('name, slug, updated_at').eq('id', id).in('kind', productKinds).maybeSingle();
+if (error) Astro.response.status = 503;
+else if (!category) Astro.response.status = 404;
+---
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Edit category | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader adminMode />
+<main class="product-showcase admin-page">
+  <a href="/admin">Back to marketplace controls</a>
+  <h1>Edit product category</h1>
+  {message && <p role="alert">{message}</p>}
+  {error ? <p>The category is temporarily unavailable.</p> : !category ? <p>Category not found.</p> :
+    <form class="seller-business-form" method="post" action={`/admin/categories/${id}`}>
+      {request.method === 'GET' && Astro.url.searchParams.get('saved') === '1' && <p role="status">Category name saved.</p>}
+      <p>Existing category link: <code>{category.slug}</code></p>
+      <input type="hidden" name="updated_at" value={category.updated_at} />
+      <label>Display name <input name="name" value={category.name} maxlength="120" required /></label>
+      <button class="button button-primary" type="submit">Save category name</button>
+    </form>}
+</main></div></body>
+</html>

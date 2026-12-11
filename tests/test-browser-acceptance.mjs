@@ -100,7 +100,7 @@ for (const [name, profile] of profiles) {
       await page.locator('#appointment-signin').click();
       await page.waitForURL(url => url.pathname === '/login' && url.searchParams.get('next') === '/appointments');
 
-      for (const route of ['/admin', '/admin/review', '/admin/cases']) {
+      for (const route of ['/admin', '/admin/review', '/admin/cases', '/admin/categories/10000000-0000-4000-8000-000000000001']) {
         await visit(route);
         assert.equal(new URL(page.url()).pathname, '/admin/login');
         await visible(page.getByRole('heading', { name: 'Admin sign in' }));
