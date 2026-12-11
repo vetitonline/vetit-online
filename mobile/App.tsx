@@ -28,12 +28,14 @@ import type { FeaturedProduct, ProductAnimal, ProductCategory } from '../src/lib
 import type { ServiceSearchResponse } from '../src/lib/services/service-client';
 import { requestServices, ServiceClientError } from '../src/lib/services/service-client';
 import { requestAppointmentSlots, formatAppointmentAvailability, AppointmentClientError } from '../src/lib/services/appointment-client.js';
+import type { AppointmentSlotResponse } from '../src/lib/services/appointment-client.js';
+import { appointmentTime } from './src/appointments.js';
 
 type Tab = 'home' | 'shop' | 'services' | 'cart' | 'account';
 type CartLine = PreviewCartLine;
 type LoadState = { loading: boolean; data: CatalogApiResponse | CatalogWindowResponse | null; error: string | null };
 type ServiceLoadState = { loading: boolean; data: ServiceSearchResponse | null; error: string | null };
-type AvailabilityState = { loading: boolean; message: string };
+type AvailabilityState = { loading: boolean; message?: string; result?: AppointmentSlotResponse };
 
 const API_BASE_URL = resolveMobileApiBase(process.env.EXPO_PUBLIC_VETIT_API_BASE_URL, process.env.EXPO_PUBLIC_VETIT_TEST_API_ORIGIN);
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
@@ -216,8 +218,7 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
     setAvailability((current) => ({ ...current, [serviceListingId]: { loading: true, message: 'Loading available times…' } }));
     try {
       const result = await requestAppointmentSlots({ baseUrl: API_BASE_URL, serviceListingId });
-      const message = formatAppointmentAvailability(result);
-      setAvailability((current) => ({ ...current, [serviceListingId]: { loading: false, message } }));
+      setAvailability((current) => ({ ...current, [serviceListingId]: { loading: false, result } }));
     } catch (error) {
       const message = error instanceof AppointmentClientError ? error.message : 'Availability could not be loaded.';
       setAvailability((current) => ({ ...current, [serviceListingId]: { loading: false, message } }));
@@ -375,7 +376,9 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
     {serviceResults.loading && serviceResults.data && <Text style={styles.note} accessibilityLiveRegion="polite">Updating services… / सेवाएँ अपडेट हो रही हैं…</Text>}
     {serviceResults.loading && !serviceResults.data ? <LoadingState /> : serviceResults.error ? <ErrorState message={serviceResults.error} onRetry={() => setServiceReload((current) => current + 1)} /> : (serviceResults.data?.services.length ?? 0) === 0 ?
       <View style={styles.emptyBox}><Text style={styles.emptyTitle}>No matching services</Text><Text style={styles.muted}>Try another city or postcode. Only published provider listings are shown.</Text></View> :
-      <View style={styles.serviceList}>{serviceResults.data?.services.map((service) => <View key={service.id} style={styles.serviceCard}>
+      <View style={styles.serviceList}>{serviceResults.data?.services.map((service) => {
+        const times = availability[service.id]?.result;
+        return <View key={service.id} style={styles.serviceCard}>
         <Text style={styles.eyebrow}>{service.categoryName}</Text><Text style={styles.productTitle}>{service.title}</Text>
         <Text style={styles.sellerName}>{service.providerName}</Text>
         {!!service.description && <Text style={styles.muted}>{service.description}</Text>}
@@ -384,9 +387,13 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
         {service.distanceKm !== null && <Text style={styles.muted}>{service.distanceKm} km away</Text>}
         <Pressable disabled={availability[service.id]?.loading} onPress={() => void checkAvailability(service.id)} style={[styles.secondaryButton, availability[service.id]?.loading && styles.buttonDisabled]} accessibilityRole="button" accessibilityLabel={`Check appointment availability for ${service.title}`}><Text style={styles.secondaryButtonText}>Check availability</Text></Pressable>
         {!!availability[service.id]?.message && <Text style={styles.muted} accessibilityLiveRegion="polite">{availability[service.id].message}</Text>}
+        {times && <>
+          <Text style={styles.muted} accessibilityLiveRegion="polite">{formatAppointmentAvailability(times, value => appointmentTime(value, language))}</Text>
+          {times.slots.slice(1, 4).map(slot => <Text key={slot.id} style={styles.muted}>{appointmentTime(slot.startsAt, language)}</Text>)}
+        </>}
         <Pressable onPress={() => openWeb(`/appointments?service=${encodeURIComponent(service.id)}`)} style={styles.secondaryButton} accessibilityRole="button"><Text style={styles.secondaryButtonText}>Appointments and waiting list online</Text></Pressable>
         <Pressable onPress={() => openWeb(`/providers/${encodeURIComponent(service.providerSlug || service.businessId)}`)} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>View provider</Text></Pressable>
-      </View>)}</View>}
+      </View>; })}</View>}
     <Text style={styles.note}>Availability can be checked here. Booking, changes and waiting-list offers use your signed-in web account and require appointment management to be enabled.</Text>
     <Pressable onPress={() => openWeb('/services')} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Use device location online</Text></Pressable>
   </>;

@@ -10,6 +10,8 @@ import * as shortcuts from '../src/lib/marketplace/navigation.js';
 import * as cart from '../src/lib/marketplace/preview-cart.js';
 import * as images from '../src/lib/marketplace/discovery-images.js';
 import * as copy from '../src/lib/marketplace/workspace-copy.js';
+import * as slotClient from '../src/lib/services/appointment-client.js';
+import * as appointmentWorkspace from '../mobile/src/appointments.js';
 import {mountNativeComponent,drainNativeTasks} from './native-component-harness.mjs';
 const taxonomy={state:'available',animals:[{id:'dog',slug:'dogs',label:'Dogs'},{id:'cat',slug:'cats',label:'Cats'}],categories:[{id:'root',slug:'food',label:'Food',parentId:null,species:['dog','cat']},{id:'child',slug:'dog-food',label:'Dog Food',parentId:'root',species:['dog']},{id:'leaf',slug:'dry-food',label:'Dry Food',parentId:'child',species:['dog']}]};
 test('admin category searches include deep matches and their complete paths', () => {
@@ -90,7 +92,7 @@ test('actual website detail frontmatter uses shared exact read and returns 404/5
 function mobile(f,nativeOverrides={}){
  nativeOverrides={Platform:{OS:'ios'},...nativeOverrides};
  const components=Object.fromEntries(['ModerationWorkspace','NativeModeration','NativeBuyerOrders','NativeCheckoutReview','NativeAppointments','NativeSellerCatalogue','ProductPhoto','MarketplaceShortcuts','SpeciesDiscovery'].map(name=>['./src/'+name,{[name]:name}]));
- return mountNativeComponent('../App.tsx','default',{}, {...components,'react-native-safe-area-context':{SafeAreaProvider:'SafeAreaProvider',SafeAreaView:'SafeAreaView'},'../Vetit-online-transparent.png':'offline-logo','../src/lib/supabase/test-endpoints.js':{resolveMobileApiBase:()=> 'http://localhost:4321'},'../src/lib/marketplace/catalog-contract.js':contract,'../src/lib/marketplace/discovery-images.js':images,'./src/discovery-images':{discoveryImageSource:images.discoveryImagePath},'../src/lib/marketplace/navigation.js':shortcuts,'../src/lib/marketplace/preview-cart.js':cart,'../src/lib/marketplace/workspace-copy.js':copy,'../src/lib/marketplace/category-navigation.js':navigation,'../src/lib/marketplace/catalog-client':{...client,fetchCatalogWindow:(filters,options)=>client.fetchCatalogWindow(filters,{...options,fetchImpl:f.windowFetch??f.fetchImpl}),fetchCatalog:(filters,options)=>client.fetchCatalog(filters,{...options,fetchImpl:f.fetchImpl})},'../src/lib/services/service-client':{requestServices:f.requestServices},'../src/lib/services/appointment-client.js':{}},{ScrollView:'ScrollView',Image:'Image',StatusBar:'StatusBar',StyleSheet:{create:s=>s},...nativeOverrides});
+ return mountNativeComponent('../App.tsx','default',{}, {...components,'react-native-safe-area-context':{SafeAreaProvider:'SafeAreaProvider',SafeAreaView:'SafeAreaView'},'../Vetit-online-transparent.png':'offline-logo','../src/lib/supabase/test-endpoints.js':{resolveMobileApiBase:()=> 'http://localhost:4321'},'../src/lib/marketplace/catalog-contract.js':contract,'../src/lib/marketplace/discovery-images.js':images,'./src/discovery-images':{discoveryImageSource:images.discoveryImagePath},'../src/lib/marketplace/navigation.js':shortcuts,'../src/lib/marketplace/preview-cart.js':cart,'../src/lib/marketplace/workspace-copy.js':copy,'../src/lib/marketplace/category-navigation.js':navigation,'../src/lib/marketplace/catalog-client':{...client,fetchCatalogWindow:(filters,options)=>client.fetchCatalogWindow(filters,{...options,fetchImpl:f.windowFetch??f.fetchImpl}),fetchCatalog:(filters,options)=>client.fetchCatalog(filters,{...options,fetchImpl:f.fetchImpl})},'../src/lib/services/service-client':{requestServices:f.requestServices},'../src/lib/services/appointment-client.js':{...slotClient,requestAppointmentSlots:f.requestAppointmentSlots??slotClient.requestAppointmentSlots},'./src/appointments.js':appointmentWorkspace},{ScrollView:'ScrollView',Image:'Image',StatusBar:'StatusBar',StyleSheet:{create:s=>s},...nativeOverrides});
 }
 const settle=async ui=>{await new Promise(resolve=>setTimeout(resolve,15));await drainNativeTasks();ui.render();};
 const chip=(ui,label)=>ui.nodes().find(n=>typeof n.type==='function'&&n.type.name==='Chip'&&n.props.label===label);
@@ -125,6 +127,28 @@ test('native service search submits locality together with city and postcode', a
   assert.deepEqual(requests.at(-1),{city:'Pune',locality:'Aundh',postalCode:'411038',category:'grooming'});
   ui.unmount();
  }
+});
+test('native service cards show additional appointment starts without leaving the app', async () => {
+ const f=fixture();
+ const service={id:product(1).id,title:'Test grooming service',categoryName:'Grooming',providerName:'Test provider',
+  locality:'Kothrud',city:'Pune',pricePaise:25000,currencyCode:'INR',distanceKm:null};
+ const slots=Array.from({length:5},(_,i)=>({id:`slot-${i}`,startsAt:`2026-12-${20+i}T07:00:00Z`,endsAt:`2026-12-${20+i}T08:00:00Z`}));
+ f.requestServices=async()=>({categories:[],services:[service]});
+ f.requestAppointmentSlots=async({serviceListingId})=>{
+  assert.equal(serviceListingId,service.id);
+  return {state:'available',serviceListingId,slots,truncated:false};
+ };
+ const opened=[];
+ const ui=mobile(f,{Linking:{openURL:async url=>opened.push(url)}});
+ ui.nodes().find(node=>node.props.testID==='tab-services').props.onPress();
+ ui.render();await settle(ui);
+ ui.button('Check availability').props.onPress();
+ ui.render();await settle(ui);
+ assert.ok(ui.text().includes('Next available'));
+ for(const slot of slots.slice(0,4)) assert.ok(ui.text().includes(appointmentWorkspace.appointmentTime(slot.startsAt)));
+ assert.ok(!ui.text().includes(appointmentWorkspace.appointmentTime(slots[4].startsAt)));
+ assert.deepEqual(opened,[]);
+ ui.unmount();
 });
 test('Android Back closes product details, returns to home and releases its listener',async()=>{
  let back;
