@@ -17,16 +17,17 @@ export function normalizeIndianPhone(input: string): string {
 }
 
 /** Supabase sends email OTPs/magic links using the configured Auth email provider. */
-export async function sendEmailOtp(client: SupabaseClient, email: string, emailRedirectTo?: string) {
-  return client.auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { emailRedirectTo } });
+export async function sendEmailOtp(client: SupabaseClient, email: string, emailRedirectTo?: string, shouldCreateUser = true) {
+  return client.auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { emailRedirectTo, shouldCreateUser } });
 }
 
 /** SMS delivery is configured in Supabase Auth; no SMS vendor is hard-coded here. */
 export async function sendIndianPhoneOtp(
   client: SupabaseClient,
   phone: string,
+  shouldCreateUser = true,
 ) {
-  return client.auth.signInWithOtp({ phone: normalizeIndianPhone(phone) });
+  return client.auth.signInWithOtp({ phone: normalizeIndianPhone(phone), options: { shouldCreateUser } });
 }
 
 export async function verifyEmailOtp(

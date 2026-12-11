@@ -106,6 +106,8 @@ for (const [name, profile] of profiles) {
         await visible(page.getByRole('heading', { name: 'Admin sign in' }));
         assert.equal(await page.getByRole('heading', { name: 'Marketplace controls' }).count(), 0);
       }
+      await page.getByRole('link', { name: 'Continue to secure sign in' }).click();
+      await visible(page.getByText('Use your existing staff account.'));
     } finally {
       await browser.close();
     }

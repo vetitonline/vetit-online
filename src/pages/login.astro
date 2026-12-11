@@ -1,7 +1,10 @@
 ---
 import '../../styles.css';
 import SiteHeader from '../components/SiteHeader.astro';
+import { safeNextPath } from '../lib/auth/navigation.js';
 const joining = Astro.url.searchParams.get('mode') === 'join';
+const returnRoute = new URL(safeNextPath(Astro.url.searchParams.get('next'), Astro.url.origin), Astro.url.origin).pathname;
+const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/');
 ---
 <!DOCTYPE html>
 <html lang="en">
@@ -45,7 +48,7 @@ const joining = Astro.url.searchParams.get('mode') === 'join';
         </form>
 
         <p class="auth-status" data-auth-status role="status" aria-live="polite"></p>
-        <p class="auth-footnote">A first-time sign-in creates your Vetit account. Seller profiles are created separately and remain pending until Vetit verifies the business.</p>
+        <p class="auth-footnote">{staffSignIn ? 'Use your existing staff account.' : 'A first-time sign-in creates your Vetit account. Seller profiles are created separately and remain pending until Vetit verifies the business.'}</p>
         <p class="auth-footnote"><a href="/seller">Continue to the seller workspace</a></p>
         <a class="button button-ghost auth-home" href="/">Back to Vetit marketplace</a>
       </section>
@@ -68,6 +71,8 @@ const joining = Astro.url.searchParams.get('mode') === 'join';
     let challenge: { method: 'email' | 'phone', contact: string } | undefined;
 
     const nextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'), window.location.origin);
+    const nextRoute = new URL(nextPath, window.location.origin).pathname;
+    const shouldCreateUser = nextRoute !== '/admin' && !nextRoute.startsWith('/admin/');
 
     function showStatus(message: string, isError = false) {
       status.textContent = message;
@@ -96,8 +101,8 @@ const joining = Astro.url.searchParams.get('mode') === 'join';
       try {
         const authClient = getClient();
         const { error } = method === 'email'
-          ? await sendEmailOtp(authClient, contact, `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`)
-          : await sendIndianPhoneOtp(authClient, contact);
+          ? await sendEmailOtp(authClient, contact, `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`, shouldCreateUser)
+          : await sendIndianPhoneOtp(authClient, contact, shouldCreateUser);
         if (error) throw error;
         challenge = { method, contact };
         methods.hidden = true;
