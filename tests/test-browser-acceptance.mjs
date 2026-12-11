@@ -95,10 +95,11 @@ for (const [name, profile] of profiles) {
       await page.getByRole('button', { name: 'Search services' }).click();
       await page.waitForURL(url => url.searchParams.get('postalCode') === '411001');
       assert.equal(await page.locator('input[name="city"]').inputValue(), 'Pune');
-      await visit('/appointments');
+      const appointmentPath = '/appointments?service=10000000-0000-4000-8000-000000000001';
+      await visit(appointmentPath);
       await visible(page.getByRole('heading', { name: 'Your appointments' }));
       await page.locator('#appointment-signin').click();
-      await page.waitForURL(url => url.pathname === '/login' && url.searchParams.get('next') === '/appointments');
+      await page.waitForURL(url => url.pathname === '/login' && url.searchParams.get('next') === appointmentPath);
 
       for (const route of ['/admin', '/admin/review', '/admin/cases', '/admin/categories/10000000-0000-4000-8000-000000000001']) {
         await visit(route);

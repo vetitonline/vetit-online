@@ -1,12 +1,13 @@
 ---
 import '../../styles.css';
 import SiteHeader from '../components/SiteHeader.astro';
+const returnPath = Astro.url.pathname + Astro.url.search;
 ---
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Appointments | Vetit Online</title></head>
 <body><div class="page-shell"><SiteHeader /><main class="appointment-workspace">
   <h1>Your appointments</h1><p>Manage bookings and waiting-list offers with your signed-in Vetit account.</p>
   <p id="appointment-status" role="status" aria-live="polite">Loading appointment management…</p>
-  <p><a id="appointment-signin" href="/login?next=%2Fappointments">Sign in</a> · <a href="/services">Find services</a></p>
+  <p><a id="appointment-signin" href={`/login?next=${encodeURIComponent(returnPath)}`}>Sign in</a> · <a href="/services">Find services</a></p>
   <button id="appointment-refresh" type="button">Refresh</button>
   <section id="appointment-booking" hidden><h2 id="appointment-title">Book a service</h2><p id="appointment-terms"></p><div id="appointment-slots"></div>
     <form id="appointment-waitlist"><h3>Join waiting list</h3><p>Choose a window of up to 31 days. Acceptance of an offer creates a booking.</p>
@@ -51,7 +52,6 @@ import SiteHeader from '../components/SiteHeader.astro';
   import { requestAppointmentSlots } from '../lib/services/appointment-client.js';
   const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(`appointment-${id}`) as T;
   const status = el('status'), business = el<HTMLSelectElement>('business');
-  el<HTMLAnchorElement>('signin').href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
   const serviceId = new URLSearchParams(location.search).get('service');
   let selectedBusiness = new URLSearchParams(location.search).get('business') || '', dashboard: AppointmentDashboard | null = null, busy = false;
   let activeRefresh: AbortController | null = null;

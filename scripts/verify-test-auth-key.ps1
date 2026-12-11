@@ -27,7 +27,7 @@ Add-Type -AssemblyName System.Drawing
 $receipt = Join-Path $root ('auth-key-check-' + [guid]::NewGuid().ToString('N') + '.json')
 $form = [Windows.Forms.Form]::new()
 $form.Text = 'Vetit Online TEST - Verify Auth Secret'
-$form.ClientSize = [Drawing.Size]::new(580, 215)
+$form.ClientSize = [Drawing.Size]::new(580, 230)
 $form.StartPosition = 'CenterScreen'
 $form.ShowInTaskbar = $true
 $form.TopMost = $true
@@ -41,9 +41,12 @@ $entry.MaxLength = 512
 $verifyButton = [Windows.Forms.Button]::new()
 $verifyButton.SetBounds(12, 96, 145, 32)
 $verifyButton.Text = 'Verify and save'
+$pasteButton = [Windows.Forms.Button]::new()
+$pasteButton.SetBounds(168, 96, 210, 32)
+$pasteButton.Text = 'Verify directly from clipboard'
 $feedback = [Windows.Forms.Label]::new()
 $feedback.SetBounds(12, 140, 556, 62)
-$form.Controls.AddRange(@($heading, $entry, $verifyButton, $feedback))
+$form.Controls.AddRange(@($heading, $entry, $verifyButton, $pasteButton, $feedback))
 $form.AcceptButton = $verifyButton
 
 function Write-Outcome([string]$phase, [string]$message, [int]$httpStatus = 0, [string]$gatewayCode = '') {
@@ -53,16 +56,35 @@ function Write-Outcome([string]$phase, [string]$message, [int]$httpStatus = 0, [
     $feedback.Refresh()
 }
 
-$verifyButton.Add_Click({
+function Read-KeyInput([string]$value) {
+    if ($value.Length -gt 4096) { return @{reason='oversized'} }
+    # Normalize wrappers only. Preserve every character inside the candidate key.
+    $value = [regex]::Replace($value, '^[\s\uFEFF\u200B]+|[\s\uFEFF\u200B]+$', '')
+    $value = $value -creplace '^(?:SUPABASE_SECRET_KEY|VETIT_TEST_AUTH_SECRET_KEY)\s*=\s*', ''
+    if ($value.Length -ge 2 -and (($value[0] -eq '"' -and $value[-1] -eq '"') -or ($value[0] -eq "'" -and $value[-1] -eq "'"))) {
+        $value = $value.Substring(1, $value.Length - 2)
+    }
+    if ($value -cmatch '^sb_secret_[A-Za-z0-9_-]+\z') { return @{key=$value} }
+    if (!$value) { return @{reason='empty'} }
+    if ($value -cmatch '^sb_publishable_') { return @{reason='publishable-key'} }
+    if ($value -cmatch '^eyJ[A-Za-z0-9_-]+\.') { return @{reason='legacy-jwt'} }
+    if ($value -cmatch '^sb_secret_' -and $value -match '[•…*]|\.\.\.') { return @{reason='masked-or-truncated'} }
+    if ($value -cmatch '^sb_secret_') { return @{reason='invalid-characters'} }
+    return @{reason='unexpected-prefix'}
+}
+
+function Invoke-KeyVerification([string]$rawValue) {
     $key = $null
     $secret = $null
     $phase = 'input'
     try {
         $verifyButton.Enabled = $false
-        $key = $entry.Text.Trim()
+        $pasteButton.Enabled = $false
+        $parsed = Read-KeyInput $rawValue
+        $key = $parsed.key
         $entry.Clear()
-        if ($key -cnotmatch '^sb_secret_[A-Za-z0-9_-]+$') {
-            Write-Outcome 'format-rejected' 'Paste the Test key from the Secret keys section, then try again.'
+        if (!$key) {
+            Write-Outcome "format-$($parsed.reason)" "Input rejected before the network request: $($parsed.reason)."
             return
         }
         $phase = 'network'
@@ -94,9 +116,15 @@ $verifyButton.Add_Click({
         catch { $feedback.Text = 'Unable to write the private verification receipt.'; $feedback.Refresh() }
     } finally {
         if ($secret) { $secret.Dispose() }
-        Remove-Variable key,result,secret,requestOptions -ErrorAction SilentlyContinue
+        Remove-Variable key,result,secret,requestOptions,rawValue,parsed -ErrorAction SilentlyContinue
         $verifyButton.Enabled = $entry.Enabled
+        $pasteButton.Enabled = $entry.Enabled
     }
+}
+$verifyButton.Add_Click({ Invoke-KeyVerification $entry.Text })
+$pasteButton.Add_Click({
+    try { Invoke-KeyVerification ([Windows.Forms.Clipboard]::GetText()) }
+    catch { Write-Outcome 'clipboard-unavailable' 'Windows did not provide clipboard text. No network request was made.' }
 })
 $form.Add_Shown({ Write-Outcome 'ready' 'Paste the Test key when ready.'; $form.Activate(); $entry.Focus() })
 try { [void]$form.ShowDialog() }
