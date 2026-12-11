@@ -120,6 +120,7 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
   const [browseReload, setBrowseReload] = useState(0);
   const [detailReload, setDetailReload] = useState(0);
   const [serviceCity, setServiceCity] = useState('');
+  const [serviceLocality, setServiceLocality] = useState('');
   const [servicePostalCode, setServicePostalCode] = useState('');
   const [serviceCategory, setServiceCategory] = useState('');
   const [serviceReload, setServiceReload] = useState(0);
@@ -196,7 +197,7 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
     setServiceResults((current) => ({ ...current, loading: true, error: null }));
     void requestServices({
       baseUrl: API_BASE_URL,
-      filters: { city: serviceCity, postalCode: servicePostalCode, category: serviceCategory },
+      filters: { city: serviceCity, locality: serviceLocality, postalCode: servicePostalCode, category: serviceCategory },
       signal: controller.signal,
     }).then((data) => { if (!controller.signal.aborted) setServiceResults({ loading: false, data, error: null }); })
       .catch((error: unknown) => {
@@ -362,6 +363,7 @@ export default function App({moderation,nativeModeration}: {moderation?:Moderati
     <Text style={styles.pageTitle}>Pet & vet services</Text>
     <Text style={styles.muted}>Find published, verified veterinary, grooming, boarding, daycare, training and livestock services by location.</Text>
     <TextInput value={serviceCity} onChangeText={setServiceCity} placeholder="City" placeholderTextColor={colors.muted} style={styles.input} accessibilityLabel="Service city" />
+    <TextInput value={serviceLocality} onChangeText={setServiceLocality} placeholder="Area or locality" placeholderTextColor={colors.muted} style={styles.input} accessibilityLabel="Service locality" />
     <TextInput value={servicePostalCode} onChangeText={setServicePostalCode} placeholder="Postcode / PIN code" placeholderTextColor={colors.muted} style={styles.input} accessibilityLabel="Service postcode" autoCapitalize="characters" />
     <Pressable onPress={() => setServiceReload((current) => current + 1)} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Search services</Text></Pressable>
     <Text style={styles.filterLabel}>Service type</Text>

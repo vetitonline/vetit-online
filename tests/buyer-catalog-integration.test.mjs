@@ -90,10 +90,32 @@ test('actual website detail frontmatter uses shared exact read and returns 404/5
 function mobile(f,nativeOverrides={}){
  nativeOverrides={Platform:{OS:'ios'},...nativeOverrides};
  const components=Object.fromEntries(['ModerationWorkspace','NativeModeration','NativeBuyerOrders','NativeCheckoutReview','NativeAppointments','NativeSellerCatalogue','ProductPhoto','MarketplaceShortcuts','SpeciesDiscovery'].map(name=>['./src/'+name,{[name]:name}]));
- return mountNativeComponent('../App.tsx','default',{}, {...components,'react-native-safe-area-context':{SafeAreaProvider:'SafeAreaProvider',SafeAreaView:'SafeAreaView'},'../Vetit-online-transparent.png':'offline-logo','../src/lib/supabase/test-endpoints.js':{resolveMobileApiBase:()=> 'http://localhost:4321'},'../src/lib/marketplace/catalog-contract.js':contract,'../src/lib/marketplace/discovery-images.js':images,'./src/discovery-images':{discoveryImageSource:images.discoveryImagePath},'../src/lib/marketplace/navigation.js':shortcuts,'../src/lib/marketplace/preview-cart.js':cart,'../src/lib/marketplace/workspace-copy.js':copy,'../src/lib/marketplace/category-navigation.js':navigation,'../src/lib/marketplace/catalog-client':{...client,fetchCatalogWindow:(filters,options)=>client.fetchCatalogWindow(filters,{...options,fetchImpl:f.windowFetch??f.fetchImpl}),fetchCatalog:(filters,options)=>client.fetchCatalog(filters,{...options,fetchImpl:f.fetchImpl})},'../src/lib/services/service-client':{},'../src/lib/services/appointment-client.js':{}},{ScrollView:'ScrollView',Image:'Image',StatusBar:'StatusBar',StyleSheet:{create:s=>s},...nativeOverrides});
+ return mountNativeComponent('../App.tsx','default',{}, {...components,'react-native-safe-area-context':{SafeAreaProvider:'SafeAreaProvider',SafeAreaView:'SafeAreaView'},'../Vetit-online-transparent.png':'offline-logo','../src/lib/supabase/test-endpoints.js':{resolveMobileApiBase:()=> 'http://localhost:4321'},'../src/lib/marketplace/catalog-contract.js':contract,'../src/lib/marketplace/discovery-images.js':images,'./src/discovery-images':{discoveryImageSource:images.discoveryImagePath},'../src/lib/marketplace/navigation.js':shortcuts,'../src/lib/marketplace/preview-cart.js':cart,'../src/lib/marketplace/workspace-copy.js':copy,'../src/lib/marketplace/category-navigation.js':navigation,'../src/lib/marketplace/catalog-client':{...client,fetchCatalogWindow:(filters,options)=>client.fetchCatalogWindow(filters,{...options,fetchImpl:f.windowFetch??f.fetchImpl}),fetchCatalog:(filters,options)=>client.fetchCatalog(filters,{...options,fetchImpl:f.fetchImpl})},'../src/lib/services/service-client':{requestServices:f.requestServices},'../src/lib/services/appointment-client.js':{}},{ScrollView:'ScrollView',Image:'Image',StatusBar:'StatusBar',StyleSheet:{create:s=>s},...nativeOverrides});
 }
 const settle=async ui=>{await new Promise(resolve=>setTimeout(resolve,15));await drainNativeTasks();ui.render();};
 const chip=(ui,label)=>ui.nodes().find(n=>typeof n.type==='function'&&n.type.name==='Chip'&&n.props.label===label);
+test('native service search submits locality together with city and postcode', async () => {
+ for (const OS of ['ios','android']) {
+  const f=fixture();
+  const requests=[];
+  f.requestServices=async ({filters})=>{requests.push(filters);return {categories:[],services:[]};};
+  const ui=mobile(f,{Platform:{OS},BackHandler:{addEventListener:()=>({remove(){}})}});
+  ui.nodes().find(node=>node.props.testID==='tab-services').props.onPress();
+  ui.render();
+  await settle(ui);
+  assert.equal(requests.length,1);
+  for(const [label,text] of [['Service city','Pune'],['Service locality','Kothrud'],['Service postcode','411038']]){
+   ui.nodes().find(node=>node.props.accessibilityLabel===label).props.onChangeText(text);
+   ui.render();
+  }
+  assert.equal(requests.length,1);
+  ui.button('Search services').props.onPress();
+  ui.render();
+  await settle(ui);
+  assert.deepEqual(requests.at(-1),{city:'Pune',locality:'Kothrud',postalCode:'411038',category:''});
+  ui.unmount();
+ }
+});
 test('Android Back closes product details, returns to home and releases its listener',async()=>{
  let back;
  const ui=mobile(fixture(),{Platform:{OS:'android'},BackHandler:{addEventListener:(event,handler)=>{
