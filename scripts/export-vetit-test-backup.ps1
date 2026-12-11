@@ -3,6 +3,8 @@ param(
     [Parameter(Mandatory)][string]$PoolerHost,
     [Parameter(Mandatory)][string]$OutputParent,
     [switch]$PromptPassword,
+    [switch]$Preflight,
+    [string]$RootCertificate,
     [string]$PostgresBin = 'D:/VetitTestTools/Postgres17/pgsql/bin'
 )
 
@@ -12,7 +14,8 @@ if ($PoolerHost -notmatch '^aws-[0-9]+-eu-west-1\.pooler\.supabase\.com$') {
     throw 'Use the eu-west-1 Session pooler hostname from the Vetit Online Test Connect panel.'
 }
 $passwordFile = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'postgresql/pgpass.conf'
-if (-not $PromptPassword -and -not (Test-Path -LiteralPath $passwordFile -PathType Leaf)) {
+if ($PromptPassword -and $Preflight) { throw 'Choose either Preflight or PromptPassword.' }
+if (-not $Preflight -and -not $PromptPassword -and -not (Test-Path -LiteralPath $passwordFile -PathType Leaf)) {
     throw 'The PostgreSQL per-user password file is required.'
 }
 $parent = Get-Item -LiteralPath $OutputParent
@@ -27,14 +30,17 @@ for ($ancestor = $parent; $null -ne $ancestor; $ancestor = $ancestor.Parent) {
 if (-not $parent.PSIsContainer) { throw 'OutputParent must be a directory.' }
 
 $environment = @{
-    PGPASSFILE = $passwordFile
+    PGPASSFILE = $(if ($Preflight -or $PromptPassword) { 'NUL' } else { $passwordFile })
     PGPASSWORD = $null
     PGHOSTADDR = $null
     PGSERVICE = $null
-    PGOPTIONS = '-c default_transaction_read_only=on'
+    PGSERVICEFILE = $null
+    PGSYSCONFDIR = $null
+    PGOPTIONS = $null
     PGCONNECT_TIMEOUT = '15'
     PGSSLMODE = 'verify-full'
-    PGSSLROOTCERT = 'system'
+    PGSSLROOTCERT = $(if ($RootCertificate) { (Resolve-Path -LiteralPath $RootCertificate).Path } else { 'system' })
+    PGGSSENCMODE = 'disable'
 }
 $saved = @{}
 $connection = @('-h', $PoolerHost, '-p', '5432', '-U', "postgres.$project", '-d', 'postgres', '-w')
@@ -42,7 +48,24 @@ $connection = @('-h', $PoolerHost, '-p', '5432', '-U', "postgres.$project", '-d'
 try {
     foreach ($name in $environment.Keys) {
         $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
-        [Environment]::SetEnvironmentVariable($name, $environment[$name], 'Process')
+        if ($null -eq $environment[$name]) {
+            Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+        } else {
+            Set-Item -LiteralPath "Env:$name" -Value $environment[$name]
+        }
+    }
+    if ($Preflight) {
+        $clientVersion = & (Join-Path $PostgresBin 'psql.exe') --version
+        $dumpVersion = & (Join-Path $PostgresBin 'pg_dump.exe') --version
+        if ($clientVersion -notmatch '\b17\.' -or $dumpVersion -notmatch '\b17\.') {
+            throw 'PostgreSQL 17 psql and pg_dump are required.'
+        }
+        $probe = & (Join-Path $PostgresBin 'psql.exe') @connection -X -A -t -c 'show server_version_num' 2>&1
+        if ($LASTEXITCODE -ne 0 -and ($probe -join ' ') -match 'no password supplied') {
+            Write-Output "$clientVersion and $dumpVersion reached the Test pooler password challenge over verified TLS."
+            return
+        }
+        throw "Unexpected Test pooler preflight result: $($probe -join ' ')"
     }
     if ($PromptPassword) {
         $secret = Read-Host 'Vetit Online Test database password' -AsSecureString
@@ -79,6 +102,10 @@ try {
 }
 finally {
     foreach ($name in $saved.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process')
+        if ($null -eq $saved[$name]) {
+            Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+        } else {
+            Set-Item -LiteralPath "Env:$name" -Value $saved[$name]
+        }
     }
 }

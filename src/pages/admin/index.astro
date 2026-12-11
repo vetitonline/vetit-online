@@ -1,19 +1,16 @@
 ---
 import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
-import { createSupabaseServerClient } from '../../lib/supabase/server';
-import { getSupabasePublicConfig } from '../../lib/supabase/config';
+import { authenticateApiRequest } from '../../lib/supabase/api-auth';
 import { getProductTaxonomy } from '../../lib/marketplace/featured-products';
 
-if (!getSupabasePublicConfig()) {
-  Astro.response.status = 503;
-  return Astro.redirect('/admin/login', 302);
-}
-const supabase = createSupabaseServerClient({ request: Astro.request, cookies: Astro.cookies });
-const { data: { user }, error } = await supabase.auth.getUser();
-if (error || !user) return Astro.redirect('/admin/login', 302);
-const isAdmin = user.app_metadata?.vetit_admin === true || user.app_metadata?.vetit_admin === 'true';
-if (!isAdmin) Astro.response.status = 403;
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('Vary', 'Cookie, Authorization');
+const auth = await authenticateApiRequest(Astro.request, Astro.cookies);
+if (auth.state === 'unauthenticated') return Astro.redirect('/admin/login', 302);
+const isAdmin = auth.state === 'authenticated' && [true, 'true'].includes(auth.user.app_metadata?.vetit_admin);
+if (auth.state === 'unavailable') Astro.response.status = 503;
+else if (!isAdmin) Astro.response.status = 403;
 const taxonomy = isAdmin ? await getProductTaxonomy(Astro.request, Astro.cookies) : null;
 const roots = taxonomy?.categories.filter((category) => !category.parentId) ?? [];
 const search = (Astro.url.searchParams.get('q') ?? '').trim().slice(0,120);
@@ -37,6 +34,6 @@ const groups = roots.map(root => ({root,children:taxonomy?.categories.filter(cat
       </section>
       <p class="admin-notice">Category imagery controls and taxonomy editing tools are not enabled. <a href="/admin/cases">Open moderation cases / समीक्षा मामले</a> or <a href="/admin/review">the listing overview / लिस्टिंग सूची</a>. Decisions require the durable Test candidate, current reviewer permission and trusted screening evidence.</p>
       <section class="seller-panel"><h2>Seller and listing review controls</h2><p>Open a moderation case to inspect reason codes and history, request corrections, escalate or make an audited decision. Missing policy, screening or credentials blocks approval. Automatic publication is disabled.</p><a href="/admin/cases">Review cases / मामलों की समीक्षा करें</a></section>
-    </> : <section class="admin-entry-card"><span class="section-label dark-label"><span></span>Access denied</span><h1>Admin access required</h1><p>This account is signed in but does not have the trusted Vetit administrator claim.</p><a href="/">Return to Vetit Online</a></section>}
+    </> : auth.state === 'unavailable' ? <section class="admin-entry-card"><h1>Administration is temporarily unavailable</h1><p>Try again shortly.</p><a href="/admin">Retry</a></section> : <section class="admin-entry-card"><span class="section-label dark-label"><span></span>Access denied</span><h1>Admin access required</h1><p>This account is signed in but does not have the trusted Vetit administrator claim.</p><a href="/">Return to Vetit Online</a></section>}
   </main>
 </div></body></html>

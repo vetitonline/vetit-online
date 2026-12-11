@@ -12,6 +12,14 @@ On 10 December 2026, the existing PostgreSQL 17.11 Windows tools completed a syn
 
 If the per-user file is unavailable, run the same command with `-PromptPassword` in a visible PowerShell window. The masked prompt takes one entry and supplies it to the PostgreSQL tools through the current process environment. The script restores that environment when it finishes.
 
+For the confirmed Test Session pooler, supply `-RootCertificate <path-to-Supabase-CA>` using the [Supabase CA referenced in the official connection guide](https://supabase.com/docs/guides/integrations/build-a-supabase-oauth-integration/database-token-access-for-trusted-partners#step-4-connect). Run with `-Preflight` before opening the password prompt. A successful preflight reports that PostgreSQL 17 reached the authentication challenge with full TLS verification. The export clears inherited libpq service settings and restores them on exit.
+
+## If a password was entered at the ordinary shell prompt
+
+In the affected PowerShell window, run `Set-PSReadLineOption -HistorySaveStyle SaveNothing` and close that window. From a fresh PowerShell window of the same host type, run `scripts/remove-exposed-powershell-history.ps1` and enter the exposed value only at its masked prompt. The helper removes exact standalone matches from that host's saved history and reports the count. Close any other affected terminal tabs to clear their visible scrollback. History cleanup does not revoke the credential or remove copies in transcripts or backups.
+
+After owner approval, rotate the database password for Test project `apfyfmokcynqiaxqvvxx` in Supabase Database Settings. Identify Test direct and pooler clients before the change, update their private credential stores, then verify a new-password connection over full TLS and confirm the old password fails on a fresh connection. Review Test database connection logs around the exposure window. Keep application Auth passwords, API keys and Production settings out of this rotation unless separately identified as affected.
+
 ## Restore and verify
 
 1. Verify the archive hash and inspect its catalogue privately with `pg_restore --list`. Review extensions, cron jobs, webhooks and foreign connections before restoring. Use a new loopback-only local PostgreSQL 17 cluster with outbound access blocked and matching extensions and roles. If the archive needs Supabase-managed extensions or schemas unavailable on Windows, use an isolated local Supabase stack following the official guide. Verify the destination host, port and new database name before any restore.
