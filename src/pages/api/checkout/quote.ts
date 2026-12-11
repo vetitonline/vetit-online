@@ -1,39 +1,11 @@
 import type { APIRoute } from 'astro';
+import { readBoundedBody, RequestTooLargeError } from '../../../lib/api/read-bounded-body';
 import type { QuoteRequestLine } from '../../../lib/commerce/checkout-quote.js';
 import { calculateCheckoutQuote, CheckoutQuoteError, normalizeQuoteLines } from '../../../lib/commerce/checkout-quote.js';
 import { getMarketplaceProducts } from '../../../lib/marketplace/featured-products';
 import { authenticateApiRequest } from '../../../lib/supabase/api-auth';
 
 export const prerender = false;
-
-const MAX_BODY_BYTES = 16 * 1024;
-class RequestTooLargeError extends Error {}
-
-async function readBoundedBody(request: Request): Promise<string> {
-  const declaredLength = Number(request.headers.get('content-length'));
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) throw new RequestTooLargeError();
-  if (!request.body) return '';
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > MAX_BODY_BYTES) {
-      await reader.cancel();
-      throw new RequestTooLargeError();
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-}
 
 const json = (body: unknown, status: number) => new Response(JSON.stringify(body), {
   status,
@@ -52,7 +24,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
 
   let body: unknown;
   try {
-    const raw = await readBoundedBody(request);
+    const raw = await readBoundedBody(request, 16 * 1024);
     body = JSON.parse(raw);
   } catch (error) {
     if (error instanceof RequestTooLargeError) return json({ state: 'invalid_request', message: 'Request is too large.' }, 413);

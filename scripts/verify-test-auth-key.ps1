@@ -46,8 +46,8 @@ $feedback.SetBounds(12, 140, 556, 62)
 $form.Controls.AddRange(@($heading, $entry, $verifyButton, $feedback))
 $form.AcceptButton = $verifyButton
 
-function Write-Outcome([string]$phase, [string]$message, [int]$httpStatus = 0) {
-    [ordered]@{projectRef=$project; phase=$phase; httpStatus=$httpStatus; utc=[DateTime]::UtcNow.ToString('o')} |
+function Write-Outcome([string]$phase, [string]$message, [int]$httpStatus = 0, [string]$gatewayCode = '') {
+    [ordered]@{projectRef=$project; phase=$phase; httpStatus=$httpStatus; gatewayCode=$gatewayCode; utc=[DateTime]::UtcNow.ToString('o')} |
         ConvertTo-Json | Set-Content -LiteralPath $receipt -Encoding utf8
     $feedback.Text = $message
     $feedback.Refresh()
@@ -61,7 +61,7 @@ $verifyButton.Add_Click({
         $verifyButton.Enabled = $false
         $key = $entry.Text.Trim()
         $entry.Clear()
-        if ($key -notmatch '^sb_secret_[A-Za-z0-9_-]+$') {
+        if ($key -cnotmatch '^sb_secret_[A-Za-z0-9_-]+$') {
             Write-Outcome 'format-rejected' 'Paste the Test key from the Secret keys section, then try again.'
             return
         }
@@ -70,13 +70,17 @@ $verifyButton.Add_Click({
         $requestOptions = @{
             Uri = "https://$project.supabase.co/auth/v1/admin/users?page=1&per_page=1"
             Headers = @{apikey=$key}
+            UserAgent = 'VetitOnline-TestAuthVerifier/1.0'
             MaximumRedirection = 0
             SkipHttpErrorCheck = $true
             TimeoutSec = 12
         }
         $result = Invoke-WebRequest @requestOptions
         if ($result.StatusCode -ne 200) {
-            Write-Outcome 'api-rejected' "Vetit Online Test rejected this key (HTTP $($result.StatusCode))." $result.StatusCode
+            $gatewayCode = [string]@($result.Headers['sb-error-code'])[0]
+            if ($gatewayCode -cnotmatch '^[A-Z][A-Z0-9_]{0,79}$') { $gatewayCode = '' }
+            $diagnostic = if ($gatewayCode) { " $gatewayCode." } else { '' }
+            Write-Outcome 'api-rejected' "Vetit Online Test rejected this key (HTTP $($result.StatusCode)).$diagnostic" $result.StatusCode $gatewayCode
             return
         }
         $phase = 'save'

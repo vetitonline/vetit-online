@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { readBoundedBody, RequestTooLargeError } from '../../../lib/api/read-bounded-body';
 import { isSameOriginFormMutation } from '../../../lib/api/request-security.js';
 import { safeNextPath } from '../../../lib/auth/navigation.js';
 import { sendEmailOtp, sendIndianPhoneOtp, verifyEmailOtp, verifyIndianPhoneOtp } from '../../../lib/auth/otp';
@@ -14,7 +15,12 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     return reply(415, 'Invalid sign-in request.');
   }
   let raw: unknown;
-  try { raw = await request.json(); } catch { return reply(400, 'Invalid sign-in request.'); }
+  try { raw = JSON.parse(await readBoundedBody(request, 4 * 1024)); }
+  catch (error) {
+    return error instanceof RequestTooLargeError
+      ? reply(413, 'This sign-in request is too large.')
+      : reply(400, 'Invalid sign-in request.');
+  }
   if (!raw || typeof raw !== 'object') return reply(400, 'Invalid sign-in request.');
   const { action, method, contact, code, next } = raw as Record<string, unknown>;
   if ((action !== 'send' && action !== 'verify') || (method !== 'email' && method !== 'phone') ||
@@ -39,6 +45,8 @@ export const POST: APIRoute = async ({ request, cookies }) => {
         : await verifyIndianPhoneOtp(client, contact, String(code));
     if (outcome.error) return outcome.error.status === 429
       ? reply(429, 'Too many attempts. Wait before trying again.')
+      : (outcome.error.status ?? 0) >= 500
+      ? reply(503, 'Sign-in is temporarily unavailable. Try again shortly.')
       : reply(400, action === 'send' ? 'Could not send a sign-in code. Check your contact details and try again.' : 'This code could not be verified. Request a new code if needed.');
     if (action === 'verify' && !outcome.data.session) return reply(400, 'This code did not establish a session.');
     return reply(200);

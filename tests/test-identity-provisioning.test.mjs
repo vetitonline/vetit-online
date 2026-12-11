@@ -60,23 +60,33 @@ test('same-origin staff OTP uses the server cookie client and blocks cross-site 
   const source = readFileSync(new URL('../src/pages/api/auth/otp.ts', import.meta.url), 'utf8');
   const {outputText} = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS}});
   const exports = {};
+  const bounded = {};
+  const boundedSource = readFileSync(new URL('../src/lib/api/read-bounded-body.ts', import.meta.url), 'utf8');
+  new Function('exports', ts.transpileModule(boundedSource, {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(bounded);
   const sent = [];
   const cookies = {};
+  let providerStatus;
   const imports = {
+    '../../../lib/api/read-bounded-body': bounded,
     '../../../lib/api/request-security.js': {isSameOriginFormMutation},
     '../../../lib/auth/navigation.js': {safeNextPath},
-    '../../../lib/auth/otp': {sendEmailOtp: async (...args)=>{sent.push(args);return {error:null};}},
+    '../../../lib/auth/otp': {sendEmailOtp: async (...args)=>{sent.push(args);return {error:providerStatus ? {status:providerStatus,message:'private diagnostic'} : null};}},
     '../../../lib/supabase/server': {createSupabaseServerClient: options=>{assert.equal(options.cookies,cookies);return 'cookie-client';}},
   };
   new Function('require','exports',outputText)(name=>imports[name],exports);
-  const post = origin => exports.POST({cookies,request:new Request('http://localhost/api/auth/otp',{
+  const post = (origin, extra = '') => exports.POST({cookies,request:new Request('http://localhost/api/auth/otp',{
     method:'POST',headers:{origin,'content-type':'application/json'},
-    body:JSON.stringify({action:'send',method:'email',contact:'staff@example.invalid',next:'/admin/login'}),
+    body:JSON.stringify({action:'send',method:'email',contact:'staff@example.invalid',next:'/admin/login',extra}),
   })});
   assert.equal((await post('https://foreign.invalid')).status,403);
+  assert.equal((await post('http://localhost', 'x'.repeat(4096))).status,413);
   assert.equal(sent.length,0);
   const result = await post('http://localhost');
   assert.equal(result.status,200);
   assert.equal(result.headers.get('cache-control'),'private, no-store');
   assert.deepEqual(sent,[['cookie-client','staff@example.invalid','http://localhost/auth/callback?next=%2Fadmin%2Flogin',false]]);
+  providerStatus = 503;
+  const unavailable = await post('http://localhost');
+  assert.equal(unavailable.status,503);
+  assert.doesNotMatch(await unavailable.text(), /private diagnostic/);
 });
