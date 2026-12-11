@@ -3,6 +3,8 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { provisionTestIdentity, testIdentityAttributes } from '../scripts/provision-test-identity.mjs';
+import { isSameOriginFormMutation } from '../src/lib/api/request-security.js';
+import { safeNextPath } from '../src/lib/auth/navigation.js';
 
 const env = {
   VETIT_TEST_IDENTITY_EMAIL: 'dedicated-test@example.invalid',
@@ -52,4 +54,29 @@ test('staff OTP disables account creation for both contact methods', async () =>
   await exports.sendIndianPhoneOtp(client,'9876543210',false);
   await exports.sendEmailOtp(client,'buyer@example.invalid');
   assert.deepEqual(options.map(option=>option.shouldCreateUser),[false,false,true]);
+});
+
+test('same-origin staff OTP uses the server cookie client and blocks cross-site requests', async () => {
+  const source = readFileSync(new URL('../src/pages/api/auth/otp.ts', import.meta.url), 'utf8');
+  const {outputText} = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS}});
+  const exports = {};
+  const sent = [];
+  const cookies = {};
+  const imports = {
+    '../../../lib/api/request-security.js': {isSameOriginFormMutation},
+    '../../../lib/auth/navigation.js': {safeNextPath},
+    '../../../lib/auth/otp': {sendEmailOtp: async (...args)=>{sent.push(args);return {error:null};}},
+    '../../../lib/supabase/server': {createSupabaseServerClient: options=>{assert.equal(options.cookies,cookies);return 'cookie-client';}},
+  };
+  new Function('require','exports',outputText)(name=>imports[name],exports);
+  const post = origin => exports.POST({cookies,request:new Request('http://localhost/api/auth/otp',{
+    method:'POST',headers:{origin,'content-type':'application/json'},
+    body:JSON.stringify({action:'send',method:'email',contact:'staff@example.invalid',next:'/admin/login'}),
+  })});
+  assert.equal((await post('https://foreign.invalid')).status,403);
+  assert.equal(sent.length,0);
+  const result = await post('http://localhost');
+  assert.equal(result.status,200);
+  assert.equal(result.headers.get('cache-control'),'private, no-store');
+  assert.deepEqual(sent,[['cookie-client','staff@example.invalid','http://localhost/auth/callback?next=%2Fadmin%2Flogin',false]]);
 });

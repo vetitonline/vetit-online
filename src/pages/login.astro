@@ -27,19 +27,19 @@ const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/'
         <p>{joining ? 'Create your account with email or an Indian mobile number.' : 'Log in securely with a one-time code.'}</p>
 
         <div class="auth-methods" data-auth-methods>
-          <form class="auth-form" data-email-form>
+          <form class="auth-form" method="post" data-email-form>
             <label for="auth-email">Email address</label>
             <input id="auth-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com">
-            <button class="button button-primary" type="submit">Send email code</button>
+            <button class="button button-primary" type="submit" disabled>Send email code</button>
           </form>
-          <form class="auth-form" data-phone-form>
+          <form class="auth-form" method="post" data-phone-form>
             <label for="auth-phone">Indian mobile number</label>
             <input id="auth-phone" name="phone" type="tel" autocomplete="tel-national" inputmode="tel" required placeholder="10-digit mobile number">
-            <button class="button button-secondary" type="submit">Send SMS code</button>
+            <button class="button button-secondary" type="submit" disabled>Send SMS code</button>
           </form>
         </div>
 
-        <form class="auth-form auth-verify" data-verify-form hidden>
+        <form class="auth-form auth-verify" method="post" data-verify-form hidden>
           <p data-verify-prompt>Enter the one-time code we sent you.</p>
           <label for="auth-code">One-time code</label>
           <input id="auth-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,8}" minlength="6" maxlength="8" required>
@@ -48,6 +48,7 @@ const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/'
         </form>
 
         <p class="auth-status" data-auth-status role="status" aria-live="polite"></p>
+        <noscript><p>Sign-in requires JavaScript. Enable it in your browser and reload this page.</p></noscript>
         <p class="auth-footnote">{staffSignIn ? 'Use your existing staff account.' : 'A first-time sign-in creates your Vetit account. Seller profiles are created separately and remain pending until Vetit verifies the business.'}</p>
         <p class="auth-footnote"><a href="/seller">Continue to the seller workspace</a></p>
         <a class="button button-ghost auth-home" href="/">Back to Vetit marketplace</a>
@@ -55,9 +56,7 @@ const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/'
     </main>
   </div>
   <script>
-    import { createSupabaseBrowserClient } from '../lib/supabase/browser';
     import { safeNextPath } from '../lib/auth/navigation.js';
-    import { sendEmailOtp, sendIndianPhoneOtp, verifyEmailOtp, verifyIndianPhoneOtp } from '../lib/auth/otp';
 
     const emailForm = document.querySelector<HTMLFormElement>('[data-email-form]')!;
     const phoneForm = document.querySelector<HTMLFormElement>('[data-phone-form]')!;
@@ -67,21 +66,23 @@ const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/'
     const verifyPrompt = document.querySelector<HTMLElement>('[data-verify-prompt]')!;
     const authCode = document.querySelector<HTMLInputElement>('#auth-code')!;
     const authBack = document.querySelector<HTMLButtonElement>('[data-auth-back]')!;
-    let client: ReturnType<typeof createSupabaseBrowserClient> | undefined;
     let challenge: { method: 'email' | 'phone', contact: string } | undefined;
 
     const nextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'), window.location.origin);
-    const nextRoute = new URL(nextPath, window.location.origin).pathname;
-    const shouldCreateUser = nextRoute !== '/admin' && !nextRoute.startsWith('/admin/');
 
     function showStatus(message: string, isError = false) {
       status.textContent = message;
       status.classList.toggle('is-error', isError);
     }
 
-    function getClient() {
-      if (!client) client = createSupabaseBrowserClient();
-      return client;
+    async function submitOtp(payload: { action: 'send' | 'verify', method: 'email' | 'phone', contact: string, code?: string }) {
+      const response = await fetch('/api/auth/otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, next: nextPath }),
+      });
+      const data = await response.json();
+      if (!response.ok || data.ok !== true) throw new Error(data.message || 'Sign-in is temporarily unavailable.');
     }
 
     function onError(error: unknown) {
@@ -99,11 +100,7 @@ const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/'
       button.disabled = true;
       showStatus('Sending your one-time code…');
       try {
-        const authClient = getClient();
-        const { error } = method === 'email'
-          ? await sendEmailOtp(authClient, contact, `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`, shouldCreateUser)
-          : await sendIndianPhoneOtp(authClient, contact, shouldCreateUser);
-        if (error) throw error;
+        await submitOtp({ action: 'send', method, contact });
         challenge = { method, contact };
         methods.hidden = true;
         verifyPrompt.textContent = `Enter the code sent to ${contact}. If your email contains a sign-in link, you can use that instead.`;
@@ -128,11 +125,7 @@ const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/'
       showStatus('Verifying your code…');
       try {
         const token = String(new FormData(verifyForm).get('code') || '').trim();
-        const authClient = getClient();
-        const { error } = challenge.method === 'email'
-          ? await verifyEmailOtp(authClient, challenge.contact, token)
-          : await verifyIndianPhoneOtp(authClient, challenge.contact, token);
-        if (error) throw error;
+        await submitOtp({ action: 'verify', ...challenge, code: token });
         showStatus('You are signed in. Redirecting…');
         window.location.replace(nextPath);
       } catch (error) {
@@ -148,6 +141,7 @@ const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/'
       methods.hidden = false;
       showStatus('');
     });
+    methods.querySelectorAll<HTMLButtonElement>('button[type="submit"]').forEach(button => { button.disabled = false; });
     const reason = new URLSearchParams(window.location.search).get('reason');
     if (reason === 'session-expired') showStatus('Your session has ended. Sign in again to continue.');
     if (reason === 'signed-out') showStatus('You are signed out on this device.');

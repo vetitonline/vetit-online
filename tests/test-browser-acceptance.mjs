@@ -106,8 +106,29 @@ for (const [name, profile] of profiles) {
         await visible(page.getByRole('heading', { name: 'Admin sign in' }));
         assert.equal(await page.getByRole('heading', { name: 'Marketplace controls' }).count(), 0);
       }
-      await page.getByRole('link', { name: 'Continue to secure sign in' }).click();
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test(`${name}: staff OTP submits without a browser Supabase bundle`, { timeout: 45000 }, async () => {
+    const browser = await chromium.launch({ executablePath: process.env.VETIT_BROWSER_EXECUTABLE, headless: true });
+    try {
+      const context = await browser.newContext(profile);
+      const page = await context.newPage();
+      page.setDefaultTimeout(15000);
+      await page.goto(new URL('/login?next=%2Fadmin%2Flogin', origin).href, { waitUntil: 'domcontentloaded' });
       await visible(page.getByText('Use your existing staff account.'));
+      const otpEndpoint = new URL('/api/auth/otp', origin);
+      await page.route(otpEndpoint.href, route => route.fulfill({ json: { ok: true } }));
+      await page.getByLabel('Email address').fill('staff-browser-test@example.invalid');
+      const [otp] = await Promise.all([
+        page.waitForRequest(request => request.method() === 'POST' && request.url().startsWith(otpEndpoint.href)),
+        page.getByRole('button', { name: 'Send email code' }).click(),
+      ]);
+      assert.equal(otp.postDataJSON().next, '/admin/login');
+      assert.equal(new URL(page.url()).searchParams.has('email'), false);
+      await visible(page.getByLabel('One-time code'));
     } finally {
       await browser.close();
     }
