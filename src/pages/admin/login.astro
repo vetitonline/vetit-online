@@ -1,21 +1,16 @@
 ---
 import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
-import { createSupabaseServerClient } from '../../lib/supabase/server';
-import { getSupabasePublicConfig } from '../../lib/supabase/config';
+import { authenticateApiRequest } from '../../lib/supabase/api-auth';
 
-let signedIn = false;
-let isAdmin = false;
-if (getSupabasePublicConfig()) {
-  try {
-    const supabase = createSupabaseServerClient({ request: Astro.request, cookies: Astro.cookies });
-    const { data: { user } } = await supabase.auth.getUser();
-    signedIn = Boolean(user);
-    if ([true,'true'].includes(user?.app_metadata?.vetit_reviewer)) return Astro.redirect('/admin/cases', 302);
-    isAdmin = user?.app_metadata?.vetit_admin === true || user?.app_metadata?.vetit_admin === 'true';
-    if (isAdmin) return Astro.redirect('/admin', 302);
-  } catch { /* The existing login flow will report auth availability to the user. */ }
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('Vary', 'Cookie, Authorization');
+const auth = await authenticateApiRequest(Astro.request, Astro.cookies);
+if (auth.state === 'authenticated') {
+  if ([true, 'true'].includes(auth.user.app_metadata?.vetit_reviewer)) return Astro.redirect('/admin/cases', 302);
+  if ([true, 'true'].includes(auth.user.app_metadata?.vetit_admin)) return Astro.redirect('/admin', 302);
 }
+if (auth.state === 'unavailable') Astro.response.status = 503;
 ---
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vetit Admin login</title></head>
@@ -23,8 +18,8 @@ if (getSupabasePublicConfig()) {
   <main class="admin-entry-card">
     <span class="section-label dark-label"><span></span>Vetit staff access</span>
     <h1>Admin sign in</h1>
-    {signedIn ? <p>Your account has no approved staff access. Ask the owner to review the required role and scope.</p> : <p>Sign in with your Vetit account. Reviewer access is separate from general administration and requires approved business permissions.</p>}
-    {!signedIn && <a class="button button-primary" href="/login?next=%2Fadmin%2Flogin">Continue to secure sign in</a>}
+    {auth.state === 'unavailable' ? <p>Staff sign-in is temporarily unavailable. Try again shortly.</p> : auth.state === 'authenticated' ? <p>Your account has no approved staff access. Ask the owner to review the required role and scope.</p> : <p>Sign in with your Vetit account. Reviewer access is separate from general administration and requires approved business permissions.</p>}
+    {auth.state === 'unauthenticated' && <a class="button button-primary" href="/login?next=%2Fadmin%2Flogin">Continue to secure sign in</a>}
     <p class="admin-notice">Seller profiles and editable profile roles do not grant access to Vetit administration.</p>
   </main>
 </div></body></html>

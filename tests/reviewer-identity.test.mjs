@@ -20,3 +20,21 @@ test('reviewer entry is separate from admin taxonomy and English remains the def
  const login=fs.readFileSync(new URL('../src/pages/admin/login.astro',import.meta.url),'utf8');assert.match(login,/vetit_reviewer.*Astro.redirect\('\/admin\/cases'/);assert.match(login,/<html lang="en"/);
  const admin=fs.readFileSync(new URL('../src/pages/admin/index.astro',import.meta.url),'utf8');assert.match(admin,/vetit_admin/);assert.ok(!admin.includes('vetit_reviewer'));
 });
+test('staff sign-in separates outages, ordinary accounts and trusted staff routes', async () => {
+ const file = fs.readFileSync(new URL('../src/pages/admin/login.astro', import.meta.url), 'utf8');
+ const frontmatter = file.split('---')[1].replace(/^import .*$/gm, '');
+ const run = new Function('Astro', 'authenticateApiRequest', `return (async () => {${frontmatter}})();`);
+ for (const [auth, status, route] of [
+  [{state:'unavailable'}, 503, undefined],
+  [{state:'unauthenticated'}, 200, undefined],
+  [{state:'authenticated',user:{user_metadata:{vetit_admin:true}}}, 200, undefined],
+  [{state:'authenticated',user:{app_metadata:{vetit_admin:true}}}, 200, '/admin'],
+  [{state:'authenticated',user:{app_metadata:{vetit_reviewer:true}}}, 200, '/admin/cases'],
+ ]) {
+  const response = {status:200, headers:new Headers()};
+  const result = await run({response, redirect:(path, code)=>({path,code})}, async()=>auth);
+  assert.equal(response.status,status);
+  assert.equal(response.headers.get('cache-control'),'private, no-store');
+  assert.deepEqual(result,route ? {path:route,code:302} : undefined);
+ }
+});
