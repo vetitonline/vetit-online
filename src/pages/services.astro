@@ -173,6 +173,10 @@ const selectedCategory = result.categories.find((item) => item.slug === category
       }
     });
     locationButton?.addEventListener('click', () => {
+      if (!window.isSecureContext) {
+        locationStatus.textContent = 'Device location requires a secure connection. Search by city or postcode instead.';
+        return;
+      }
       if (!navigator.geolocation) {
         locationStatus.textContent = 'Location is not available in this browser. Search by city or postcode instead.';
         return;

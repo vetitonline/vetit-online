@@ -50,9 +50,15 @@ for (const [name, profile] of profiles) {
       await page.locator('select[name="animal"]').selectOption('dogs');
       await page.locator('select[name="category"]').selectOption('feeding-accessories');
       await page.locator('select[name="sort"]').selectOption('price-asc');
+      await page.locator('input[name="min"]').fill('200');
+      await page.locator('input[name="max"]').fill('800');
       await page.getByRole('button', { name: 'Apply filters' }).click();
       await page.waitForURL(url => url.searchParams.get('q') === 'feeding bowl');
-      assert.equal(new URL(page.url()).searchParams.get('category'), 'feeding-accessories');
+      const filters = new URL(page.url()).searchParams;
+      assert.equal(filters.get('animal'), 'dogs');
+      assert.equal(filters.get('category'), 'feeding-accessories');
+      assert.equal(filters.get('min'), '200');
+      assert.equal(filters.get('max'), '800');
       assert.equal(await page.locator('select[name="sort"]').inputValue(), 'price-asc');
 
       await visit('/login');
@@ -80,6 +86,10 @@ for (const [name, profile] of profiles) {
       await page.waitForURL(url => url.pathname === '/login' && url.searchParams.get('next') === '/orders');
 
       await visit('/services');
+      if (!(await page.evaluate(() => window.isSecureContext))) {
+        await page.getByRole('button', { name: 'Use my location' }).click();
+        await visible(page.getByText('Device location requires a secure connection. Search by city or postcode instead.'));
+      }
       await page.locator('input[name="city"]').fill('Pune');
       await page.locator('input[name="postalCode"]').fill('411001');
       await page.getByRole('button', { name: 'Search services' }).click();
