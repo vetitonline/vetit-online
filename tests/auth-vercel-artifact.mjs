@@ -28,8 +28,26 @@ for (const [client, userAgent] of Object.entries({
       }));
       assert.equal(response.status, status);
       assert.match(response.headers.get('content-type') ?? '', /^text\/html\b/i);
+      assert.equal(response.headers.get('referrer-policy'), 'strict-origin');
       assert.doesNotMatch(response.headers.get('content-disposition') ?? '', /attachment/i);
       assert.match(await response.text(), copy);
+    }
+
+    for (const [formOrigin, fetchSite, status] of [
+      [origin, 'same-origin', 400],
+      ['null', 'same-origin', 403],
+      ['https://outside.example.invalid', 'cross-site', 403],
+      [origin, 'cross-site', 403],
+    ]) {
+      const response = await handler.fetch(new Request(`${origin}/auth/confirm`, {
+        method: 'POST',
+        headers: { 'user-agent': userAgent, origin: formOrigin, 'sec-fetch-site': fetchSite },
+        body: new URLSearchParams({ type: 'email' }),
+      }));
+      assert.equal(response.status, status);
+      assert.match(await response.text(), status === 403
+        ? /request was blocked|Cross-site POST form submissions are forbidden/
+        : /This link is invalid/);
     }
 
     const callback = await handler.fetch(new Request(`${origin}/auth/callback`, {

@@ -39,7 +39,7 @@ test('email scanner GET and cross-site requests cannot redeem a Test confirmatio
   const preview=await confirm();
   assert.equal(preview.result.valid,true);
   assert.deepEqual(preview.calls,[]);
-  assert.equal(preview.headers.get('referrer-policy'),'no-referrer');
+  assert.equal(preview.headers.get('referrer-policy'),'strict-origin');
   const denied=await confirm({method:'POST',requestOrigin:'https://outside.invalid'});
   assert.equal(denied.status,403);
   assert.deepEqual(denied.calls,[]);

@@ -6,7 +6,9 @@ import { safeNextPath } from '../../lib/auth/navigation.js';
 import { createSupabaseServerClient } from '../../lib/supabase/server';
 
 Astro.response.headers.set('Cache-Control', 'private, no-store');
-Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+// Native form navigation needs a non-opaque Origin for CSRF validation.
+// Send only the origin as Referer so the token-bearing URL stays private.
+Astro.response.headers.set('Referrer-Policy', 'strict-origin');
 const posting = Astro.request.method === 'POST';
 const types = ['email', 'signup', 'magiclink', 'invite', 'recovery'] as const;
 type MailType = typeof types[number];
