@@ -23,6 +23,20 @@ Use a separate HTTPS service for native Test traffic. Run the feature branch wit
 
 ## Acceptance
 
+### Catalogue fixtures for device acceptance
+
+Prepare the following drafts through the dedicated Test seller account. Look up categories in the live Test taxonomy and use seller-owned sample photographs with the stated subject as alt text. Use the existing seller image upload, submission, reviewer screening and publication steps. Record each listing slug and review outcome before using it in buyer acceptance. These are proposed fixtures and have not been published.
+
+| Browse group | Draft product | Published category | Price and stock | Photo subject |
+| --- | --- | --- | --- | --- |
+| Dogs | Stainless steel slow-feed bowl | Feeding Accessories | ₹649, 12 units | Steel bowl on a white background |
+| Cats | High-sided litter tray | Litter and Trays | ₹849, 8 units | Tray front and side views |
+| Fish | Aquarium sponge filter | Filtration and Aeration | ₹399, 15 units | Filter body and airline inlet |
+| Livestock | Wall-mounted calf feeder bucket | Handling, Hygiene and Animal Care | ₹1,290, 6 units | Bucket and mounting bracket |
+| Other Pets | Untreated willow enrichment tunnel for rabbits | Small Animal Care and Enrichment | ₹499, 10 units | Willow tunnel with a scale reference |
+
+Verify each listing in its browse group and category and open its detail page on web, iOS and Android. Check that the uploaded image loads and the displayed price agrees with the cart quote. Exercise one out-of-stock variant and use a separately reviewed, published Test service for appointment verification. Use sandbox checkout only.
+
 Resume checkpoint: the owner confirmed saving Resend SMTP for `mail.vetit.online`. Hosted SMTP settings and delivery have not been independently verified. The last observed redirect allowlist was empty, and an external check could not reach the Preview confirmation route. Verify the current allowlist, templates, expiry and Preview access before requesting the next administrator email.
 
 The owner subsequently reported completing the redirect configuration. A token-free GET to either Preview Auth route returned `302 text/plain` to Vercel SSO. Following the confirmation route with an iPhone Safari user agent and a synthetic value reached a `307` to Vercel login, then `200 text/html` with `Content-Disposition: inline`. This trace confirms the unauthenticated Preview gate and does not reproduce the Gmail `document.txt` download. Before sending another real email, open the private Preview share link in Safari, then open `/auth/confirm` on the same origin in the same Safari session. The application should display an invalid-link message. If there is a download or an SSO redirect, capture only status and content headers from the token-free request. Never capture a real confirmation link or an unredacted redirect location.
