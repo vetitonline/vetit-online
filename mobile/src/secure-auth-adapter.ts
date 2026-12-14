@@ -14,7 +14,8 @@ export function createSecureNativeAuthAdapter(options:SecureNativeAuthOptions){
  if(options.storage?.kind!=='os-protected'||['getItem','setItem','removeItem'].some(key=>typeof options.storage[key as keyof ProtectedAuthStorage]!=='function'))throw new ModerationError('Approved OS-protected storage is required.');
  const allowed=(key:string)=>{if(![storageKey,storageKey+'-code-verifier',storageKey+'-user'].includes(key))throw new ModerationError('Unexpected authentication storage namespace.');return key;};
  const storage={getItem:(key:string)=>options.storage.getItem(allowed(key)),setItem:(key:string,value:string)=>options.storage.setItem(allowed(key),value),removeItem:(key:string)=>options.storage.removeItem(allowed(key))};
- const client=options.createClient(options.testSupabaseUrl,options.publishableKey,{auth:{storage,storageKey,persistSession:true,autoRefreshToken:false,detectSessionInUrl:false,flowType:'pkce'}});
+ // This client verifies typed email codes only. It never starts or consumes a redirect flow.
+ const client=options.createClient(options.testSupabaseUrl,options.publishableKey,{auth:{storage,storageKey,persistSession:true,autoRefreshToken:false,detectSessionInUrl:false,flowType:'implicit'}});
  let busy=false,disposed=false,suspended=false,epoch=0;
  const subscription=client.auth.onAuthStateChange(event=>{
   if(event==='INITIAL_SESSION'||event==='TOKEN_REFRESHED')return;

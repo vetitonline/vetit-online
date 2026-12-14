@@ -25,7 +25,7 @@ test('native auth rejects production, unapproved storage, secret keys and missin
  for(const patch of [{testSupabaseUrl:'https://different-project.supabase.co'},{testAuthApproved:false},{secureStorageApproved:false},{publishableKey:'sb_secret_synthetic_invalid'},{storage:{kind:'plain'}}]){const f=fixture();assert.throws(()=>createSecureNativeAuthAdapter({...f.options,...patch}));assert.equal(f.created(),0);}
 });
 test('native auth namespaces protected storage and disables URL ingestion and background refresh',async()=>{
- const f=fixture();const adapter=f.create(),settings=f.settings().auth;assert.equal(settings.autoRefreshToken,false);assert.equal(settings.detectSessionInUrl,false);assert.equal(settings.persistSession,true);assert.equal(settings.flowType,'pkce');assert.equal(f.invalidations(),0);
+ const f=fixture();const adapter=f.create(),settings=f.settings().auth;assert.equal(settings.autoRefreshToken,false);assert.equal(settings.detectSessionInUrl,false);assert.equal(settings.persistSession,true);assert.equal(settings.flowType,'implicit');assert.equal(f.invalidations(),0);
  await settings.storage.setItem(namespace,'synthetic-private-session');assert.equal(await settings.storage.getItem(namespace),'synthetic-private-session');assert.throws(()=>settings.storage.getItem('unrelated-existing-key'));adapter.dispose();assert.equal(f.unsubscribed(),true);await assert.rejects(adapter.getAccessToken(),e=>e.status===401);
 });
 test('existing-user email OTP operations are validated and cannot request signup or arbitrary redirect',async()=>{

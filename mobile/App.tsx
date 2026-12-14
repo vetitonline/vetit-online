@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { resolveMobileApiBase } from '../src/lib/supabase/test-endpoints.js';
 import {ModerationWorkspace,type ModerationWorkspaceProps} from './src/ModerationWorkspace';
 import {NativeModeration,type NativeModerationProps} from './src/NativeModeration';
+import {useNativeTestAuth} from './src/use-native-test-auth';
 import {NativeBuyerOrders} from './src/NativeBuyerOrders';
 import {NativeCheckoutReview} from './src/NativeCheckoutReview';
 import {NativeAppointments} from './src/NativeAppointments';
@@ -86,9 +87,9 @@ function ProductDetail({ product, onBack, onAdd, onCategory, onOpenWeb }: { prod
   </View>;
 }
 
-// A trusted native session host may inject moderation. The default Expo preview
-// keeps the existing signed-in web handoff; it never invents a native session.
-export default function App({moderation,nativeModeration}: {moderation?:ModerationWorkspaceProps;nativeModeration?:NativeModerationProps} = {}) {
+export default function App({moderation,nativeModeration: injectedNativeSession}: {moderation?:ModerationWorkspaceProps;nativeModeration?:NativeModerationProps} = {}) {
+  const nativeTestAuth = useNativeTestAuth(API_BASE_URL, Boolean(moderation || injectedNativeSession));
+  const nativeModeration = injectedNativeSession ?? nativeTestAuth;
   const [language, setLanguage] = useState<'en'|'hi'>('en');
   const copy = workspaceCopy(language);
   const [cartMessage, setCartMessage] = useState('');
