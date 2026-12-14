@@ -39,6 +39,8 @@ type ServiceLoadState = { loading: boolean; data: ServiceSearchResponse | null; 
 type AvailabilityState = { loading: boolean; message?: string; result?: AppointmentSlotResponse };
 
 const API_BASE_URL = resolveMobileApiBase(process.env.EXPO_PUBLIC_VETIT_API_BASE_URL, process.env.EXPO_PUBLIC_VETIT_TEST_API_ORIGIN);
+const testWebOrigin = process.env.EXPO_PUBLIC_VETIT_TEST_WEB_ORIGIN;
+const WEB_BASE_URL = testWebOrigin ? resolveMobileApiBase(testWebOrigin, testWebOrigin) : API_BASE_URL;
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const tabs: { id: Tab; label: string }[] = [
   { id: 'home', label: 'Home' }, { id: 'shop', label: 'Shop' }, { id: 'services', label: 'Services' },
@@ -150,13 +152,13 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   }, []);
   const openWeb=async(path:string)=>{
     if(handoff.current.pending)return;
-    if (/^\/(login|orders|appointments|seller|admin)(?:[/?]|$)/.test(path) && !API_BASE_URL.startsWith('https://')) {
+    if (/^\/(login|orders|appointments|seller|admin)(?:[/?]|$)/.test(path) && !WEB_BASE_URL.startsWith('https://')) {
       setWebHandoff({path,failed:true,secureRequired:true});
       return;
     }
     handoff.current.pending=true;setWebHandoff({path,failed:false});
     try{
-      await Linking.openURL(`${API_BASE_URL.replace(/\/$/, '')}${path}`);
+      await Linking.openURL(`${WEB_BASE_URL}${path}`);
       if(handoff.current.active)setWebHandoff(null);
     }catch{
       if(handoff.current.active)setWebHandoff({path,failed:true});
@@ -421,10 +423,10 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     {nativeModeration&&<NativeBuyerOrders session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language}/>}
     {nativeModeration&&<NativeAppointments session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language}/>}
     {nativeModeration&&<NativeSellerCatalogue session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language}/>}
-    <Pressable onPress={() => openWeb('/login')} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Continue to sign in online</Text></Pressable>
+    {!nativeModeration && <Pressable onPress={() => openWeb('/login')} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Continue to sign in online</Text></Pressable>}
     <Pressable onPress={() => openWeb('/seller')} style={styles.secondaryButton} accessibilityRole="button"><Text style={styles.secondaryButtonText}>{language === 'hi' ? 'विक्रेता स्थिति और समीक्षा ऑनलाइन' : 'Seller status and review online'}</Text></Pressable>
     <Pressable onPress={() => openWeb('/appointments')} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Appointment history and notifications online</Text></Pressable>
-    <Pressable onPress={() => openWeb(`/orders?lang=${language}`)} style={styles.secondaryButton} accessibilityRole="button"><Text style={styles.secondaryButtonText}>{copy.account}</Text></Pressable>
+    {!nativeModeration && <Pressable onPress={() => openWeb(`/orders?lang=${language}`)} style={styles.secondaryButton} accessibilityRole="button"><Text style={styles.secondaryButtonText}>{copy.account}</Text></Pressable>}
     <Text style={styles.note}>{nativeModeration?(language==='hi'?'ऑर्डर देखने के लिए साइन इन करें। ऐप की कार्ट से ऑर्डर नहीं किया जाता।':'Sign in to view your orders. You cannot place an order from the app cart yet.'):(language === 'hi' ? 'ऑर्डर देखने के लिए ब्राउज़र में लॉग इन करें। ऐप की कार्ट ब्राउज़र में नहीं भेजी जाती।' : 'To view your orders, sign in on the website. Your app cart stays in the app.')}</Text>
   </View>;
 

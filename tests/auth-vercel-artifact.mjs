@@ -8,6 +8,30 @@ const { default: handler } = await import(new URL('functions/_render.func/dist/s
 const origin = 'https://vetit-preview.example.invalid';
 const syntheticToken = 'synthetic_only_test_token_hash';
 
+test('API-only host denies web routes and requires a bearer before private handlers run', async () => {
+  const previousMode = process.env.VETIT_NATIVE_TEST_API_ONLY;
+  process.env.VETIT_NATIVE_TEST_API_ONLY = 'true';
+  try {
+    for (const [path, method, headers, expected] of [
+      ['/admin', 'GET', {}, 404],
+      ['/auth/confirm', 'GET', {}, 404],
+      ['/api/auth/otp', 'POST', {}, 404],
+      ['/api/catalog', 'POST', {}, 404],
+      ['/api/moderation-session', 'GET', {cookie: 'fake=not-a-session'}, 401],
+      ['/api/buyer/orders', 'GET', {authorization: 'Bearer not-a-jwt'}, 401],
+      ['/api/seller/catalogue', 'POST', {}, 401],
+      ['/api/checkout/quote', 'POST', {authorization: 'Bearer synthetic.invalid.signature'}, 415],
+    ]) {
+      const response = await handler.fetch(new Request(`${origin}${path}`, {method, headers}));
+      assert.equal(response.status, expected, `${method} ${path}`);
+      assert.equal(response.headers.get('location'), null);
+    }
+  } finally {
+    if (previousMode === undefined) delete process.env.VETIT_NATIVE_TEST_API_ONLY;
+    else process.env.VETIT_NATIVE_TEST_API_ONLY = previousMode;
+  }
+});
+
 for (const [client, userAgent] of Object.entries({
   web: 'Mozilla/5.0 Chrome/130.0.0.0 Safari/537.36',
   iOS: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Mobile Safari/604.1',
