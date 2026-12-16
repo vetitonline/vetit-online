@@ -47,7 +47,17 @@ appId: ${EXPO_GO_APP_ID}
 - tapOn:
     id: tab-account
 - assertVisible: Your Vetit account
-- assertVisible: Continue to sign in online
+- runFlow:
+    when:
+      visible: Sign in to your Test account
+    commands:
+      - assertVisible: Send email code
+      - assertNotVisible: Continue to sign in online
+- runFlow:
+    when:
+      notVisible: Sign in to your Test account
+    commands:
+      - assertVisible: Continue to sign in online
 - scrollUntilVisible:
     element: Appointment history and notifications online
     direction: DOWN
