@@ -18,6 +18,7 @@ export function mountNativeComponent(filename,exportName,props,extraModules={},n
   useEffect:(setup,deps)=>{const i=cursor++;if(!slots[i]||!same(slots[i].deps,deps)){const previous=slots[i];slots[i]={setup,deps,cleanup:previous?.cleanup};effects.push(slots[i]);}},
  };
  const native=Object.fromEntries(['View','Text','TextInput','Pressable','ActivityIndicator'].map(name=>[name,name]));
+ native.StyleSheet={create:styles=>styles};
  const openedLinks=[];native.Linking={openURL:async url=>{openedLinks.push(url);}};
  const lifecycle=new Set();native.AppState={addEventListener:(_event,callback)=>{lifecycle.add(callback);return{remove:()=>lifecycle.delete(callback)};}};
  Object.assign(native,nativeOverrides);

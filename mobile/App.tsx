@@ -1,12 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveMobileApiBase } from '../src/lib/supabase/test-endpoints.js';
-import {ModerationWorkspace,type ModerationWorkspaceProps} from './src/ModerationWorkspace';
-import {NativeModeration,type NativeModerationProps} from './src/NativeModeration';
+import type {ModerationWorkspaceProps} from './src/ModerationWorkspace';
+import type {NativeModerationProps} from './src/NativeModeration';
+import {NativeAccount,type AccountScreen} from './src/NativeAccount';
 import {useNativeTestAuth} from './src/use-native-test-auth';
-import {NativeBuyerOrders} from './src/NativeBuyerOrders';
 import {NativeCheckoutReview} from './src/NativeCheckoutReview';
-import {NativeAppointments} from './src/NativeAppointments';
-import {NativeSellerCatalogue} from './src/NativeSellerCatalogue';
 import {ProductPhoto} from './src/ProductPhoto';
 import {ShopSelectionMenu} from './src/ShopSelectionMenu';
 import {MarketplaceShortcuts} from './src/MarketplaceShortcuts';
@@ -97,6 +95,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const copy = workspaceCopy(language);
   const [cartMessage, setCartMessage] = useState('');
   const [tab, setTab] = useState<Tab>('home');
+  const [accountScreen, setAccountScreen] = useState<AccountScreen | null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -106,11 +105,15 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
         return true;
       }
       if (tab === 'home') return false;
+      if (tab === 'account' && accountScreen) {
+        setAccountScreen(null);
+        return true;
+      }
       setTab('home');
       return true;
     });
     return () => subscription.remove();
-  }, [detailKey, tab]);
+  }, [accountScreen, detailKey, tab]);
   const [query, setQuery] = useState('');
   const [animalSlug, setAnimalSlug] = useState('');
   const [categorySlug, setCategorySlug] = useState('');
@@ -144,6 +147,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     const navigate = (url: string | null | undefined) => {
       if (active && isNativeAccountLink(url)) {
         setDetailKey(null);
+        setAccountScreen(null);
         setTab('account');
       }
     };
@@ -153,7 +157,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   }, []);
   const openWeb=async(path:string)=>{
     if(handoff.current.pending)return;
-    if (/^\/(login|orders|appointments|seller|admin)(?:[/?]|$)/.test(path) && !WEB_BASE_URL.startsWith('https://')) {
+    if (/^\/(login|orders|appointments|seller|admin)(?:[/?#]|$)/.test(path) && !WEB_BASE_URL.startsWith('https://')) {
       setWebHandoff({path,failed:true,secureRequired:true});
       return;
     }
@@ -293,7 +297,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     <MarketplaceShortcuts language={language} onNavigate={(key:MarketplaceDestinationKey)=>{
       const target=marketplaceNavigation(key);
       if(target.clearFilters)resetFilters();
-      setDetailKey(null);setTab(target.tab);
+      setDetailKey(null);if(target.tab==='account')setAccountScreen(null);setTab(target.tab);
     }}/>
     <Text style={styles.sectionTitle}>Shop by pets & livestock</Text>
     <SpeciesDiscovery animals={taxonomy?.animals??[]} categories={taxonomy?.categories??[]}
@@ -411,19 +415,6 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     <Pressable onPress={() => openWeb('/services')} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Use device location online</Text></Pressable>
   </>;
 
-  const renderOther = () => <View style={styles.infoCard}>
-    <Text style={styles.pageTitle}>Your Vetit account</Text><Text style={styles.description}>{nativeModeration?'Sign in to see your orders and appointments.':'Sign in on the Vetit website to manage your orders and appointments.'}</Text>
-    {nativeModeration?<NativeModeration {...nativeModeration} language={language}/>:moderation&&<ModerationWorkspace {...moderation} language={language}/>}
-    {nativeModeration&&<NativeBuyerOrders session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language}/>}
-    {nativeModeration&&<NativeAppointments session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language}/>}
-    {nativeModeration&&<NativeSellerCatalogue session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language}/>}
-    {!nativeModeration && <Pressable onPress={() => openWeb('/login')} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Continue to sign in online</Text></Pressable>}
-    <Pressable onPress={() => openWeb('/seller')} style={styles.secondaryButton} accessibilityRole="button"><Text style={styles.secondaryButtonText}>{language === 'hi' ? 'विक्रेता स्थिति और समीक्षा ऑनलाइन' : 'Seller status and review online'}</Text></Pressable>
-    <Pressable onPress={() => openWeb('/appointments')} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Appointment history and notifications online</Text></Pressable>
-    {!nativeModeration && <Pressable onPress={() => openWeb(`/orders?lang=${language}`)} style={styles.secondaryButton} accessibilityRole="button"><Text style={styles.secondaryButtonText}>{copy.account}</Text></Pressable>}
-    <Text style={styles.note}>{nativeModeration?(language==='hi'?'ऑर्डर देखने के लिए साइन इन करें। ऐप की कार्ट से ऑर्डर नहीं किया जाता।':'Sign in to view your orders. You cannot place an order from the app cart yet.'):(language === 'hi' ? 'ऑर्डर देखने के लिए ब्राउज़र में लॉग इन करें। ऐप की कार्ट ब्राउज़र में नहीं भेजी जाती।' : 'To view your orders, sign in on the website. Your app cart stays in the app.')}</Text>
-  </View>;
-
   return <SafeAreaProvider initialMetrics={initialWindowMetrics}>
   <SafeAreaView edges={['top','left','right']} style={styles.app}>
     <StatusBar barStyle="dark-content" />
@@ -432,9 +423,12 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
       {webHandoff&&<View style={styles.emptyBox} accessibilityLiveRegion="polite"><Text style={styles.emptyTitle}>{webHandoff.failed?'Website could not be opened':'Opening Vetit Online…'}</Text><Text style={styles.muted}>{webHandoff.secureRequired?'Account pages require a secure HTTPS Test website.':webHandoff.failed?'Check that a browser is available, then retry. Your catalogue filters and local preview cart are unchanged. Browser sign-in is separate from the app.':'Your browser may ask you to sign in separately.'}</Text>{webHandoff.failed&&<>{!webHandoff.secureRequired&&<Pressable accessibilityRole="button" onPress={()=>void openWeb(webHandoff.path)}><Text style={styles.inlineLink}>Retry opening website</Text></Pressable>}<Pressable accessibilityRole="button" onPress={()=>setWebHandoff(null)}><Text style={styles.inlineLink}>Stay in app</Text></Pressable></>}</View>}
       {!!cartMessage && <Text style={styles.note} accessibilityLiveRegion="polite">{cartMessage}</Text>}
       {detailKey ? detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} onOpenWeb={path=>void openWeb(path)} onBack={() => setDetailKey(null)} onAdd={() => addToCart(selectedProduct)} onCategory={()=>{setCategorySlug(selectedProduct.categorySlug);setAnimalSlug('');setPage(1);setTab('shop');setDetailKey(null);}} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
-        : tab === 'home' ? renderHome() : tab === 'shop' ? renderShop() : tab === 'cart' ? renderCart() : tab === 'services' ? renderServices() : renderOther()}
+        : tab === 'home' ? renderHome() : tab === 'shop' ? renderShop() : tab === 'cart' ? renderCart() : tab === 'services' ? renderServices()
+        : <NativeAccount screen={accountScreen} onNavigate={next => { setWebHandoff(null); setAccountScreen(next); }}
+          native={nativeModeration} moderation={moderation} apiOrigin={API_BASE_URL} webOrigin={WEB_BASE_URL}
+          language={language} openWeb={path => void openWeb(path)} />}
     </ScrollView>
-    <SafeAreaView edges={['bottom']} style={styles.tabBar}>{tabs.map((item) => <Pressable key={item.id} testID={`tab-${item.id}`} onPress={() => { setDetailKey(null); setTab(item.id); }} style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: tab === item.id }}>
+    <SafeAreaView edges={['bottom']} style={styles.tabBar}>{tabs.map((item) => <Pressable key={item.id} testID={`tab-${item.id}`} onPress={() => { setDetailKey(null); if(item.id==='account')setAccountScreen(null); setTab(item.id); }} style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: tab === item.id }}>
       <Text style={[styles.tabLabel, tab === item.id && styles.tabLabelActive]}>{item.label}{item.id === 'cart' && cartCount > 0 ? ` (${cartCount})` : ''}</Text>
     </Pressable>)}</SafeAreaView>
   </SafeAreaView>

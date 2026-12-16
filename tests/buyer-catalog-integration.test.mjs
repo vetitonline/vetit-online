@@ -91,13 +91,14 @@ test('actual website detail frontmatter uses shared exact read and returns 404/5
 });
 function mobile(f,nativeOverrides={}){
  nativeOverrides={Platform:{OS:'ios'},...nativeOverrides};
- const components=Object.fromEntries(['ModerationWorkspace','NativeModeration','NativeBuyerOrders','NativeCheckoutReview','NativeAppointments','NativeSellerCatalogue','ProductPhoto','MarketplaceShortcuts','SpeciesDiscovery','ShopSelectionMenu'].map(name=>['./src/'+name,{[name]:name}]));
+ const components=Object.fromEntries(['NativeAccount','NativeCheckoutReview','ProductPhoto','MarketplaceShortcuts','SpeciesDiscovery','ShopSelectionMenu'].map(name=>['./src/'+name,{[name]:name}]));
  components['./src/use-native-test-auth']={useNativeTestAuth:()=>undefined};
  return mountNativeComponent('../App.tsx','default',{}, {...components,'react-native-safe-area-context':{SafeAreaProvider:'SafeAreaProvider',SafeAreaView:'SafeAreaView'},'../Vetit-online-transparent.png':'offline-logo','../src/lib/supabase/test-endpoints.js':{resolveMobileApiBase:()=> f.apiBase??'http://localhost:4321'},'../src/lib/marketplace/catalog-contract.js':contract,'../src/lib/marketplace/discovery-images.js':images,'./src/discovery-images':{discoveryImageSource:images.discoveryImagePath},'../src/lib/marketplace/navigation.js':shortcuts,'../src/lib/marketplace/preview-cart.js':cart,'../src/lib/marketplace/workspace-copy.js':copy,'../src/lib/marketplace/category-navigation.js':navigation,'../src/lib/marketplace/catalog-client':{...client,fetchCatalogWindow:(filters,options)=>client.fetchCatalogWindow(filters,{...options,fetchImpl:f.windowFetch??f.fetchImpl}),fetchCatalog:(filters,options)=>client.fetchCatalog(filters,{...options,fetchImpl:f.fetchImpl})},'../src/lib/services/service-client':{requestServices:f.requestServices},'../src/lib/services/appointment-client.js':{...slotClient,requestAppointmentSlots:f.requestAppointmentSlots??slotClient.requestAppointmentSlots},'./src/appointments.js':appointmentWorkspace},{ScrollView:'ScrollView',Image:'Image',StatusBar:'StatusBar',StyleSheet:{create:s=>s},...nativeOverrides});
 }
 const settle=async ui=>{await new Promise(resolve=>setTimeout(resolve,15));await drainNativeTasks();ui.render();};
 const chip=(ui,label)=>ui.nodes().find(n=>typeof n.type==='function'&&n.type.name==='Chip'&&n.props.label===label);
 const shopMenu=(ui,label)=>ui.nodes().find(n=>n.type==='ShopSelectionMenu'&&n.props.label===label);
+const account=(ui)=>ui.nodes().find(n=>n.type==='NativeAccount');
 async function chooseShopOption(ui, menuLabel, slug) {
  const menu=shopMenu(ui,menuLabel);
  assert.ok(menu.props.options.some(option=>option.slug===slug));
@@ -190,7 +191,7 @@ test('mobile tabs keep 48-point targets inside the bottom safe area and appointm
  assert.deepEqual(buttons.map(node=>node.props.testID),['tab-home','tab-shop','tab-services','tab-cart','tab-account']);
  assert.ok(buttons.every(node=>node.props.style.minHeight>=48&&node.props.style.flex===1));
  ui.nodes().find(node=>node.type==='MarketplaceShortcuts').props.onNavigate('appointments');ui.render();
- assert.match(ui.text(),/Your Vetit account/);assert.deepEqual(opened,[]);
+ assert.equal(account(ui).props.screen,null);assert.deepEqual(opened,[]);
  assert.equal(ui.nodes().find(node=>node.props?.testID==='tab-account').props.accessibilityState.selected,true);
  ui.unmount();
 });
@@ -250,7 +251,8 @@ test('native buyer and account handoffs redact launch errors, coalesce taps and 
  let fail=true,release;const urls=[];const f=fixture();
  f.apiBase='https://vetit-test.example.invalid';
  const ui=mobile(f,{Linking:{openURL:async url=>{urls.push(url);await new Promise(resolve=>release=resolve);if(fail)throw Error('private-token');}}});await settle(ui);
- ui.button('Account').props.onPress();ui.render();ui.button('Continue to sign in online').props.onPress();ui.button('Continue to sign in online').props.onPress();ui.render();
+ ui.button('Account').props.onPress();ui.render();account(ui).props.onNavigate('profile');ui.render();
+ account(ui).props.openWeb('/login');account(ui).props.openWeb('/login');ui.render();
  assert.equal(urls.length,1);assert.match(ui.text(),/Opening Vetit Online/);release();await drainNativeTasks();ui.render();
  assert.match(ui.text(),/Website could not be opened/);assert.ok(!ui.text().includes('private-token'));
  fail=false;ui.button('Retry opening website').props.onPress();ui.render();assert.equal(urls[1],urls[0]);assert.equal(urls[1],'https://vetit-test.example.invalid/login');release();await drainNativeTasks();ui.render();
@@ -265,13 +267,28 @@ test('native account links carry no session data and LAN account handoffs stay i
   openURL:async url=>opened.push(url),
  }});
  await settle(ui);
- assert.doesNotMatch(ui.text(),/Your Vetit account/);
+ assert.equal(account(ui),undefined);
  linkHandler({url:'vetit://account'});ui.render();
- assert.match(ui.text(),/Your Vetit account/);
- ui.button('Continue to sign in online').props.onPress();ui.render();
+ assert.equal(account(ui).props.screen,null);
+ account(ui).props.openWeb('/appointments#appointment-notifications');ui.render();
  assert.match(ui.text(),/require a secure HTTPS Test website/);
  assert.deepEqual(opened,[]);
  ui.unmount();assert.equal(removed,true);
+});
+
+test('Android Back returns from an Account screen to its menu before returning home',()=>{
+ let back;
+ const ui=mobile(fixture(),{Platform:{OS:'android'},BackHandler:{addEventListener:(_event,handler)=>{
+  back=handler;return{remove(){}};
+ }}});
+ ui.button('Account').props.onPress();ui.render();
+ account(ui).props.onNavigate('orders');ui.render();
+ assert.equal(account(ui).props.screen,'orders');
+ assert.equal(back(),true);ui.render();
+ assert.equal(account(ui).props.screen,null);
+ assert.equal(back(),true);ui.render();
+ assert.match(ui.text(),/Everything your pets & livestock need/);
+ ui.unmount();
 });
 
 

@@ -1,0 +1,156 @@
+import React, {useEffect, useState} from 'react';
+import {ActivityIndicator, AppState, Pressable, StyleSheet, Text, View} from 'react-native';
+import {NativeSignIn} from './NativeSignIn';
+import {NativeModeration, type NativeModerationProps} from './NativeModeration';
+import {ModerationWorkspace, type ModerationWorkspaceProps} from './ModerationWorkspace';
+import {NativeBuyerOrders} from './NativeBuyerOrders';
+import {NativeAppointments} from './NativeAppointments';
+import {NativeSellerCatalogue} from './NativeSellerCatalogue';
+import type {NativeIdentity} from './moderation-session.js';
+
+const sections = [
+  {id: 'profile', icon: '👤', en: 'Profile and sign-in', hi: 'प्रोफ़ाइल और साइन इन'},
+  {id: 'orders', icon: '📦', en: 'Orders', hi: 'ऑर्डर'},
+  {id: 'appointments', icon: '📅', en: 'Appointments', hi: 'अपॉइंटमेंट'},
+  {id: 'notifications', icon: '🔔', en: 'Notifications', hi: 'सूचनाएँ'},
+  {id: 'seller', icon: '🏪', en: 'Seller workspace', hi: 'विक्रेता कार्यक्षेत्र'},
+  {id: 'provider', icon: '🗓️', en: 'Provider schedule', hi: 'सेवा प्रदाता का समय'},
+  {id: 'review', icon: '📋', en: 'Listing review', hi: 'लिस्टिंग समीक्षा'},
+] as const;
+
+export type AccountScreen = (typeof sections)[number]['id'];
+
+function AccountRow({label, icon, onPress, id, disabled = false}: {
+  label: string; icon?: string; onPress: () => void; id?: string; disabled?: boolean;
+}) {
+  return <Pressable testID={id} accessibilityRole="button" accessibilityLabel={label}
+    accessibilityState={{disabled}} disabled={disabled} onPress={onPress}
+    style={({pressed}) => [styles.row, pressed && styles.pressed, disabled && styles.disabled]}>
+    {icon && <Text accessible={false} accessibilityElementsHidden importantForAccessibility="no" style={styles.icon}>{icon}</Text>}
+    <Text style={styles.rowLabel}>{label}</Text>
+    <Text accessible={false} accessibilityElementsHidden importantForAccessibility="no" style={styles.chevron}>›</Text>
+  </Pressable>;
+}
+
+export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin, webOrigin, language, openWeb}: {
+  screen: AccountScreen | null; onNavigate: (screen: AccountScreen | null) => void;
+  native?: NativeModerationProps; moderation?: ModerationWorkspaceProps;
+  apiOrigin: string; webOrigin: string; language: 'en' | 'hi'; openWeb: (path: string) => void;
+}) {
+  const session = native?.session;
+  const [verified, setVerified] = useState({session, identity: session?.snapshot() ?? null});
+  const identity: NativeIdentity | null = verified.session === session ? verified.identity : null;
+  const [checking, setChecking] = useState(Boolean(session && !session.snapshot()));
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
+  // Keep a visited seller editor mounted when navigating within Account so a draft survives Back.
+  const [sellerOwner, setSellerOwner] = useState<NativeIdentity['userId'] | null>(null);
+  const hi = language === 'hi';
+
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    const update = (value: NativeIdentity | null) => {
+      if (active) setVerified({session, identity: value});
+    };
+    update(session.snapshot());
+    const unsubscribe = session.subscribe(update);
+    const refresh = () => {
+      setChecking(true);
+      void session.refresh().catch(() => {}).finally(() => { if (active) setChecking(false); });
+    };
+    refresh();
+    const lifecycle = AppState.addEventListener('change', state => {
+      if (state === 'active') refresh();
+      else session.clear();
+    });
+    return () => { active = false; unsubscribe(); lifecycle.remove(); session.clear(); };
+  }, [session]);
+
+  useEffect(() => {
+    if (!identity) setSellerOwner(null);
+    else if (screen === 'seller') setSellerOwner(identity.userId);
+  }, [identity?.userId, screen]);
+
+  const canReview = Boolean(identity?.reviewerHint || moderation);
+  const visibleScreen = screen === 'review' && !canReview ? null : screen;
+  const activeSection = sections.find(section => section.id === visibleScreen);
+  const openRow = (label: string, path: string) => <AccountRow label={label} onPress={() => openWeb(path)} />;
+  const signInRow = () => <AccountRow label={hi ? 'साइन इन करें' : 'Sign in'} icon="🔑" onPress={() => onNavigate('profile')} />;
+  const nativeProps = session && identity ? {session, apiBaseUrl: apiOrigin, testApiOrigin: apiOrigin, language} : null;
+
+  const signOut = async () => {
+    if (!native?.auth || signingOut) return;
+    setSigningOut(true);
+    setSignOutError(false);
+    session?.clear();
+    try { await native.auth.signOut(); }
+    catch { setSignOutError(true); }
+    finally { setSigningOut(false); }
+  };
+
+  return <View style={styles.screen}>
+    {activeSection && <Pressable accessibilityRole="button" style={styles.back} onPress={() => onNavigate(null)}>
+      <Text style={styles.link}>{hi ? '‹ खाते पर लौटें' : '‹ Back to account'}</Text>
+    </Pressable>}
+    <Text accessibilityRole="header" style={styles.title}>{activeSection?.[language] ?? (hi ? 'आपका Vetit खाता' : 'Your Vetit account')}</Text>
+    {!activeSection && <>
+      {!identity && signInRow()}
+      <View style={styles.group}>
+        {sections.filter(section => (section.id !== 'review' || canReview) && (section.id !== 'profile' || identity)).map(section =>
+          <AccountRow key={section.id} id={`account-${section.id}`} label={section[language]} icon={section.icon} onPress={() => onNavigate(section.id)} />)}
+      </View>
+    </>}
+    {visibleScreen === 'profile' && <>
+      {identity ? <Text style={styles.body}>{hi ? 'आप इस डिवाइस पर साइन इन हैं।' : 'You’re signed in on this device.'}</Text>
+        : checking && session ? <ActivityIndicator accessibilityLabel={hi ? 'सत्र जाँच रहे हैं' : 'Checking sign-in'} />
+        : native?.auth && session ? <NativeSignIn auth={native.auth} session={session} language={language} />
+        : openRow(hi ? 'वेबसाइट पर साइन इन करें' : 'Continue to sign in online', '/login')}
+      {native?.auth && (identity || signOutError || signingOut) && <AccountRow
+        label={signingOut ? (hi ? 'साइन आउट हो रहा है' : 'Signing out…') : (hi ? 'इस डिवाइस से साइन आउट' : 'Sign out on this device')}
+        disabled={signingOut} onPress={() => void signOut()} />}
+      {signOutError && <Text accessibilityRole="alert" style={styles.body}>{hi ? 'साइन आउट की पुष्टि नहीं हुई। फिर कोशिश करें।' : 'Sign-out could not be confirmed. Try again.'}</Text>}
+      {openRow(hi ? 'स्टाफ़ साइन इन ऑनलाइन' : 'Staff sign-in online', '/admin/login')}
+    </>}
+    {visibleScreen === 'orders' && (nativeProps ? <NativeBuyerOrders {...nativeProps} />
+      : native ? signInRow() : openRow(hi ? 'ऑर्डर ऑनलाइन देखें' : 'View orders online', `/orders?lang=${language}`))}
+    {visibleScreen === 'appointments' && <>
+      {nativeProps ? <NativeAppointments {...nativeProps} audience="customer" /> : native && signInRow()}
+      {openRow(hi ? 'अपॉइंटमेंट ऑनलाइन प्रबंधित करें' : 'Manage appointments online', '/appointments')}
+    </>}
+    {visibleScreen === 'notifications' && openRow(hi ? 'अपॉइंटमेंट सूचनाएँ ऑनलाइन देखें' : 'View appointment notifications online', '/appointments#appointment-notifications')}
+    {visibleScreen === 'seller' && <>
+      {!nativeProps && native && signInRow()}
+      {!nativeProps && openRow(hi ? 'विक्रेता डैशबोर्ड ऑनलाइन' : 'Open seller dashboard online', '/seller')}
+      {native && identity && native.sellerSubject && <NativeModeration {...native} language={language} section="seller" />}
+    </>}
+    {nativeProps && (visibleScreen === 'seller' || sellerOwner === identity?.userId) &&
+      <View style={visibleScreen === 'seller' ? undefined : styles.hidden}>
+        <NativeSellerCatalogue key={identity?.userId} {...nativeProps} webOrigin={webOrigin} />
+      </View>}
+    {visibleScreen === 'provider' && <>
+      {nativeProps ? <NativeAppointments {...nativeProps} audience="provider" /> : native && signInRow()}
+      {openRow(hi ? 'सेवा प्रदाता का समय ऑनलाइन' : 'Open provider scheduling online', '/appointments')}
+    </>}
+    {visibleScreen === 'review' && <>
+      {native && identity?.reviewerHint && <NativeModeration {...native} language={language} section="review" />}
+      {moderation && <ModerationWorkspace {...moderation} language={language} />}
+    </>}
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  screen: {gap: 12, marginVertical: 4},
+  title: {fontSize: 24, fontWeight: '800', color: '#452779'},
+  body: {color: '#292431'},
+  group: {gap: 6},
+  row: {minHeight: 48, paddingVertical: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: '#e8e1ed', borderRadius: 12, backgroundColor: '#ffffff'},
+  pressed: {backgroundColor: '#f2ecfa'},
+  disabled: {opacity: 0.6},
+  icon: {fontSize: 18, width: 26, textAlign: 'center'},
+  rowLabel: {flex: 1, fontWeight: '600', color: '#292431'},
+  chevron: {fontSize: 22, color: '#6339a8'},
+  back: {minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start'},
+  link: {color: '#6339a8', fontWeight: '700'},
+  hidden: {display: 'none'},
+});

@@ -36,20 +36,26 @@ function ReviewerQueue({session,client,identity,onSelect,language}:{session:Nati
  </View>;
 }
 /** The platform auth owner injects the secure token source into session. */
-export function NativeModeration({session,client,requestId,auth,sellerSubject,language='en'}:NativeModerationProps){
+export function NativeModeration({session,client,requestId,auth,sellerSubject,language='en',section='standalone'}:NativeModerationProps & {section?:'standalone'|'review'|'seller'}){
+ const standalone=section==='standalone';
  const authOwner=useRef({auth,epoch:0});if(authOwner.current.auth!==auth)authOwner.current={auth,epoch:authOwner.current.epoch+1};
  const [stored,setStored]=useState<{session:NativeModerationSession;value:NativeIdentity|null}>({session,value:session.snapshot()});
  const identity=stored.session===session?stored.value:null;
  const setIdentity=(value:NativeIdentity|null)=>setStored({session,value});
  const [selected,setSelected]=useState<{userId:string;row:Row}|null>(null);
- useEffect(()=>{let active=true;setIdentity(session.snapshot());const unsubscribe=session.subscribe(value=>{if(active)setIdentity(value);});void session.refresh().catch(()=>{});const lifecycle=AppState.addEventListener('change',state=>{if(state==='active')void session.refresh().catch(()=>{});else session.clear();});return()=>{active=false;unsubscribe();lifecycle.remove();session.clear();};},[session]);
+ useEffect(()=>{let active=true;setIdentity(session.snapshot());const unsubscribe=session.subscribe(value=>{if(active)setIdentity(value);});
+  const lifecycle=standalone?AppState.addEventListener('change',state=>{if(state==='active')void session.refresh().catch(()=>{});else session.clear();}):null;
+  if(standalone)void session.refresh().catch(()=>{});
+  return()=>{active=false;unsubscribe();lifecycle?.remove();if(standalone)session.clear();};
+ },[session,standalone]);
+ if(section==='review'&&!identity?.reviewerHint||section==='seller'&&(!identity||!sellerSubject))return null;
  if(!identity)return <View>{auth?<NativeSignIn key={authOwner.current.epoch} {...{auth,session,language}}/>:<><Text>{language==='hi'?'सत्यापित टेस्ट सत्र आवश्यक है।':'A verified Test sign-in session is required.'}</Text><Pressable accessibilityRole="button" onPress={()=>void session.refresh().catch(()=>{})}><Text>{language==='hi'?'सत्र जाँचें':'Verify session'}</Text></Pressable></>}</View>;
  const row=selected?.userId===identity.userId?selected.row:null;
- const subject=row?{kind:row.subject_kind,subject:row.subject_id}:sellerSubject;
+ const subject=row?{kind:row.subject_kind,subject:row.subject_id}:section==='review'?undefined:sellerSubject;
  return <View style={{gap:12}}>
-  {auth&&<Pressable accessibilityRole="button" onPress={()=>{session.clear();void auth.signOut().catch(()=>{});}}><Text>{language==='hi'?'इस उपकरण से साइन आउट':'Sign out on this device'}</Text></Pressable>}
-  {identity.reviewerHint&&!row&&<ReviewerQueue key={identity.userId} {...{session,client,identity,language}} onSelect={value=>setSelected({userId:identity.userId,row:value})}/>}
+  {auth&&standalone&&<Pressable accessibilityRole="button" onPress={()=>{session.clear();void auth.signOut().catch(()=>{});}}><Text>{language==='hi'?'इस उपकरण से साइन आउट':'Sign out on this device'}</Text></Pressable>}
+  {section!=='seller'&&identity.reviewerHint&&!row&&<ReviewerQueue key={identity.userId} {...{session,client,identity,language}} onSelect={value=>setSelected({userId:identity.userId,row:value})}/>}
   {row&&<Pressable accessibilityRole="button" onPress={()=>setSelected(null)}><Text>{language==='hi'?'समीक्षा सूची पर लौटें':'Back to queue'}</Text></Pressable>}
-  {subject&&<ModerationWorkspace key={`${identity.userId}:${subject.kind}:${subject.subject}`} {...subject} {...{client,requestId,language}} getSession={session.getSession} sessionUserId={identity.userId} reviewer={identity.reviewerHint}/>}
+  {subject&&<ModerationWorkspace key={`${identity.userId}:${subject.kind}:${subject.subject}`} {...subject} {...{client,requestId,language}} getSession={session.getSession} sessionUserId={identity.userId} reviewer={section!=='seller'&&identity.reviewerHint}/>}
  </View>;
 }

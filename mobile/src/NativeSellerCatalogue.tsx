@@ -9,7 +9,7 @@ const blankFields=():CatalogueFields=>({title:'',description:'',category_id:'',b
 const blankView:SellerCatalogueState={phase:'idle',businesses:[],animals:[],categories:[],products:[]};
 const idle:SellerCatalogueAction={phase:'idle',command:null};
 type WebsiteHandoff={phase:'idle'|'blocked'|'opening'|'error';path:string|null};
-export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,language='en'}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string}){
+export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,webOrigin,language='en'}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;webOrigin?:string;language?:string}){
  const copy=sellerCatalogueCopy(language),sourceKey=apiBaseUrl+'|'+testApiOrigin;
  const initial=()=>({source:session,sourceKey,view:blankView,action:idle,businessId:'',listingId:null as string|null,revision:undefined as string|undefined,fields:blankFields(),dirty:false,editing:false,filters:{query:'',status:'',business:''},handoff:{phase:'idle',path:null} as WebsiteHandoff,fieldIssue:null as SellerFieldIssue|null});
  const [saved,setSaved]=useState(initial);
@@ -40,7 +40,8 @@ export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,language
   const attempt=++linkAttempt.current.epoch;linkAttempt.current.pending=true;
   setSaved(s=>({...s,handoff:{phase:'opening',path}}));
   try{
-   const origin=resolveMobileApiBase(apiBaseUrl,testApiOrigin);
+   const origin=resolveMobileApiBase(webOrigin??apiBaseUrl,webOrigin??testApiOrigin);
+   if(webOrigin&&!origin.startsWith('https://'))throw new Error('Seller website requires HTTPS.');
    await Linking.openURL(new URL(path,origin).toString());
    if(linkAttempt.current.epoch===attempt)setSaved(s=>({...s,handoff:{phase:'idle',path:null},...(discard?{dirty:false,editing:false,fields:blankFields(),listingId:null,revision:undefined,fieldIssue:null}:{})}));
   }catch{
@@ -58,6 +59,7 @@ export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,language
  {view.phase==='loading'&&<Text accessibilityLiveRegion="polite">{copy.loading}</Text>}{view.phase==='signin'&&<Text>{copy.signin}</Text>}{view.phase==='error'&&<Text accessibilityRole="alert">{copy.error}</Text>}
  {view.phase==='ready'&&!view.businesses.length&&<Text>{copy.empty}</Text>}
  <Pressable accessibilityRole="button" disabled={busy} onPress={()=>void openOnline('/seller/onboarding')}><Text>{copy.online}</Text></Pressable>
+ {webOrigin&&<Pressable accessibilityRole="button" disabled={busy} onPress={()=>void openOnline('/seller')}><Text>{language==='hi'?'विक्रेता डैशबोर्ड ऑनलाइन':'Open seller dashboard online'}</Text></Pressable>}
  {state.handoff.phase!=='idle'&&<View style={{gap:8}}>
  <Text accessibilityRole={state.handoff.phase==='error'?'alert':undefined} accessibilityLiveRegion="polite">{state.handoff.phase==='opening'?copy.handoffOpening:state.handoff.phase==='error'?copy.handoffFailed:state.dirty?copy.handoffSave:copy.handoffReady}</Text>
  {state.handoff.phase!=='opening'&&<>

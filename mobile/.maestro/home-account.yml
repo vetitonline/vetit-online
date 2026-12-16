@@ -47,6 +47,8 @@ appId: ${EXPO_GO_APP_ID}
 - tapOn:
     id: tab-account
 - assertVisible: Your Vetit account
+- tapOn: Sign in
+- assertVisible: Profile and sign-in
 - runFlow:
     when:
       visible: Sign in to your Test account
@@ -58,10 +60,10 @@ appId: ${EXPO_GO_APP_ID}
       notVisible: Sign in to your Test account
     commands:
       - assertVisible: Continue to sign in online
-- scrollUntilVisible:
-    element: Appointment history and notifications online
-    direction: DOWN
-- tapOn: Appointment history and notifications online
+- tapOn: '‹ Back to account'
+- tapOn:
+    id: account-notifications
+- tapOn: View appointment notifications online
 - extendedWaitUntil:
     visible: Manage bookings and waiting-list offers with your signed-in Vetit account.
     timeout: 30000
