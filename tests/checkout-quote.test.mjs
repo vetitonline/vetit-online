@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calculateCheckoutQuote, CheckoutQuoteError, MAX_QUOTE_LINES, normalizeQuoteLines } from '../src/lib/commerce/checkout-quote.js';
 
-const id1 = '11111111-1111-4111-8111-111111111111';
+const id1 = 'a1111111-1111-4111-8111-111111111111';
 const id2 = '22222222-2222-4222-8222-222222222222';
 const products = [
   { id: id1, title: 'Vetit Test Dog Food', category: 'Dog Food', sellerName: 'Vetit Test Seller', priceMinor: 49900, priceIsFrom: false, currencyCode: 'INR' },
@@ -12,7 +12,7 @@ const products = [
 test('quote input ignores client price and authority fields and combines duplicate listing quantities', () => {
   assert.deepEqual(normalizeQuoteLines({ lines: [
     { listingId: id1, quantity: 2, priceMinor: 1, sellerId: 'attacker', paymentStatus: 'paid' },
-    { listingId: id1, quantity: 3, unitAmountMinor: 0 },
+    { listingId: id1.toUpperCase(), quantity: 3, unitAmountMinor: 0 },
   ], totalMinor: 0 }), [{ listingId: id1, quantity: 5 }]);
 });
 
@@ -24,7 +24,7 @@ test('quote input enforces UUIDs, line count and bounded positive integer quanti
     { lines: [{ listingId: 'not-a-uuid', quantity: 1 }] },
     { lines: [{ listingId: id1, quantity: 0 }] },
     { lines: [{ listingId: id1, quantity: 1.5 }] },
-    { lines: [{ listingId: id1, quantity: 99 }, { listingId: id1, quantity: 1 }] },
+    { lines: [{ listingId: id1, quantity: 99 }, { listingId: id1.toUpperCase(), quantity: 1 }] },
   ]) assert.throws(() => normalizeQuoteLines(input), CheckoutQuoteError);
 });
 

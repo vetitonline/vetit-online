@@ -5,17 +5,18 @@ import { requestServices } from '../src/lib/services/service-client.js';
 import { requestAppointmentSlots } from '../src/lib/services/appointment-client.js';
 import { assertTestSupabaseUrl, resolveMobileApiBase, TEST_SUPABASE_ORIGIN } from '../src/lib/supabase/test-endpoints.js';
 
-// Run from the Astro Test host using its development environment file.
+// Run against the local Astro Test host or the isolated Native Test API.
 // This is a read-only acceptance gate. A missing fixture is a failure.
 assertTestSupabaseUrl(process.env.PUBLIC_SUPABASE_URL);
 const suppliedOrigin = process.env.VETIT_ACCEPTANCE_TEST_ORIGIN ?? 'http://127.0.0.1:4321';
 const baseUrl = resolveMobileApiBase(suppliedOrigin, suppliedOrigin);
-assert.equal(new URL(baseUrl).protocol, 'http:', 'Run against the local or LAN Astro Test server');
+assert.ok(new URL(baseUrl).protocol === 'http:' || baseUrl === 'https://vetit-native-test-api.vercel.app',
+  'Run against the local or LAN Astro Test server or the isolated Native Test API');
 const fixtureSlug = process.env.VETIT_TEST_PRODUCT_SLUG;
 assert.match(fixtureSlug ?? '', /^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Set the published Test product slug');
 const serviceTitle = process.env.VETIT_TEST_SERVICE_TITLE ?? 'Test Vet Consultation';
 const fetchImpl = (url, init) => {
-  assert.equal(new URL(url).origin, baseUrl, 'Acceptance requests must stay on the local Test API');
+  assert.equal(new URL(url).origin, baseUrl, 'Acceptance requests must stay on the selected Test API');
   return fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(15000) });
 };
 const options = { baseUrl, fetchImpl };
@@ -28,12 +29,15 @@ test('published Test product is browsable, priced and has a downloadable seller 
   assert.equal(product.currencyCode, 'INR');
   assert.ok(product.priceMinor > 0 && !product.priceIsFrom, 'A fixed INR price is required for the cart flow');
   assert.ok(product.species.length, 'Product must be linked to an animal');
+  assert.ok(product.categorySlug, 'Product must be linked to a catalogue category');
 
   // Search the display title, independent of how the seller chose the slug.
   const query = { query: product.title, pageSize: 24 };
   for (const result of await Promise.all([
     fetchCatalog({ ...query, sort: 'name' }, options),
     fetchCatalog({ ...query, animal: product.species[0], category: product.categorySlug, sort: 'price-asc' }, options),
+    fetchCatalog({ ...query, animal: product.species[0], category: product.categorySlug, sort: 'price-desc',
+      minPriceRupees: Math.floor(product.priceMinor / 100), maxPriceRupees: Math.ceil(product.priceMinor / 100) }, options),
     fetchCatalogWindow(query, options),
   ])) {
     assert.ok(result.products.some(item => item.id === product.id), 'Search or category browsing lost the fixture');

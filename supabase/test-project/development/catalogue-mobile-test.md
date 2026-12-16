@@ -28,7 +28,7 @@ The reviewed build order is the fourteen frozen workflow prerequisites, onboardi
 
 For local rehearsal, set `VETIT_PGLITE_MODULE` to the absolute path of an installed PGlite package's `dist/index.js` (validated with 0.4.1) and run `node tests/workflow-memory.postgres.mjs --run-memory` from the repository root. The process uses a new in-memory database and has no hosted connection option.
 
-After an authorized product and service are published, set `VETIT_TEST_PRODUCT_SLUG` to the product's actual slug, `VETIT_TEST_SERVICE_TITLE` to the service title if different from the fixture above, and `VETIT_ACCEPTANCE_TEST_ORIGIN` to the local Astro Test origin if different from `http://127.0.0.1:4321`. From the Test host, run `node --env-file=.env.development.local --test tests/published-test-acceptance.mjs`. It checks actual search and category results, signed private Storage image bytes, and a real available slot. It uses public reads, with no account provisioning, booking, payment, cleanup, or deletion.
+After an authorized product and service are published, set `VETIT_TEST_PRODUCT_SLUG` to the product's actual slug and `VETIT_TEST_SERVICE_TITLE` to the service title if different from the fixture above. Run `node --env-file=.env.development.local --test tests/published-test-acceptance.mjs` against the local Astro Test server. Repeat with `VETIT_ACCEPTANCE_TEST_ORIGIN=https://vetit-native-test-api.vercel.app` to check the HTTPS API used by both mobile builds. The test checks search and category results with sorting and price bounds, signed private Storage image bytes, and a real available slot. It uses public reads throughout.
 
 ### Dedicated authenticated acceptance
 
