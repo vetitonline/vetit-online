@@ -19,6 +19,27 @@ test('native quote verifies session again and rejects production before identity
  let checks=0;const states=[];const s=session();s.getSession=async()=>{checks++;return{userId:id,accessToken:'synthetic-token'};};const host=createNativeCheckoutReview({...origin,session:s,lines,render:value=>states.push(value),read:async()=>quote});await host.run();assert.equal(checks,2);assert.equal(states.at(-1).phase,'ready');host.dispose();
  assert.throws(()=>createNativeCheckoutReview({...origin,apiBaseUrl:'https://vetit.online',session:{snapshot:()=>{throw Error('Should not inspect identity');}},lines,render(){}}));
 });
+test('native quote deadline covers both session checks and permits a retry',async context=>{
+ context.mock.timers.enable({apis:['setTimeout']});
+ for(const delayedCheck of [1,2]){
+  const s=session(),states=[];let checks=0,reads=0,finish;
+  const identity={userId:id,accessToken:'synthetic-token'};
+  s.getSession=()=>++checks===delayedCheck?new Promise(resolve=>{finish=resolve;}):Promise.resolve(identity);
+  const host=createNativeCheckoutReview({...origin,session:s,lines,render:value=>states.push(value),read:async()=>{reads++;return quote;}});
+  const pending=host.run();
+  await Promise.resolve();await Promise.resolve();
+  assert.equal(checks,delayedCheck);
+  context.mock.timers.tick(10000);
+  await pending;
+  assert.equal(states.at(-1).phase,'error');
+  finish(identity);
+  await Promise.resolve();
+  assert.equal(reads,delayedCheck-1);
+  await host.run();
+  assert.equal(states.at(-1).phase,'ready');
+  host.dispose();
+ }
+});
 test('actual native quote UI shows informational subtotal and clears on background without a payment action',async()=>{
  const ui=mountNativeComponent('NativeCheckoutReview.tsx','NativeCheckoutReview',{...origin,session:session(),lines,language:'en'},{'./checkout-review.js':{createNativeCheckoutReview:input=>createNativeCheckoutReview({...input,read:async()=>quote})}});
  ui.button('Check current prices').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Synthetic pet food/);assert.match(ui.text(),/No order will be placed/);assert.equal(ui.button('Pay'),undefined);
