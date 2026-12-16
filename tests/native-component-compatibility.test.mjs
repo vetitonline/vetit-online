@@ -2,6 +2,57 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mountNativeComponent,drainNativeTasks} from './native-component-harness.mjs';
 const id='10000000-0000-4000-8000-000000000001';
+
+for (const platform of ['ios', 'android']) {
+ test(`Shop selection menu opens, changes selection and closes on ${platform} component profile`, () => {
+  const props = {
+   label: 'Pets & livestock', selectedSlug: '',
+   options: [{slug: '', label: 'All'}, {slug: 'dogs', label: 'Dogs'}, {slug: 'fish', label: 'Fish'}],
+   onSelect: slug => { props.selectedSlug = slug; },
+  };
+  const ui = mountNativeComponent('ShopSelectionMenu.tsx', 'ShopSelectionMenu', props, {}, {
+   Platform: {OS: platform}, StyleSheet: {create: styles => styles},
+  });
+  const trigger = () => ui.nodes().find(node => node.props.accessibilityLabel === props.label);
+  assert.equal(trigger().props.accessibilityState.expanded, false);
+  assert.equal(ui.button('Fish'), undefined);
+  trigger().props.onPress();
+  ui.render();
+  assert.equal(trigger().props.accessibilityState.expanded, true);
+  assert.equal(ui.button('All').props.accessibilityState.selected, true);
+  ui.button('Fish').props.onPress();
+  ui.render();
+  assert.equal(props.selectedSlug, 'fish');
+  assert.equal(trigger().props.accessibilityValue.text, 'Fish');
+  assert.equal(trigger().props.accessibilityState.expanded, false);
+  trigger().props.onPress();
+  ui.render();
+  assert.equal(ui.button('Fish').props.accessibilityState.selected, true);
+  ui.button('All').props.onPress();
+  ui.render();
+  assert.equal(props.selectedSlug, '');
+  assert.deepEqual(ui.openedLinks, []);
+ });
+}
+
+test('a published product photo URL renders before its fallback and shows fallback only after an error', () => {
+ const uri = 'https://test-images.example.invalid/published-seller-photo.webp';
+ const props = {uri, label: 'Seller photo', fallback: 'Seller photo unavailable', testID: 'product-photo-test'};
+ const modules = {'expo-image': {Image: 'ExpoImage'}};
+ const ui = mountNativeComponent('ProductPhoto.tsx', 'PhotoAttempt', props, modules);
+ const image = () => ui.nodes().find(node => node.type === 'ExpoImage');
+ assert.deepEqual(image().props.source, {uri});
+ assert.doesNotMatch(ui.text(), /Seller photo unavailable/);
+ image().props.onLoad();
+ ui.render();
+ assert.equal(image().props.testID, props.testID);
+ image().props.onError();
+ ui.render();
+ assert.equal(image(), undefined);
+ assert.match(ui.text(), /Seller photo unavailable/);
+ const nextSource = mountNativeComponent('ProductPhoto.tsx', 'ProductPhoto', props, modules);
+ assert.equal(nextSource.nodes()[0].props.key, uri);
+});
 test('actual native sign-in handlers prevent two taps before state commits',async()=>{
  let calls=0,finish;const auth={requestEmailOtp:()=>{calls++;return new Promise(resolve=>{finish=resolve;});},verifyEmailOtp:async()=>{}};
  const ui=mountNativeComponent('NativeSignIn.tsx','NativeSignIn',{auth,session:{refresh:async()=>{}},language:'en'});ui.input('Email','test@example.invalid');const button=ui.button('Send email code');button.props.onPress();button.props.onPress();assert.equal(calls,1);ui.render();assert.equal(ui.button('Send email code').props.disabled,true);finish();await drainNativeTasks();ui.render();assert.equal(ui.button('Send email code').props.disabled,false);assert.ok(ui.button('Verify code'));ui.unmount();

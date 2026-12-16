@@ -91,11 +91,20 @@ test('actual website detail frontmatter uses shared exact read and returns 404/5
 });
 function mobile(f,nativeOverrides={}){
  nativeOverrides={Platform:{OS:'ios'},...nativeOverrides};
- const components=Object.fromEntries(['ModerationWorkspace','NativeModeration','NativeBuyerOrders','NativeCheckoutReview','NativeAppointments','NativeSellerCatalogue','ProductPhoto','MarketplaceShortcuts','SpeciesDiscovery'].map(name=>['./src/'+name,{[name]:name}]));
+ const components=Object.fromEntries(['ModerationWorkspace','NativeModeration','NativeBuyerOrders','NativeCheckoutReview','NativeAppointments','NativeSellerCatalogue','ProductPhoto','MarketplaceShortcuts','SpeciesDiscovery','ShopSelectionMenu'].map(name=>['./src/'+name,{[name]:name}]));
+ components['./src/use-native-test-auth']={useNativeTestAuth:()=>undefined};
  return mountNativeComponent('../App.tsx','default',{}, {...components,'react-native-safe-area-context':{SafeAreaProvider:'SafeAreaProvider',SafeAreaView:'SafeAreaView'},'../Vetit-online-transparent.png':'offline-logo','../src/lib/supabase/test-endpoints.js':{resolveMobileApiBase:()=> f.apiBase??'http://localhost:4321'},'../src/lib/marketplace/catalog-contract.js':contract,'../src/lib/marketplace/discovery-images.js':images,'./src/discovery-images':{discoveryImageSource:images.discoveryImagePath},'../src/lib/marketplace/navigation.js':shortcuts,'../src/lib/marketplace/preview-cart.js':cart,'../src/lib/marketplace/workspace-copy.js':copy,'../src/lib/marketplace/category-navigation.js':navigation,'../src/lib/marketplace/catalog-client':{...client,fetchCatalogWindow:(filters,options)=>client.fetchCatalogWindow(filters,{...options,fetchImpl:f.windowFetch??f.fetchImpl}),fetchCatalog:(filters,options)=>client.fetchCatalog(filters,{...options,fetchImpl:f.fetchImpl})},'../src/lib/services/service-client':{requestServices:f.requestServices},'../src/lib/services/appointment-client.js':{...slotClient,requestAppointmentSlots:f.requestAppointmentSlots??slotClient.requestAppointmentSlots},'./src/appointments.js':appointmentWorkspace},{ScrollView:'ScrollView',Image:'Image',StatusBar:'StatusBar',StyleSheet:{create:s=>s},...nativeOverrides});
 }
 const settle=async ui=>{await new Promise(resolve=>setTimeout(resolve,15));await drainNativeTasks();ui.render();};
 const chip=(ui,label)=>ui.nodes().find(n=>typeof n.type==='function'&&n.type.name==='Chip'&&n.props.label===label);
+const shopMenu=(ui,label)=>ui.nodes().find(n=>n.type==='ShopSelectionMenu'&&n.props.label===label);
+async function chooseShopOption(ui, menuLabel, slug) {
+ const menu=shopMenu(ui,menuLabel);
+ assert.ok(menu.props.options.some(option=>option.slug===slug));
+ menu.props.onSelect(slug);
+ ui.render();
+ await settle(ui);
+}
 test('native service search submits locality together with city and postcode', async () => {
  for (const OS of ['ios','android']) {
   const f=fixture();
@@ -185,12 +194,26 @@ test('mobile tabs keep 48-point targets inside the bottom safe area and appointm
  assert.equal(ui.nodes().find(node=>node.props?.testID==='tab-account').props.accessibilityState.selected,true);
  ui.unmount();
 });
-test('actual native App selects subcategories, opens exact product detail and returns to its category',async()=>{
- const f=fixture(),ui=mobile(f);await settle(ui);ui.button('Explore marketplace').props.onPress();ui.render();await settle(ui);
- chip(ui,'Food').props.onPress();ui.render();await settle(ui);chip(ui,'Dog Food').props.onPress();ui.render();await settle(ui);
- const tile=ui.nodes().find(n=>typeof n.type==='function'&&n.type.name==='ProductTile');tile.props.onPress();ui.render();await settle(ui);
- const detail=ui.nodes().find(n=>typeof n.type==='function'&&n.type.name==='ProductDetail');assert.equal(detail.props.product.id,product(1).id);assert.ok(f.requests.some(url=>new URL(url).searchParams.get('product')==='synthetic-feed-1'));
- detail.props.onCategory();ui.render();await settle(ui);assert.equal(new URL(f.requests.at(-1)).searchParams.get('category'),'dry-food');assert.ok(chip(ui,'Food'));ui.unmount();
+test('actual native App filters by dynamic species and nested categories and returns from product detail',async()=>{
+ for(const OS of ['ios','android']) {
+  const f=fixture(),ui=mobile(f,{Platform:{OS},BackHandler:{addEventListener:()=>({remove(){}})}});
+  await settle(ui);assert.equal(shopMenu(ui,'Categories'),undefined);
+  ui.button('Explore marketplace').props.onPress();ui.render();await settle(ui);
+  await chooseShopOption(ui,'Pets & livestock','dogs');
+  await chooseShopOption(ui,'Categories','food');
+  await chooseShopOption(ui,'Subcategories','dog-food');
+  assert.deepEqual(shopMenu(ui,'Subcategories').props.options.map(option=>option.slug),['dry-food']);
+  const params=new URL(f.requests.at(-1)).searchParams;
+  assert.equal(params.get('animal'),'dogs');assert.equal(params.get('category'),'dog-food');assert.equal(params.get('page'),'1');
+  const tile=ui.nodes().find(n=>typeof n.type==='function'&&n.type.name==='ProductTile');tile.props.onPress();ui.render();await settle(ui);
+  const detail=ui.nodes().find(n=>typeof n.type==='function'&&n.type.name==='ProductDetail');assert.equal(detail.props.product.id,product(1).id);assert.ok(f.requests.some(url=>new URL(url).searchParams.get('product')==='synthetic-feed-1'));
+  detail.props.onCategory();ui.render();await settle(ui);
+  assert.equal(new URL(f.requests.at(-1)).searchParams.get('category'),'dry-food');
+  assert.equal(shopMenu(ui,'Categories').props.selectedSlug,'food');
+  await chooseShopOption(ui,'Pets & livestock','cats');
+  assert.equal(new URL(f.requests.at(-1)).searchParams.has('category'),false);
+  assert.deepEqual(ui.openedLinks,[]);ui.unmount();
+ }
 });
 test('native pagination follows the returned page after the published result set shrinks',async()=>{
  const f=fixture(),ui=mobile(f);await settle(ui);ui.button('Explore marketplace').props.onPress();ui.render();await settle(ui);
@@ -219,7 +242,7 @@ test('native supports name sorting and real editorial category imagery without n
  const f=fixture(),ui=mobile(f);await settle(ui);
  const photo=ui.nodes().find(n=>n.type==='ProductPhoto'&&n.props.label==='Food');assert.equal(photo.props.asset,'/images/discovery/essentials.webp');
  ui.button('Explore marketplace').props.onPress();ui.render();await settle(ui);chip(ui,'Name').props.onPress();ui.render();await settle(ui);
- assert.equal(new URL(f.requests.at(-1)).searchParams.get('sort'),'name');chip(ui,'Food').props.onPress();ui.render();await settle(ui);
+ assert.equal(new URL(f.requests.at(-1)).searchParams.get('sort'),'name');await chooseShopOption(ui,'Categories','food');
  assert.equal(new URL(f.requests.at(-1)).searchParams.has('animal'),false);ui.unmount();
 });
 

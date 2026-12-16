@@ -8,6 +8,7 @@ import {NativeCheckoutReview} from './src/NativeCheckoutReview';
 import {NativeAppointments} from './src/NativeAppointments';
 import {NativeSellerCatalogue} from './src/NativeSellerCatalogue';
 import {ProductPhoto} from './src/ProductPhoto';
+import {ShopSelectionMenu} from './src/ShopSelectionMenu';
 import {MarketplaceShortcuts} from './src/MarketplaceShortcuts';
 import {SpeciesDiscovery} from './src/SpeciesDiscovery';
 import {isNativeAccountLink,marketplaceNavigation,type MarketplaceDestinationKey} from '../src/lib/marketplace/navigation.js';
@@ -320,20 +321,13 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     <TextInput value={query} onChangeText={(value) => { setQuery(value); setPage(1); }} placeholder="Search products" placeholderTextColor={colors.muted} style={styles.input} returnKeyType="search" accessibilityLabel="Search products" />
     <Pressable accessibilityRole="button" onPress={()=>{setCursorMode(current=>!current);setSort('newest');setPage(1);setCursorPosition({scope:cursorScope});}}><Text style={styles.inlineLink}>{windowMode?'Use numbered pages':'Browse latest arrivals'}</Text></Pressable>
     {windowMode&&<Text style={styles.note}>Newest first, without page numbers. Products can change while you browse.</Text>}
-    <Text style={styles.filterLabel}>Pets & livestock</Text>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalChips}>
-      <Chip label="All" selected={!animalSlug} onPress={() => { setAnimalSlug(''); setCategorySlug(''); setPage(1); }} />
-      {(taxonomy?.animals ?? []).map((animal) => <Chip key={animal.id} label={animal.label} selected={animalSlug === animal.slug} onPress={() => { setAnimalSlug(animal.slug); setCategorySlug(''); setPage(1); }} />)}
-    </ScrollView>
-    <Text style={styles.filterLabel}>Categories</Text>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalChips}>
-      <Chip label="All categories" selected={!categorySlug} onPress={() => { setCategorySlug(''); setPage(1); }} />
-      {categoryTree.roots.map((category) => <Chip key={category.id} label={category.label} selected={categoryTree.breadcrumbs[0]?.id === category.id} onPress={() => { setCategorySlug(category.slug); setPage(1); }} />)}
-    </ScrollView>
+    <ShopSelectionMenu label="Pets & livestock" options={[{slug: '', label: 'All'}, ...(taxonomy?.animals ?? [])]}
+      selectedSlug={animalSlug} onSelect={slug => { setAnimalSlug(slug); setCategorySlug(''); setPage(1); }} />
+    <ShopSelectionMenu label="Categories" options={[{slug: '', label: 'All categories'}, ...categoryTree.roots]}
+      selectedSlug={categoryTree.breadcrumbs[0]?.slug ?? categorySlug} onSelect={slug => { setCategorySlug(slug); setPage(1); }} />
     {!!categoryTree.breadcrumbs.length && <View style={styles.filterRow} accessibilityLabel="Category breadcrumb">{categoryTree.breadcrumbs.map(category=><Chip key={category.id} label={category.label} selected={categorySlug===category.slug} onPress={()=>{setCategorySlug(category.slug);setPage(1);}}/>)}</View>}
-    {!!categoryTree.children.length && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalChips}>
-      {categoryTree.children.map(category => <Chip key={category.id} label={category.label} selected={categorySlug === category.slug} onPress={() => { setCategorySlug(category.slug); setPage(1); }} />)}
-    </ScrollView>}
+    {!!categoryTree.children.length && <ShopSelectionMenu label="Subcategories" options={categoryTree.children}
+      selectedSlug={categorySlug} onSelect={slug => { setCategorySlug(slug); setPage(1); }} />}
     <View style={styles.filterRow}>
       <TextInput value={minPrice} onChangeText={setMinPrice} placeholder="Min ₹" keyboardType="decimal-pad" style={[styles.input, styles.priceInput]} accessibilityLabel="Minimum price in rupees" />
       <TextInput value={maxPrice} onChangeText={setMaxPrice} placeholder="Max ₹" keyboardType="decimal-pad" style={[styles.input, styles.priceInput]} accessibilityLabel="Maximum price in rupees" />
