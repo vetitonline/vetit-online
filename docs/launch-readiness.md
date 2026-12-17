@@ -13,6 +13,8 @@ Use the [marketplace roadmap](marketplace-roadmap.md), [customer data requiremen
 
 ## Shared marketplace and mobile
 
+- The web Account dashboard groups customer, business and staff links and returns to Account after sign-in. Desktop and mobile-emulated Edge verified the navigation, guest sign-in and separate staff entry. The existing native Account remains in place. Live signed-in role acceptance and physical-device execution remain open.
+
 - [x] Web and Expo consume one admin-governed hierarchy and shared published catalogue readers. The [launch taxonomy seed](../supabase/test-project/development/marketplace-launch-taxonomy.sql) adds coverage for pets, aquatics, birds, small animals, reptiles, equines, cattle, buffaloes, sheep, goats, poultry, and other livestock.
 - [ ] Verify each combination of All, species, category, search, sort, price bounds, numbered pages and latest-arrivals navigation against published Test products. Include variants, base and variant prices, stock, hidden listings, and seller-uploaded photos.
 - [x] English remains the default with a shared registry for India's scheduled languages and reviewed translation fallback. India/INR remains the starting market with per-market availability, compliance and pricing.

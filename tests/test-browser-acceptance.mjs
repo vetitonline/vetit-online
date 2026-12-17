@@ -22,6 +22,36 @@ async function visible(locator) {
 }
 
 for (const [name, profile] of profiles) {
+  test(`${name}: Account dashboard routes to existing customer, business and staff entry points`, { timeout: 60000 }, async () => {
+    const browser = await chromium.launch({ executablePath: process.env.VETIT_BROWSER_EXECUTABLE, headless: true });
+    try {
+      const page = await browser.newPage(profile);
+      const response = await page.goto(`${origin}/account`, { waitUntil: 'domcontentloaded' });
+      assert.equal(response.status(), 200);
+      assert.match(response.headers()['cache-control'], /private, no-store/);
+      await visible(page.getByRole('heading', { name: 'Your Vetit account' }));
+      assert.equal(await page.getByRole('link', { name: 'Account', exact: true }).getAttribute('aria-current'), 'page');
+      for (const [group, label, href] of [
+        ['Customer', 'Orders', '/orders'], ['Customer', 'Appointments', '/appointments'],
+        ['Customer', 'Appointment notifications', '/appointments#appointment-notifications'],
+        ['Business', 'Seller dashboard', '/seller'], ['Business', 'Provider schedule', '/appointments#appointment-provider'],
+        ['Staff', 'Staff access', '/admin/login'],
+      ]) {
+        const row = page.getByRole('navigation', { name: group, exact: true }).getByRole('link', { name: label, exact: true });
+        await visible(row);
+        assert.equal(await row.getAttribute('href'), href);
+        assert.ok((await row.boundingBox())?.height >= 48);
+      }
+      await page.getByRole('link', { name: 'Sign in', exact: true }).click();
+      await page.waitForURL(url => url.pathname === '/login' && url.searchParams.get('next') === '/account');
+      await visible(page.getByLabel('Email address'));
+      await page.getByRole('link', { name: 'Account', exact: true }).click();
+      await page.getByRole('link', { name: 'Staff access' }).click();
+      await page.waitForURL('**/admin/login');
+      await visible(page.getByRole('heading', { name: 'Admin sign in' }));
+    } finally { await browser.close(); }
+  });
+
   test(`${name}: catalogue art, search and location filters, account entry and empty-cart checkout`, { timeout: 90000 }, async () => {
     const browser = await chromium.launch({ executablePath: process.env.VETIT_BROWSER_EXECUTABLE, headless: true });
     try {

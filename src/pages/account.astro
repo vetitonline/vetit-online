@@ -1,0 +1,58 @@
+---
+import '../../styles.css';
+import SiteHeader from '../components/SiteHeader.astro';
+import { authenticateApiRequest } from '../lib/supabase/api-auth';
+
+export const prerender = false;
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('Vary', 'Cookie, Authorization');
+const auth = await authenticateApiRequest(Astro.request, Astro.cookies);
+const signedIn = auth.state === 'authenticated';
+const unavailable = auth.state === 'unavailable';
+if (unavailable) Astro.response.status = 503;
+
+const signIn = '/login?next=%2Faccount';
+const customer = [
+  { label: 'Orders', href: '/orders', icon: '▤' },
+  { label: 'Appointments', href: '/appointments', icon: '▦' },
+  { label: 'Appointment notifications', href: '/appointments#appointment-notifications', icon: '♧' },
+];
+const business = [
+  { label: 'Seller dashboard', href: '/seller', icon: '▣' },
+  { label: 'Seller and provider onboarding', href: '/seller/onboarding', icon: '＋' },
+  { label: 'Provider schedule', href: '/appointments#appointment-provider', icon: '▦' },
+];
+---
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Account | Vetit Online</title></head>
+  <body><div class="page-shell"><SiteHeader />
+    <main class="account-dashboard">
+      <h1>Your Vetit account</h1>
+      {unavailable ? <p role="status">Account access is temporarily unavailable. <a href="/account">Try again</a></p>
+        : signedIn ? <p>Signed in</p> : <a class="button button-primary" href={signIn}>Sign in</a>}
+      {[{ title: 'Customer', rows: customer }, { title: 'Business', rows: business },
+        { title: 'Staff', rows: [{ label: 'Staff access', href: '/admin/login', icon: '⚿' }] }].map(({title, rows}) => (
+        <nav aria-label={title} class="account-group">
+          <h2>{title}</h2>
+          <ul>{rows.map(({label, href, icon}) => <li><a href={href}>
+            <span aria-hidden="true" class="account-icon">{icon}</span><span>{label}</span><span aria-hidden="true">›</span>
+          </a></li>)}</ul>
+        </nav>
+      ))}
+    </main>
+  </div></body>
+</html>
+<style>
+  .account-dashboard { max-width: 40rem; margin: clamp(1.5rem, 5vw, 4rem) auto; padding: 0 1rem 2rem; }
+  h1 { color: #452779; font-size: clamp(1.8rem, 5vw, 2.5rem); line-height: 1.2; margin: 0 0 1rem; }
+  .account-group { margin-top: 1.5rem; }
+  h2 { font-size: 1.05rem; margin: 0 0 .45rem; }
+  ul { list-style: none; padding: 0; margin: 0; display: grid; gap: .35rem; }
+  li a { min-height: 48px; display: grid; grid-template-columns: 1.6rem 1fr auto; align-items: center;
+    gap: .65rem; padding: .6rem .8rem; color: #292431; background: white; border: 1px solid #e8e1ed;
+    border-radius: .75rem; font-weight: 600; text-decoration: none; }
+  li a:hover { background: #f2ecfa; }
+  li a:focus-visible { outline: 2px solid #6339a8; outline-offset: 2px; }
+  .account-icon, li a span:last-child { color: #6339a8; font-size: 1.3rem; }
+</style>
