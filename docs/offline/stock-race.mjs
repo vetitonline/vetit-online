@@ -1,6 +1,7 @@
 // Requires pg 8 and a disposable, empty local PostgreSQL database.
 // Run with node stock-race.mjs from this directory. No remote URL accepted.
 import {testOrders} from './order-transaction.test.mjs';
+import {testCatalogueStock} from './catalogue-stock.test.mjs';
 import pg from 'pg';
 import {randomUUID as uuid} from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -45,4 +46,5 @@ try {
  }
  await a.query(sql('order-transaction.sql'));
  await testOrders(a,b);
+ await testCatalogueStock(a);
 } finally {await Promise.allSettled([a.end(),b.end()]);}
