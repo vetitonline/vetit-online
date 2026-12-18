@@ -366,16 +366,20 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     <Text style={styles.pageTitle}>{copy.cart}</Text>
     <Text style={styles.muted}>{copy.preview} {language === 'hi' ? 'यह कार्ट केवल ऐप खुला रहने तक रहती है।' : 'This basket stays in memory while the app is open.'}</Text>
     {cart.length === 0 ? <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Your cart is empty</Text><Pressable onPress={() => setTab('shop')}><Text style={styles.inlineLink}>Browse products</Text></Pressable></View> : <>
-      {cart.map((line) => <View key={line.product.id} testID={`cart-line-${line.product.slug}`} style={styles.cartLine}>
-        <View style={styles.cartLineText}><Text style={styles.productTitle}>{line.product.title}</Text><Text style={styles.muted}>{money(line.product)} · {copy.qty} {line.quantity}</Text>
+      {cart.map((line) => {
+        const lineTotal = previewCartSubtotal([line]);
+        return <View key={line.product.id} testID={`cart-line-${line.product.slug}`} style={styles.cartLine}>
+        <View style={styles.cartLineText}><Text style={styles.productTitle}>{line.product.title}</Text><Text style={styles.muted}>{money(line.product)} × {line.quantity} = {lineTotal === null ? '—' : formatWorkspaceMoney(lineTotal,'INR',language)}</Text>
           <View style={styles.filterRow}>
-            <Pressable disabled={line.quantity <= 1} accessibilityRole="button" accessibilityLabel={`${copy.decrease}: ${line.product.title}`} onPress={() => setCart(items => changePreviewCart(items,{action:'quantity',id:line.product.id,quantity:line.quantity-1}))}><Text style={line.quantity <= 1 ? styles.disabledLink : styles.inlineLink}>−</Text></Pressable>
-            <Pressable disabled={line.quantity >= 99} accessibilityRole="button" accessibilityLabel={`${copy.increase}: ${line.product.title}`} onPress={() => setCart(items => changePreviewCart(items,{action:'quantity',id:line.product.id,quantity:line.quantity+1}))}><Text style={line.quantity >= 99 ? styles.disabledLink : styles.inlineLink}>＋</Text></Pressable>
+            <Pressable style={styles.cartStep} disabled={line.quantity <= 1} accessibilityRole="button" accessibilityLabel={`${copy.decrease}: ${line.product.title}`} onPress={() => { setCartMessage(''); setCart(items => changePreviewCart(items,{action:'quantity',id:line.product.id,quantity:line.quantity-1})); }}><Text style={line.quantity <= 1 ? styles.disabledLink : styles.inlineLink}>−</Text></Pressable>
+            <Text accessibilityLiveRegion="polite" style={styles.productTitle}>{copy.qty} {line.quantity}</Text>
+            <Pressable style={styles.cartStep} disabled={line.quantity >= 99} accessibilityRole="button" accessibilityLabel={`${copy.increase}: ${line.product.title}`} onPress={() => { setCartMessage(''); setCart(items => changePreviewCart(items,{action:'quantity',id:line.product.id,quantity:line.quantity+1})); }}><Text style={line.quantity >= 99 ? styles.disabledLink : styles.inlineLink}>＋</Text></Pressable>
           </View>
         </View>
-        <Pressable onPress={() => setCart(items => changePreviewCart(items,{action:'remove',id:line.product.id}))}><Text style={styles.inlineLink}>{copy.remove}</Text></Pressable>
-      </View>)}
-      <Text style={styles.productPrice}>{copy.subtotal}: {cartTotal === null ? '—' : formatWorkspaceMoney(cartTotal,'INR',language)}</Text>
+        <Pressable style={styles.cartRemove} accessibilityRole="button" accessibilityLabel={`${copy.remove}: ${line.product.title}`} onPress={() => { setCartMessage(''); setCart(items => changePreviewCart(items,{action:'remove',id:line.product.id})); }}><Text style={styles.inlineLink}>{copy.remove}</Text></Pressable>
+      </View>;
+      })}
+      <Text accessibilityLiveRegion="polite" style={styles.productPrice}>{copy.subtotal}: {cartTotal === null ? '—' : formatWorkspaceMoney(cartTotal,'INR',language)}</Text>
       <Text style={styles.note}>{copy.unknownTotal} {copy.unavailable}</Text>
       {nativeModeration&&<NativeCheckoutReview session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} lines={cart.map(line=>({listingId:line.product.id,quantity:line.quantity}))} language={language}/>}
       <Pressable disabled style={[styles.primaryButton,styles.buttonDisabled]} accessibilityRole="button" accessibilityState={{disabled:true}}><Text style={styles.primaryButtonText}>{copy.checkout}</Text></Pressable>
@@ -466,5 +470,7 @@ const styles = StyleSheet.create({
   primaryButton: { backgroundColor: colors.violet, paddingHorizontal: 18, paddingVertical: 13, borderRadius: 12, alignSelf: 'flex-start', marginTop: 10 }, primaryButtonText: { color: colors.white, fontWeight: '800' }, secondaryButton: { alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 11, borderWidth: 1, borderColor: colors.violet, borderRadius: 11, marginTop: 13 }, secondaryButtonText: { color: colors.violet, fontWeight: '800' }, buttonDisabled: { opacity: 0.45 },
   stateBox: { alignItems: 'center', padding: 28, gap: 10, backgroundColor: colors.violetPale, borderRadius: 16, marginTop: 16 }, emptyBox: { alignItems: 'flex-start', padding: 20, gap: 8, backgroundColor: colors.violetPale, borderRadius: 16, marginTop: 16 }, emptyTitle: { color: colors.ink, fontSize: 17, fontWeight: '800' }, muted: { color: colors.muted, fontSize: 13, lineHeight: 19 }, inlineLink: { color: colors.violet, fontWeight: '800', paddingVertical: 5 }, disabledLink: { color: '#aaa4af', fontWeight: '700' },
   pagination: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 18, paddingVertical: 8 }, detailTitle: { color: colors.ink, fontSize: 27, fontWeight: '800', marginTop: 7 }, description: { color: colors.muted, fontSize: 15, lineHeight: 23, marginTop: 12 }, backLink: { color: colors.violet, fontWeight: '800', paddingVertical: 8 }, note: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 10 },
+  cartStep: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.violetPale, borderRadius: 12 },
+  cartRemove: { minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6 },
   cartLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: colors.border, paddingVertical: 14, gap: 10 }, cartLineText: { flex: 1 }, infoCard: { backgroundColor: colors.violetPale, borderRadius: 18, padding: 18, marginTop: 25 }, tabBar: { flexDirection: 'row', justifyContent: 'space-around', backgroundColor: colors.white, borderTopWidth: 1, borderColor: colors.border, }, tabItem: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 6 }, tabLabel: { textAlign: 'center', color: colors.ink, fontWeight: '600', fontSize: 12 }, tabLabelActive: { color: colors.violetDark, fontWeight: '900' },
 });
