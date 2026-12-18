@@ -13,8 +13,17 @@ export function createOrderWorkspace({ read = requestBuyerOrders, render }) {
     const previous = more ? state.orders : [];
     const cursor = more ? state.nextCursor : null;
     publish({ phase: 'loading', mode: orderId ? 'detail' : 'list', orders: previous, detail: null, nextCursor: cursor });
+    let timer;
     try {
-      const result = await read({ ...(orderId ? { orderId } : { limit: 20, ...(cursor ? { cursor } : {}) }), signal: request.signal });
+      const result = await Promise.race([read({ ...(orderId ? { orderId } : { limit: 20, ...(cursor ? { cursor } : {}) }), signal: request.signal }),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new Error('Order request timed out'));
+            request.abort();
+          }, 10000);
+          request.signal.addEventListener('abort', () => reject(new Error('Order request cancelled')), { once: true });
+        }),
+      ]);
       if (disposed || version !== revision) return;
       if (orderId) publish({ phase: 'ready', mode: 'detail', orders: [], detail: result, nextCursor: null });
       else {
@@ -26,6 +35,9 @@ export function createOrderWorkspace({ read = requestBuyerOrders, render }) {
       if (disposed || version !== revision) return;
       const phase = error?.status === 401 ? 'signin' : error?.status === 404 ? 'notfound' : 'error';
       publish({ phase, mode: orderId ? 'detail' : 'list', orders: phase === 'signin' ? [] : previous, detail: null, nextCursor: phase === 'signin' ? null : cursor });
+    } finally {
+      clearTimeout(timer);
+      if (active === request) active = undefined;
     }
   }
   return { load, dispose() { disposed = true; revision++; active?.abort(); } };

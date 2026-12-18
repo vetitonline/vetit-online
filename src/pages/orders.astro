@@ -52,7 +52,7 @@ import SiteHeader from '../components/SiteHeader.astro';
     for (const [label,amount] of [[copy.subtotal,order.subtotal_minor],[copy.delivery,order.delivery_minor],[copy.tax,order.tax_minor],[copy.total,order.total_minor]] as const) paragraph(content, `${label}: ${money(amount,order.currency_code)}`);
     paragraph(content,copy.items,'h2');
     if (!items.length) paragraph(content,copy.noItems);
-    items.forEach(item => { const card = paragraph(content,'','article'); card.className = 'seller-panel'; paragraph(card,item.title_snapshot,'h3'); paragraph(card,`${copy.qty}: ${item.quantity} · ${money(item.unit_price_minor,item.currency_code)}`); });
+    items.forEach(item => { const card = paragraph(content,'','article'); card.className = 'seller-panel'; paragraph(card,item.title_snapshot,'h3'); paragraph(card,`${copy.qty}: ${item.quantity} × ${money(item.unit_price_minor,item.currency_code)} = ${money(item.quantity * item.unit_price_minor,item.currency_code)}`); });
     paragraph(content,copy.tracking,'h2');
     if (!fulfilments.length) paragraph(content,copy.noTracking);
     fulfilments.forEach(item => { const card = paragraph(content,'','article'); card.className = 'seller-panel'; paragraph(card,orderStatusLabel(item.status,language.value),'h3');
