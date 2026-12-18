@@ -42,7 +42,7 @@ export function createNativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,re
   if(view.phase!=='ready'||!view.businesses.some(b=>b.id===input.businessId))throw Error('Seller unavailable');
   const product=input.listingId?view.products.find(p=>p.id===input.listingId&&p.businessId===input.businessId):null;
   if(input.listingId&&(!product?.editable||product.revision!==input.expectedRevision))throw Error('Draft changed');
-  if(input.action==='submit'){if(!product)throw Error('Draft required');normalizeCatalogueSave({businessId:input.businessId,listingId:product.id,fields:product.fields},view.categories);return{action:'submit',businessId:input.businessId,listingId:product.id,expectedRevision:product.revision};}
+  if(input.action==='submit'){if(!product)throw Error('Draft required');const saved=normalizeCatalogueSave({businessId:input.businessId,listingId:product.id,fields:product.fields},view.categories);if(saved.product.speciesIds.some(id=>!view.animals.some(a=>a.id===id)))throw Error("Species unavailable");return{action:'submit',businessId:input.businessId,listingId:product.id,expectedRevision:product.revision};}
   if(input.action!=='save')throw Error('Unsupported action');
   const normalized=normalizeCatalogueSave(input,view.categories);if(normalized.product.speciesIds.some(id=>!view.animals.some(a=>a.id===id)))throw Error('Species unavailable');return JSON.parse(JSON.stringify(input));
  }catch(error){renderValidation(error?.fieldIssue??null);throw error;}
@@ -50,8 +50,8 @@ export function createNativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,re
   if(view.phase!=='ready')return false;
   const candidates=view.products.filter(p=>p.businessId===command.businessId&&(expected?p.id===expected:command.listingId?p.id===command.listingId:!before.has(p.id)));
   if(acknowledgedRevision&&candidates.some(p=>p.revision!==acknowledgedRevision))return false;
-  if(command.action==='submit')return candidates.some(p=>p.status==='submitted');
   if(command.listingId&&candidates.some(p=>!validCatalogueReceipt({apiVersion:2,listingId:p.id,revision:p.revision},command.listingId,command.expectedRevision)))return false;
+  if(command.action==='submit')return candidates.length===1&&candidates[0].status==='submitted';
   const target=canonicalCatalogueProduct(command,view.categories);
   return candidates.length===1&&canonicalCatalogueProduct({businessId:command.businessId,listingId:candidates[0].id,fields:candidates[0].fields},view.categories)===target;
  }});

@@ -13,7 +13,7 @@ class Element{
  addEventListener(name,fn){(this.listeners[name]??=[]).push(fn);}
  async click(){if(!this.disabled)await Promise.all((this.listeners.click??[]).map(fn=>fn()));}
 }
-function mount(fetchImpl){
+function mount(fetchImpl,confirm=()=>true){
  const actions=['approve','reject','corrections','screen','escalate','open'].map(action=>Object.assign(new Element(),{dataset:{moderationAction:action}}));
  const feedback=new Element(),reason=new Element(),note=new Element(),correction=new Element();reason.value='FIX_REQUIRED';correction.value='Synthetic correction';
  const panel={dataset:{kind:'product',subject:id,caseId:id,version:'1'},querySelectorAll:()=>actions,querySelector:selector=>({'.moderation-feedback':feedback,'.moderation-reason':reason,'.moderation-note':note,'.moderation-correction':correction})[selector]};
@@ -21,7 +21,7 @@ function mount(fetchImpl){
  const document={querySelectorAll:()=>[panel],createElement:()=>new Element()};
  const source=fs.readFileSync(new URL('../src/components/seller/ModerationPanel.astro',import.meta.url),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
  const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
- new Function('require','exports','document','location','crypto',compiled)(()=>({...workflow,requestModeration:(options,command)=>workflow.requestModeration({...options,fetchImpl},command)}),{},document,location,crypto);
+ new Function('require','exports','document','location','crypto','window',compiled)(()=>({...workflow,requestModeration:(options,command)=>workflow.requestModeration({...options,fetchImpl},command)}),{},document,location,crypto,{confirm});
  return{actions,feedback,reloads:()=>reloads};
 }
 test('actual panel script disables stale actions and provides refresh',async()=>{
@@ -44,4 +44,14 @@ test('actual panel script locks actions after reviewer permission revocation',as
 });
 test('actual panel escalation carries reason and current version; seller submission cannot send reviewer fields',async()=>{
  const calls=[];const ui=mount(async(_,options)=>{calls.push(JSON.parse(options.body));return new Response(JSON.stringify({apiVersion:1,state:'accepted',data:{caseId:id,state:'escalated',version:2}}));});await ui.actions[4].click();assert.equal(calls[0].action,'escalate');assert.deepEqual(calls[0].reasons,['FIX_REQUIRED']);assert.equal(calls[0].version,1);await ui.actions[5].click();assert.deepEqual(calls[1],{action:'open',kind:'product',subject:id});
+});
+
+test('cancelling approval sends nothing and leaves the reviewer controls usable',async()=>{
+ let writes=0,question='';
+ const ui=mount(async()=>{writes++;return new Response('{}',{status:409});},text=>{question=text;return false;});
+ await ui.actions[0].click();
+ assert.ok(question.includes(id));
+ assert.equal(writes,0);
+ assert.equal(ui.reloads(),0);
+ assert.ok(ui.actions.every(button=>!button.disabled));
 });

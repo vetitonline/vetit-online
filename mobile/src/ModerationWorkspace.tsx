@@ -17,16 +17,24 @@ export function ModerationWorkspace({client,getSession,sessionUserId,requestId,k
  const setSnapshot=(value:ReturnType<typeof workspace.snapshot>)=>setStored({workspace,value});
  const [message,setMessage]=useState('');
  const [reason,setReason]=useState(''),[note,setNote]=useState(''),[correction,setCorrection]=useState('');
+ const [approval,setApproval]=useState<string|null>(null);
  const hi=language==='hi';
  const failure=(error:unknown)=>{const status=(error as {status?:number})?.status;return status===401?(hi?'सत्र समाप्त। फिर साइन इन करें।':'Session expired. Sign in again.'):status===403?(hi?'अनुमति नहीं है।':'Access denied.'):status===409?(hi?'समीक्षा बदल गई। फिर लोड करें।':'Case changed. Refresh before deciding.'):(hi?'कार्रवाई स्वीकार नहीं हुई। आवश्यकताएँ जाँचें।':'Action unavailable. Check requirements before retrying.');};
- useEffect(()=>{let active=true;current.current=workspace;setSnapshot(workspace.snapshot());setMessage('');setReason('');setNote('');setCorrection('');const load=workspace.refresh();setSnapshot(workspace.snapshot());void load.then(()=>{if(active)setSnapshot(workspace.snapshot());}).catch(error=>{if(active){setMessage(failure(error));setSnapshot(workspace.snapshot());}});return()=>{active=false;if(current.current===workspace)current.current=null;};},[workspace]);
+ useEffect(()=>{let active=true;current.current=workspace;setSnapshot(workspace.snapshot());setApproval(null);setMessage('');setReason('');setNote('');setCorrection('');const load=workspace.refresh();setSnapshot(workspace.snapshot());void load.then(()=>{if(active)setSnapshot(workspace.snapshot());}).catch(error=>{if(active){setMessage(failure(error));setSnapshot(workspace.snapshot());}});return()=>{active=false;if(current.current===workspace)current.current=null;};},[workspace]);
+ const c=snapshot.data?.case;
+ const approvalKey=JSON.stringify([sessionUserId,kind,subject,c?.caseId,c?.version,reason,note,correction]);
  async function run(action?:ModerationCommand['action']){
+  if(current.current!==workspace||snapshot.busy)return;
+  if(action==='approve'){
+   if(!reviewer||!c||!moderationNeedsReview(c)||snapshot.refreshRequired)return;
+   if(approval!==approvalKey){setApproval(approvalKey);return;}
+  }
+  setApproval(null);
   setMessage('');
   try{const pending=action?workspace.submit(action,{reasons:reason.trim()?[reason.trim()]:[],note,correction}):workspace.refresh();setSnapshot(workspace.snapshot());await pending;if(action&&current.current===workspace)await workspace.refresh();}
   catch(error){if(current.current===workspace)setMessage(failure(error));}
   finally{if(current.current===workspace)setSnapshot(workspace.snapshot());}
  }
- const c=snapshot.data?.case;
  const button=(label:string,action?:ModerationCommand['action'])=><Pressable accessibilityRole="button" disabled={snapshot.busy||Boolean(action&&snapshot.refreshRequired)} onPress={()=>void run(action)} style={{padding:12,opacity:snapshot.busy||Boolean(action&&snapshot.refreshRequired)?0.45:1}}><Text style={{color:'#673ab7'}}>{label}</Text></Pressable>;
  return <View style={{padding:16,gap:8}}>
   <Text accessibilityRole="header">{hi?'विक्रेता समीक्षा':'Seller moderation'}</Text>
@@ -44,10 +52,16 @@ export function ModerationWorkspace({client,getSession,sessionUserId,requestId,k
    {c&&!['approved','rejected','corrections'].includes(c.state)&&<>
     {button(hi?'जाँचें':'Check screening','screen')}
     {reviewer&&moderationNeedsReview(c)&&<>
-     <TextInput accessibilityLabel={hi?'कारण कोड':'Reason code'} value={reason} onChangeText={setReason} maxLength={64} autoCapitalize="characters"/>
-     <TextInput accessibilityLabel={hi?'निजी समीक्षा टिप्पणी':'Private reviewer note'} value={note} onChangeText={setNote} maxLength={1000} multiline/>
-     <TextInput accessibilityLabel={hi?'आवश्यक सुधार':'Required corrections'} value={correction} onChangeText={setCorrection} maxLength={1000} multiline/>
-     {button(hi?'अनुमोदित करें':'Approve / publish','approve')}
+     <TextInput accessibilityLabel={hi?'कारण कोड':'Reason code'} value={reason} onChangeText={value=>{setApproval(null);setReason(value);}} maxLength={64} autoCapitalize="characters"/>
+     <TextInput accessibilityLabel={hi?'निजी समीक्षा टिप्पणी':'Private reviewer note'} value={note} onChangeText={value=>{setApproval(null);setNote(value);}} maxLength={1000} multiline/>
+     <TextInput accessibilityLabel={hi?'आवश्यक सुधार':'Required corrections'} value={correction} onChangeText={value=>{setApproval(null);setCorrection(value);}} maxLength={1000} multiline/>
+     {approval===approvalKey?<View style={{gap:8}}>
+      <Text accessibilityRole="header">{hi?'अनुमोदन की पुष्टि करें':'Confirm approval'}</Text>
+      <Text>{kind} · {subject} · v{c.version}</Text>
+      <Text>{hi?'इससे प्रकाशन हो सकता है।':'This approval may make the item public.'}</Text>
+      {button(hi?'अनुमोदन की पुष्टि करें':'Confirm approval','approve')}
+      <Pressable accessibilityRole="button" style={{padding:12}} onPress={()=>setApproval(null)}><Text>{hi?'रद्द करें':'Cancel approval'}</Text></Pressable>
+     </View>:button(hi?'अनुमोदित करें':'Approve / publish','approve')}
      {button(hi?'अस्वीकार करें':'Reject','reject')}
      {button(hi?'सुधार माँगें':'Request corrections','corrections')}
      {button(hi?'उच्च समीक्षा':'Escalate','escalate')}

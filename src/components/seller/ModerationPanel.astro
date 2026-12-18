@@ -29,7 +29,12 @@ document.querySelectorAll<HTMLElement>('.moderation-workspace').forEach(panel=>{
  let busy=false,refreshRequired=false;
  let lastPayload='',lastRequestId='';
  panel.querySelectorAll<HTMLButtonElement>('[data-moderation-action]').forEach(button=>button.addEventListener('click',async()=>{
-  if(busy||refreshRequired)return;busy=true;
+  if(busy||refreshRequired)return;
+  if(button.dataset.moderationAction==='approve'){
+   const target = panel.dataset.kind + ' · ' + panel.dataset.subject + ' · v' + panel.dataset.version;
+   if(!window.confirm(target+'\nApprove this item? It may become public.\nक्या इसे अनुमोदित करें? यह सार्वजनिक हो सकता है।'))return;
+  }
+  busy=true;
   const buttons=panel.querySelectorAll<HTMLButtonElement>('button');buttons.forEach(item=>item.disabled=true);
   const feedback=panel.querySelector<HTMLElement>('.moderation-feedback')!;feedback.textContent='Checking / जाँच जारी है…';
   try{

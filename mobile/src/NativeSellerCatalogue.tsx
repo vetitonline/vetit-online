@@ -10,6 +10,16 @@ const blankView:SellerCatalogueState={phase:'idle',businesses:[],animals:[],cate
 const idle:SellerCatalogueAction={phase:'idle',command:null};
 type WebsiteHandoff={phase:'idle'|'blocked'|'opening'|'error';path:string|null};
 export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,webOrigin,language='en'}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;webOrigin?:string;language?:string}){
+ const hi=language==='hi';
+ const nextStep=(status:string)=>{
+  switch(status){
+   case 'draft':return hi?'ड्राफ्ट निजी है। समीक्षा से पहले कीमत और फ़ोटो जाँचें।':'Private draft. Check prices and photos before submitting.';
+   case 'submitted':return hi?'समीक्षा जारी है। स्थिति देखने के लिए रीफ़्रेश करें।':'In review. Refresh to check the decision.';
+   case 'rejected':return hi?'सुधार सहेजें और फिर से भेजें।':'Save your corrections, then submit again.';
+   case 'published':return hi?'प्रकाशित':'Published';
+   default:return hi?'स्थिति जाँचने के लिए रीफ़्रेश करें।':'Refresh to check the listing status.';
+  }
+ };
  const copy=sellerCatalogueCopy(language),sourceKey=apiBaseUrl+'|'+testApiOrigin;
  const initial=()=>({source:session,sourceKey,view:blankView,action:idle,businessId:'',listingId:null as string|null,revision:undefined as string|undefined,fields:blankFields(),dirty:false,editing:false,filters:{query:'',status:'',business:''},handoff:{phase:'idle',path:null} as WebsiteHandoff,fieldIssue:null as SellerFieldIssue|null});
  const [saved,setSaved]=useState(initial);
@@ -77,7 +87,7 @@ export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,webOrigi
  {filterButton(copy.clearFilters,false,()=>{if(!filtersLocked)setSaved(s=>({...s,filters:{query:'',status:'',business:''}}));})}
  <Text accessibilityLiveRegion="polite">{copy.results(visibleProducts.length,view.products.length)}</Text>{!visibleProducts.length&&<Text>{copy.noMatches}</Text>}
  </View>}
- {view.businesses.filter(b=>!state.filters.business||state.filters.business===b.id).map(b=><View key={b.id}><Text accessibilityRole="header">{b.name}</Text>{button(copy.new+': '+b.name,()=>choose(b.id))}{visibleProducts.filter(p=>p.businessId===b.id).map(p=><View key={p.id}><Text>{p.fields.title} · {p.status} · {p.imageCount}/5 photos</Text>{p.editable?button(copy.edit+': '+p.fields.title,()=>choose(b.id,p)):<Text>{copy.readonly}</Text>}{button(copy.photos+': '+p.fields.title,()=>void openOnline('/seller/products/'+p.id))}</View>)}</View>)}
+ {view.businesses.filter(b=>!state.filters.business||state.filters.business===b.id).map(b=><View key={b.id}><Text accessibilityRole="header">{b.name}</Text>{button(copy.new+': '+b.name,()=>choose(b.id))}{visibleProducts.filter(p=>p.businessId===b.id).map(p=><View key={p.id}><Text>{p.fields.title} · {p.imageCount}/5 {hi?'फ़ोटो':'photos'}</Text><Text>{nextStep(p.status)}</Text>{p.editable?button(copy.edit+': '+p.fields.title,()=>choose(b.id,p)):<Text>{copy.readonly}</Text>}{button(copy.photos+': '+p.fields.title,()=>void openOnline('/seller/products/'+p.id))}</View>)}</View>)}
  {(state.dirty||(state.editing&&view.phase==='ready'&&!selectionCurrent))&&<View>{state.dirty&&<Text>{copy.dirty}</Text>}{button(copy.discard,()=>setSaved(s=>({...s,editing:false,dirty:false,fields:blankFields(),listingId:null,revision:undefined,fieldIssue:null})))}</View>}
  {state.editing&&view.phase==='ready'&&<View style={{gap:10}}>
  {!selectionCurrent&&<Text accessibilityRole="alert">{copy.staleEditor}</Text>}

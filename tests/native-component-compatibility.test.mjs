@@ -70,3 +70,27 @@ test('native effect replay coalesces status reads and never exposes manual appro
 test('flagged cases expose review actions only in reviewer UI; seller status remains readable',async()=>{
  const data={case:{caseId:id,version:2,state:'screened',reasons:['CONTENT_NOT_PASSED'],correction:'',automaticApproval:{status:'not_approved',publicationEnabled:false}},events:[]};for(const reviewer of [false,true]){const ui=mountNativeComponent('ModerationWorkspace.tsx','ModerationWorkspace',moderationProps(data,reviewer));await drainNativeTasks();ui.render();assert.match(ui.text(),/CONTENT_NOT_PASSED/);assert.equal(Boolean(ui.button('Escalate')),reviewer);assert.equal(Boolean(ui.button('Request corrections')),reviewer);assert.match(ui.text(),/Automatic publication is disabled/);ui.unmount();}
 });
+
+test('reviewer can cancel approval and refresh cancels pending confirmation',async()=>{
+ const props=moderationProps({case:{caseId:id,version:2,state:'screened',reasons:[],correction:''},events:[]},true);
+ let writes=0;
+ props.client.command=async()=>{writes++;};
+ const ui=mountNativeComponent('ModerationWorkspace.tsx','ModerationWorkspace',props);
+ const tap=async label=>{ui.button(label).props.onPress();await drainNativeTasks();ui.render();};
+ await drainNativeTasks();ui.render();
+ await tap('Approve / publish');
+ assert.ok(ui.button('Confirm approval'));
+ ui.input('Private reviewer note','Updated');
+ ui.input('Private reviewer note','');
+ assert.equal(ui.button('Confirm approval'),undefined);
+ await tap('Approve / publish');
+ await tap('Cancel approval');
+ await tap('Approve / publish');
+ await tap('Refresh');
+ assert.equal(ui.button('Confirm approval'),undefined);
+ assert.equal(writes,0);
+ await tap('Approve / publish');
+ await tap('Confirm approval');
+ assert.equal(writes,1);
+ ui.unmount();
+});

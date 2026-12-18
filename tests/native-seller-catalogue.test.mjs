@@ -31,3 +31,28 @@ test('stale RPC conflict retains native form and never retries or accepts an unc
  let writes=0;const h=harness({request:async options=>{if(options.command){writes++;throw Object.assign(Error('private stale row'),{status:409});}return data();}});await h.host.load();h.host.prepare(command());await h.host.confirm();assert.equal(h.actions.at(-1).phase,'rejected');await h.host.confirm();assert.equal(writes,1);h.host.dispose();
  const k=harness({request:async options=>{if(options.command)throw Error('lost acknowledgement');return data();}});await k.host.load();k.host.prepare(command());await k.host.confirm();await k.host.reconcile();assert.equal(k.actions.at(-1).phase,'uncertain');k.host.dispose();
 });
+
+test('submission rejects missing species and stale submission readback after a lost response',async()=>{
+ let value=data(),writes=0;
+ const h=harness({request:async options=>{
+  if(!options.command)return value;
+  writes++;
+  value.products[0].status='submitted';
+  throw Error('Lost response');
+ }});
+ const submit={action:'submit',businessId:business,listingId:listing,expectedRevision:'1'};
+ value.animals=[];
+ await h.host.load();
+ assert.equal(h.host.prepare(submit),false);
+ value=data();
+ await h.host.load();
+ assert.equal(h.host.prepare(submit),true);
+ await h.host.confirm();
+ await h.host.reconcile();
+ assert.equal(h.actions.at(-1).phase,'uncertain');
+ value.products[0].revision='2';
+ await h.host.reconcile();
+ assert.equal(h.actions.at(-1).phase,'success');
+ assert.equal(writes,1);
+ h.host.dispose();
+});
