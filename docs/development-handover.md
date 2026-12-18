@@ -15,10 +15,10 @@ For a handover, compare the latest GitHub branch SHA, the laptop HEAD and the de
 
 ## Reproducing the offline test
 
-Use a new disposable local PostgreSQL instance with an empty vetit_stock_scratch database, user vetit_test and a throwaway password on 127.0.0.1 port 53672. In a scratch directory with pg 8 installed, copy the three stock files from docs/offline. Set VETIT_SCRATCH_PASSWORD in the temporary process environment and run `node stock-race.mjs`. This creates a schema and leaves synthetic records in that disposable database. Use a fresh database for a repeat run.
+Use a new disposable local PostgreSQL instance with an empty vetit_stock_scratch database, user vetit_test and a throwaway password on 127.0.0.1 port 53672. In a scratch directory with pg 8 installed, copy the three stock files plus order-transaction.sql and order-transaction.test.mjs from docs/offline. Set VETIT_SCRATCH_PASSWORD in the temporary process environment and run `node stock-race.mjs`. This creates a schema and leaves synthetic records in that disposable database. Use a fresh database for a repeat run.
 
 ## Next integration work
 
-Map each published India listing and variant to a trusted inventory identifier. Validate current prices and seller eligibility server-side. Keep price review read-only. Bind the stock attempt to the authenticated buyer and a persistent order, then test order creation and stock consumption in one transaction, including rollback after a failed order write. Ten minutes is a provisional hold duration. No hosted stock schema, role grants, payment integration or device acceptance is implied by the offline tests.
+Map each published India listing and variant to a trusted inventory identifier. Validate current prices and seller eligibility server-side. Keep price review read-only. The offline order prototype now binds a held attempt to one buyer and order. PostgreSQL 17.11 tests covered a forced item insert failure after stock deduction, concurrent retries, offer eligibility and retained item snapshots. Replace the synthetic offer table with a verified catalogue mapping and enforce authenticated buyer identity at the server boundary before any integration. Only an INR subtotal is recorded. Delivery, tax, payment, refunds and fulfilment are outstanding. Ten minutes is a provisional hold duration. No hosted stock schema, role grants, payment integration or device acceptance is implied by the offline tests.
 
 Keep changes on the development branch. Hosted writes, production changes and main branch merges need separate approval.

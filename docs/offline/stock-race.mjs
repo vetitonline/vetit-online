@@ -1,5 +1,6 @@
 // Requires pg 8 and a disposable, empty local PostgreSQL database.
 // Run with node stock-race.mjs from this directory. No remote URL accepted.
+import {testOrders} from './order-transaction.test.mjs';
 import pg from 'pg';
 import {randomUUID as uuid} from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -42,4 +43,6 @@ try {
   assert.equal((await a.query('select on_hand from vetit_stock.inventory where sku=$1',[sku])).rows[0].on_hand,0);
   console.log(outcome,'passed');
  }
+ await a.query(sql('order-transaction.sql'));
+ await testOrders(a,b);
 } finally {await Promise.allSettled([a.end(),b.end()]);}
