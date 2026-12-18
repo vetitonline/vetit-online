@@ -22,6 +22,29 @@ async function visible(locator) {
 }
 
 for (const [name, profile] of profiles) {
+  test(`${name}: vertical Shop opens species and nested product categories`, { timeout: 60000 }, async () => {
+    const browser = await chromium.launch({ executablePath: process.env.VETIT_BROWSER_EXECUTABLE, headless: true });
+    try {
+      const page = await browser.newPage(profile);
+      const response = await page.goto(`${origin}/shop`, { waitUntil: 'domcontentloaded' });
+      assert.equal(response.status(), 200);
+      const navigation = page.locator('.shop-navigation');
+      const dogs = navigation.getByRole('link', { name: 'Dogs', exact: true });
+      assert.equal(await dogs.isVisible(), false);
+      await navigation.locator('summary').filter({ hasText: /^Pets & livestock$/ }).click();
+      await visible(dogs);
+      assert.ok((await dogs.boundingBox())?.height >= 48);
+      await dogs.click();
+      await page.waitForURL('**/shop/dogs');
+      await page.goBack({ waitUntil: 'domcontentloaded' });
+      await navigation.locator('summary').filter({ hasText: /^Product categories$/ }).click();
+      const category = navigation.locator('.shop-category').filter({ has: page.locator('a[href="/products?category=feeding-accessories"]') });
+      await category.locator('summary').click();
+      await category.locator('a[href="/products?category=feeding-accessories"]').click();
+      await page.waitForURL(url => url.pathname === '/products' && url.searchParams.get('category') === 'feeding-accessories');
+    } finally { await browser.close(); }
+  });
+
   test(`${name}: Account dashboard routes to existing customer, business and staff entry points`, { timeout: 60000 }, async () => {
     const browser = await chromium.launch({ executablePath: process.env.VETIT_BROWSER_EXECUTABLE, headless: true });
     try {

@@ -3,10 +3,11 @@ import '../../../styles.css';
 import { getProductTaxonomy } from '../../lib/marketplace/featured-products';
 import SiteHeader from '../../components/SiteHeader.astro';
 import PhotoCategoryArt from '../../components/marketplace/PhotoCategoryArt.astro';
-import {categoryDiscoveryArt} from '../../lib/marketplace/discovery-images.js';
+import { searchCategoryPaths } from '../../lib/marketplace/category-navigation.js';
 const taxonomy = await getProductTaxonomy(Astro.request, Astro.cookies);
 const roots = taxonomy.categories.filter((category) => !category.parentId);
-const groups = roots.map((root) => ({ root, children: taxonomy.categories.filter((category) => category.parentId === root.id) }));
+const paths = searchCategoryPaths(taxonomy.categories, '');
+const groups = roots.map((root) => ({ root, descendants: paths.filter(({ path }) => path.length > 1 && path[0].id === root.id) }));
 const categoryHref = (category: (typeof taxonomy.categories)[number]) => `/products?category=${encodeURIComponent(category.slug)}`;
 ---
 <!DOCTYPE html>
@@ -21,17 +22,43 @@ const categoryHref = (category: (typeof taxonomy.categories)[number]) => `/produ
   <SiteHeader />
   <main><section class="product-showcase">
     <div class="product-heading"><div><span class="section-label dark-label"><span></span>Vetit marketplace</span><h1>Shop pets &amp; livestock.</h1><p>Start with a pet or browse Vetit’s product categories.</p></div></div>
-    <h2 class="discovery-subtitle">Choose a pet or livestock</h2>
-    <div class="animal-category-grid species-discovery-grid">
-      {taxonomy.animals.map((animal) => <a class="animal-category-card species-discovery-card" href={`/shop/${animal.slug}`}><PhotoCategoryArt slug={animal.slug} label={animal.label} /><span class="species-discovery-name">{animal.slug === 'fish' ? 'Fish & Aquatics' : animal.slug === 'cattle' ? 'Livestock & Cattle' : animal.label}</span><p>{taxonomy.categories.filter((category) => category.species.includes(animal.id)).map((category) => category.label).join(' · ') || 'Product categories are being prepared'}</p><span class="category-link">Explore {animal.label.toLocaleLowerCase()} <span>→</span></span></a>)}
+    <div class="shop-navigation">
+      <a class="shop-row" href="/products">All products <span aria-hidden="true">›</span></a>
+      {taxonomy.animals.length > 0 && <details>
+        <summary>Pets &amp; livestock</summary>
+        <ul>{taxonomy.animals.map((animal) => <li><a class="shop-row" href={`/shop/${encodeURIComponent(animal.slug)}`}>
+          <span class="species-thumbnail" aria-hidden="true"><PhotoCategoryArt slug={animal.slug} label={animal.label} /></span>
+          <span>{animal.slug === 'fish' ? 'Fish & Aquatics' : animal.slug === 'cattle' ? 'Livestock & Cattle' : animal.label}</span>
+          <span aria-hidden="true">›</span>
+        </a></li>)}</ul>
+      </details>}
+      {groups.length > 0 && <details>
+        <summary>Product categories</summary>
+        {groups.map(({ root, descendants }) => <details class="shop-category">
+          <summary>{root.label}</summary>
+          <ul><li><a class="shop-row" href={categoryHref(root)}>All {root.label}<span aria-hidden="true">›</span></a></li>
+          {descendants.map(({ category, path }) => <li><a class="shop-row" href={categoryHref(category)}>
+            <span>{path.slice(1).map(part => part.label).join(' › ')}</span><span aria-hidden="true">›</span>
+          </a></li>)}</ul>
+        </details>)}
+      </details>}
     </div>
     {taxonomy.animals.length === 0 && <p class="product-empty-state">{taxonomy.state === 'error' ? 'Pet and livestock categories are temporarily unavailable.' : 'No pet or livestock categories have been published yet.'}</p>}
-    <h2 class="discovery-subtitle">Browse product categories</h2>
-    <div class="browse-group-grid">{groups.map(({ root, children }) => <section class="browse-group"><a class="browse-group-image" href={categoryHref(root)}><PhotoCategoryArt slug={categoryDiscoveryArt(root,taxonomy.categories,taxonomy.animals)} label={root.label} /></a><h3>{root.label}</h3><div class="browse-category-links"><a href={`/products?category=${encodeURIComponent(root.slug)}`}>All {root.label}<span aria-hidden="true">→</span></a>{children.map((category) => <a href={categoryHref(category)}>{category.label}<span aria-hidden="true">→</span></a>)}</div></section>)}</div>
   </section></main>
 </div><script src="../../../script.js"></script></body>
 </html>
 
 <style>
-.browse-group-image{display:block;height:140px;overflow:hidden;border-radius:12px;margin-bottom:16px;}
+.shop-navigation { display:grid; gap:.6rem; max-width:48rem; }
+details, .shop-navigation > a { border:1px solid #e8e1ed; border-radius:.75rem; background:#fff; }
+summary, .shop-row { min-height:48px; padding:.65rem .9rem; color:#452779; font-weight:700; }
+summary { cursor:pointer; }
+.shop-row { display:flex; align-items:center; gap:.75rem; text-decoration:none; }
+.shop-row > span:last-child { margin-inline-start:auto; }
+.shop-row:hover, summary:hover { background:#f2ecfa; }
+.shop-row:focus-visible, summary:focus-visible { outline:2px solid #6339a8; outline-offset:-2px; }
+ul { list-style:none; margin:0; padding:0; }
+li { border-top:1px solid #e8e1ed; }
+.shop-category { margin:0 .6rem .6rem; }
+.species-thumbnail { width:44px; height:36px; overflow:hidden; flex-shrink:0; border-radius:5px; }
 </style>
