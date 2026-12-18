@@ -255,10 +255,15 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const categoryTree = categoryNavigation(taxonomy?.categories ?? [], taxonomy?.animals.find(item => item.slug === animalSlug)?.id, categorySlug);
 
   const browseCategory = (category: ProductCategory) => {
-    setCategorySlug(category.slug); setAnimalSlug(''); setPage(1); setTab('shop'); setDetailKey(null);
+    resetFilters(); setCategorySlug(category.slug); setTab('shop'); setDetailKey(null);
   };
   const browseAnimal = (animal: ProductAnimal | null) => {
-    setAnimalSlug(animal?.slug ?? ''); setCategorySlug(''); setPage(1); setTab('shop'); setDetailKey(null);
+    resetFilters(); setAnimalSlug(animal?.slug ?? ''); setTab('shop'); setDetailKey(null);
+  };
+  const browseProductCategory = (product: FeaturedProduct) => {
+    resetFilters();
+    if (product.species.includes(animalSlug)) setAnimalSlug(animalSlug);
+    setCategorySlug(product.categorySlug); setTab('shop'); setDetailKey(null);
   };
   const addToCart = (product: FeaturedProduct) => {
     if (!canAddPreviewProduct(product)) return;
@@ -273,7 +278,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
 
   const resetFilters = () => {
     setQuery(''); setAnimalSlug(''); setCategorySlug(''); setMinPrice(''); setMaxPrice(''); setSort('newest'); setPage(1);
-    setAppliedPrice({min:'',max:''}); setPriceError(null);
+    setAppliedPrice({min:'',max:''}); setPriceError(null); setCursorMode(false);
   };
   const applyPrices = () => {
     const range=catalogPriceRange(minPrice,maxPrice);
@@ -292,7 +297,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     <View style={styles.hero}>
       <Text style={styles.heroTitle}>Everything your pets & livestock need.</Text>
       <Text style={styles.heroBody}>Browse real products from Vetit’s marketplace.</Text>
-      <Pressable onPress={() => setTab('shop')} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Explore marketplace</Text></Pressable>
+      <Pressable onPress={() => { resetFilters(); setTab('shop'); }} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Explore marketplace</Text></Pressable>
     </View>
     <MarketplaceShortcuts language={language} onNavigate={(key:MarketplaceDestinationKey)=>{
       const target=marketplaceNavigation(key);
@@ -422,7 +427,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     <ScrollView contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
       {webHandoff&&<View style={styles.emptyBox} accessibilityLiveRegion="polite"><Text style={styles.emptyTitle}>{webHandoff.failed?'Website could not be opened':'Opening Vetit Online…'}</Text><Text style={styles.muted}>{webHandoff.secureRequired?'Account pages require a secure HTTPS Test website.':webHandoff.failed?'Check that a browser is available, then retry. Your catalogue filters and local preview cart are unchanged. Browser sign-in is separate from the app.':'Your browser may ask you to sign in separately.'}</Text>{webHandoff.failed&&<>{!webHandoff.secureRequired&&<Pressable accessibilityRole="button" onPress={()=>void openWeb(webHandoff.path)}><Text style={styles.inlineLink}>Retry opening website</Text></Pressable>}<Pressable accessibilityRole="button" onPress={()=>setWebHandoff(null)}><Text style={styles.inlineLink}>Stay in app</Text></Pressable></>}</View>}
       {!!cartMessage && <Text style={styles.note} accessibilityLiveRegion="polite">{cartMessage}</Text>}
-      {detailKey ? detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} onOpenWeb={path=>void openWeb(path)} onBack={() => setDetailKey(null)} onAdd={() => addToCart(selectedProduct)} onCategory={()=>{setCategorySlug(selectedProduct.categorySlug);setAnimalSlug('');setPage(1);setTab('shop');setDetailKey(null);}} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
+      {detailKey ? detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} onOpenWeb={path=>void openWeb(path)} onBack={() => setDetailKey(null)} onAdd={() => addToCart(selectedProduct)} onCategory={() => browseProductCategory(selectedProduct)} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
         : tab === 'home' ? renderHome() : tab === 'shop' ? renderShop() : tab === 'cart' ? renderCart() : tab === 'services' ? renderServices()
         : <NativeAccount screen={accountScreen} onNavigate={next => { setWebHandoff(null); setAccountScreen(next); }}
           native={nativeModeration} moderation={moderation} apiOrigin={API_BASE_URL} webOrigin={WEB_BASE_URL}

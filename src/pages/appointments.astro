@@ -53,12 +53,23 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(`appointment-${id}`) as T;
   const status = el('status'), business = el<HTMLSelectElement>('business');
   const serviceId = new URLSearchParams(location.search).get('service');
+  const accountSection = ['#appointment-notifications', '#appointment-provider'].find(hash => hash === location.hash);
+  if (accountSection) el<HTMLAnchorElement>('signin').href = `/login?next=${encodeURIComponent(location.pathname + location.search + accountSection)}`;
+  let revealAccountSection = Boolean(accountSection);
   let selectedBusiness = new URLSearchParams(location.search).get('business') || '', dashboard: AppointmentDashboard | null = null, busy = false;
   let activeRefresh: AbortController | null = null;
   const date = (value: string) => new Date(value).toLocaleString();
   function text(parent: HTMLElement, value: string) { const p = document.createElement('p'); p.textContent = value; parent.append(p); }
   function card(parent: HTMLElement) { const c = document.createElement('article'); parent.append(c); return c; }
   function button(parent: HTMLElement, label: string, command: AppointmentCommand) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', () => void mutate(command)); parent.append(b); }
+  function scrollToAccountSection() {
+    if (!revealAccountSection || !accountSection) return;
+    const target = document.getElementById(accountSection.slice(1));
+    if (target?.getClientRects().length) {
+      revealAccountSection = false;
+      target.scrollIntoView({block:'start'});
+    }
+  }
   function localIso(value: FormDataEntryValue | null) { const d = new Date(String(value)); if (!Number.isFinite(d.getTime())) throw new Error('Choose a valid time.'); return d.toISOString(); }
   async function mutate(command: AppointmentCommand) {
     if (busy) return;
@@ -110,7 +121,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   }
   async function refresh() {
     activeRefresh?.abort(); const controller = new AbortController(); activeRefresh = controller;
-    try { const data = await getAppointmentDashboard({ businessId:selectedBusiness || undefined, signal:controller.signal }); if (controller.signal.aborted) return; dashboard = data; render(dashboard); el('customer').hidden = false; status.textContent = 'Appointment management loaded. Times use this device’s timezone.'; el('booking').hidden = true;
+    try { const data = await getAppointmentDashboard({ businessId:selectedBusiness || undefined, signal:controller.signal }); if (controller.signal.aborted) return; dashboard = data; render(dashboard); el('customer').hidden = false; status.textContent = 'Appointment management loaded. Times use this device’s timezone.'; el('booking').hidden = true; scrollToAccountSection();
       if (serviceId && !selectedBusiness) { try { const { policy:p, title, priceMinor, currencyCode } = await getAppointmentPolicy(serviceId,{signal:controller.signal}); const availability = await requestAppointmentSlots({ baseUrl:location.origin, serviceListingId:serviceId, signal:controller.signal }); if (controller.signal.aborted) return;
         el('title').textContent = title; el('terms').textContent = `Service price: ${formatAppointmentAmount(priceMinor,currencyCode)}. Notice: ${p.noticeMinutes} minutes. Customer cancellation: ${p.allowCustomerCancellation ? 'allowed' : 'not allowed'}. Late cancellation: ${p.allowLateCancellation ? 'allowed' : 'not allowed'}. Rescheduling: ${p.allowReschedule ? 'allowed' : 'not allowed'}. Timely refund: ${p.refundBasisPoints / 100}%; late refund: ${p.lateRefundBasisPoints / 100}%. Late charge terms: ${p.lateCancellationChargePermitted ? p.lateCancellationChargeDisclosure : 'No late charge authorized'}. Offer expiry: ${p.offerExpiryMinutes} minutes or slot start, whichever is earlier. Refunds require review; no cancellation charges are collected.`;
         const slots = el('slots'); slots.replaceChildren(); text(slots,'Available times in the next 14 days:'); availability.slots.forEach(s => button(slots,`Request ${date(s.startsAt)}`,{ action:'book', slotId:s.id, expectedPriceMinor:priceMinor, expectedCurrencyCode:currencyCode, expectedPolicy:p })); if (!availability.slots.length) text(slots,'No times found in the next 14 days. You can join the waiting list.'); if (availability.truncated) text(slots,'Results are limited.'); el('booking').hidden = false;

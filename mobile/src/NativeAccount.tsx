@@ -130,7 +130,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
       </View>}
     {visibleScreen === 'provider' && <>
       {nativeProps ? <NativeAppointments {...nativeProps} audience="provider" /> : native && signInRow()}
-      {openRow(hi ? 'सेवा प्रदाता का समय ऑनलाइन' : 'Open provider scheduling online', '/appointments')}
+      {openRow(hi ? 'सेवा प्रदाता का समय ऑनलाइन' : 'Open provider scheduling online', '/appointments#appointment-provider')}
     </>}
     {visibleScreen === 'review' && <>
       {native && identity?.reviewerHint && <NativeModeration {...native} language={language} section="review" />}

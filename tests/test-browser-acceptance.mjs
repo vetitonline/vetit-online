@@ -49,6 +49,12 @@ for (const [name, profile] of profiles) {
       await page.getByRole('link', { name: 'Staff access' }).click();
       await page.waitForURL('**/admin/login');
       await visible(page.getByRole('heading', { name: 'Admin sign in' }));
+      await page.getByRole('link', { name: 'Account', exact: true }).click();
+      await page.getByRole('link', { name: 'Provider schedule', exact: true }).click();
+      await page.waitForURL('**/appointments#appointment-provider');
+      await page.waitForFunction(() => document.querySelector('#appointment-signin')?.getAttribute('href')?.includes('%23appointment-provider'));
+      await page.locator('#appointment-signin').click();
+      await page.waitForURL(url => url.pathname === '/login' && url.searchParams.get('next') === '/appointments#appointment-provider');
     } finally { await browser.close(); }
   });
 

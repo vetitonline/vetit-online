@@ -210,9 +210,17 @@ test('actual native App filters by dynamic species and nested categories and ret
   const detail=ui.nodes().find(n=>typeof n.type==='function'&&n.type.name==='ProductDetail');assert.equal(detail.props.product.id,product(1).id);assert.ok(f.requests.some(url=>new URL(url).searchParams.get('product')==='synthetic-feed-1'));
   detail.props.onCategory();ui.render();await settle(ui);
   assert.equal(new URL(f.requests.at(-1)).searchParams.get('category'),'dry-food');
+  assert.equal(new URL(f.requests.at(-1)).searchParams.get('animal'),'dogs');
   assert.equal(shopMenu(ui,'Categories').props.selectedSlug,'food');
   await chooseShopOption(ui,'Pets & livestock','cats');
   assert.equal(new URL(f.requests.at(-1)).searchParams.has('category'),false);
+  ui.nodes().find(node=>node.props?.accessibilityLabel==='Search products').props.onChangeText('old search');
+  ui.render();await settle(ui);
+  ui.nodes().find(node=>node.props?.testID==='tab-home').props.onPress();ui.render();await settle(ui);
+  ui.button('Explore marketplace').props.onPress();ui.render();await settle(ui);
+  const fresh = new URL(f.requests.at(-1)).searchParams;
+  assert.equal(fresh.has('q'),false);
+  assert.equal(fresh.has('animal'),false);
   assert.deepEqual(ui.openedLinks,[]);ui.unmount();
  }
 });
