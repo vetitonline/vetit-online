@@ -36,6 +36,11 @@ import SiteHeader from '../components/SiteHeader.astro';
     } catch { status.textContent = 'The saved cart cannot be reviewed. Return to the cart and check its items. / कार्ट की वस्तुओं की जाँच करें।'; return; }
     const controller = new AbortController(); active = controller; refresh.disabled = true;
     status.textContent = 'Checking current prices… / कीमतें जाँची जा रही हैं…';
+    const timeout = window.setTimeout(() => {
+      if (active !== controller) return;
+      invalidate();
+      status.textContent = 'Price check timed out. Please try again. / कीमतों की जाँच में देरी हुई। फिर कोशिश करें।';
+    }, 10000);
     try {
       const quote = await requestCheckoutQuote(input,{signal:controller.signal});
       if (controller.signal.aborted) return;
@@ -50,8 +55,18 @@ import SiteHeader from '../components/SiteHeader.astro';
       if (controller.signal.aborted) return;
       status.textContent = error instanceof QuoteClientError ? error.message : 'Price review is unavailable. Please retry.';
       signin.hidden = !(error instanceof QuoteClientError && error.status === 401);
-    } finally { if (active === controller) refresh.disabled = false; }
+    } finally {
+      window.clearTimeout(timeout);
+      if (active === controller) {
+        active = undefined;
+        refresh.disabled = false;
+      }
+    }
   });
-  window.addEventListener('storage', event => { if (event.key === 'vetit-cart-v1' || event.key === null) { invalidate(); status.textContent = 'The cart changed. Check current prices again. / कार्ट बदल गई है। कीमतें फिर जाँचें।'; } });
-  window.addEventListener('pagehide', invalidate, {once:true});
+  window.addEventListener('storage', event => { if (event.key === 'vetit-cart-v1' || event.key === null) { invalidate(); signin.hidden = true; status.textContent = 'The cart changed. Check current prices again. / कार्ट बदल गई है। कीमतें फिर जाँचें।'; } });
+  window.addEventListener('pagehide', () => {
+    invalidate();
+    signin.hidden = true;
+    status.textContent = 'Check current prices again. / कीमतें फिर जाँचें।';
+  });
 </script><style>[hidden] {display:none!important;} .checkout-review {max-width:1000px;} button {margin:12px 12px 12px 0;} article {overflow-wrap:anywhere;}</style></body></html>

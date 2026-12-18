@@ -7,9 +7,38 @@ export function NativeCheckoutReview({session,apiBaseUrl,testApiOrigin,lines,lan
  const [saved,setState]=useState({session,key,value:blank});const state=saved.session===session&&saved.key===key?saved.value:blank;
  const host=useRef<ReturnType<typeof createNativeCheckoutReview>|null>(null);
  useEffect(()=>{let active=true;try{const controller=createNativeCheckoutReview({session,apiBaseUrl,testApiOrigin,lines,render:value=>{if(active)setState({session,key,value});}});host.current=controller;const listener=AppState.addEventListener('change',value=>{if(value!=='active')controller.clear();});return()=>{active=false;listener.remove();controller.dispose();if(host.current===controller)host.current=null;};}catch{setState({session,key,value:{phase:'error',quote:null}});return()=>{active=false;};}},[session,apiBaseUrl,testApiOrigin,key]);
- return <View style={{gap:8}}><Pressable accessibilityRole="button" disabled={state.phase==='loading'||!lines.length} onPress={()=>void host.current?.run()}><Text>{language==='hi'?'मौजूदा कीमतें जाँचें':'Check current prices'}</Text></Pressable>
-  {state.phase==='loading'&&<Text>{copy.loading}</Text>}{state.phase==='signin'&&<Text>{copy.signin}</Text>}{state.phase==='error'&&<Text accessibilityRole="alert">{copy.error}</Text>}
-  {state.quote&&<><Text>{copy.subtotal}: {formatWorkspaceMoney(state.quote.subtotalMinor,'INR',language)}</Text>{state.quote.lines.map(line=><Text key={line.listingId}>{line.title} · {line.quantity} × {formatWorkspaceMoney(line.unitAmountMinor,'INR',language)}</Text>)}</>}
-  <Text>{copy.unknownTotal} {copy.unavailable}</Text>
- </View>;
+ const busy = state.phase === 'loading';
+ const disabled = busy || !lines.length;
+ const money = (amount: number) => formatWorkspaceMoney(amount, 'INR', language);
+ const checkLabel = language === 'hi' ? 'मौजूदा कीमतें जाँचें' : 'Check current prices';
+ return (
+  <View style={{gap: 12}}>
+   <Pressable
+    accessibilityRole="button"
+    accessibilityState={{busy, disabled}}
+    disabled={disabled}
+    onPress={() => void host.current?.run()}
+    style={{minHeight: 48, padding: 12, borderRadius: 12, alignItems: 'center',
+      justifyContent: 'center', backgroundColor: disabled ? '#645d70' : '#452779'}}>
+    <Text style={{color: '#fff', fontWeight: '700'}}>
+     {busy ? copy.loading : state.phase === 'error' ? copy.retry : checkLabel}
+    </Text>
+   </Pressable>
+   {state.phase === 'signin' && <Text accessibilityRole="alert">{copy.signin}</Text>}
+   {state.phase === 'error' && <Text accessibilityRole="alert">{copy.error}</Text>}
+   {state.quote && <View style={{gap: 10}}>
+    {state.quote.lines.map(line => (
+     <View key={line.listingId} style={{gap: 4, paddingBottom: 10, borderBottomWidth: 1, borderColor: '#e8e1ed'}}>
+      <Text style={{fontWeight: '700'}}>{line.title}</Text>
+      <Text>{line.sellerName}</Text>
+      <Text>{line.quantity} × {money(line.unitAmountMinor)} = {money(line.lineAmountMinor)}</Text>
+     </View>
+    ))}
+    <Text accessibilityLiveRegion="polite" style={{fontWeight: '700'}}>
+     {copy.subtotal}: {money(state.quote.subtotalMinor)}
+    </Text>
+   </View>}
+   <Text>{copy.unknownTotal} {copy.unavailable}</Text>
+  </View>
+ );
 }
