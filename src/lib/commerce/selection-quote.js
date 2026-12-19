@@ -6,9 +6,7 @@ export function selectionKey(listingId, variantId) {
   return listingId + ':' + (variantId ?? '');
 }
 
-// Only the server supplies products and their active, INR-priced variants.
-// Preserve the existing quote API until its clients support distinct variant lines.
-export function calculateSelectionQuote(cart, products) {
+export function normalizeSelectionLines(cart) {
   if (!Array.isArray(cart?.lines) || !cart.lines.length || cart.lines.length > MAX_QUOTE_LINES) {
     throw new CheckoutQuoteError('invalid_lines', 'Check the number of cart items.');
   }
@@ -20,12 +18,18 @@ export function calculateSelectionQuote(cart, products) {
     })[0].listingId;
     const key = selectionKey(listingId, variantId);
     const previous = grouped.get(key);
-    grouped.set(key, {listingId,variantId,quantity:quantity+(previous?.quantity ?? 0)});
+    const total = quantity + (previous?.quantity ?? 0);
+    normalizeQuoteLines({lines:[{listingId, quantity:total}]});
+    grouped.set(key, {listingId,quantity:total,...(variantId ? {variantId} : {})});
   }
+  return [...grouped.values()];
+}
 
+// Only the server supplies products and their active, INR-priced variants.
+export function calculateSelectionQuote(cart, products) {
   let result;
-  for (const selection of grouped.values()) {
-    const {listingId,variantId} = selection;
+  for (const selection of normalizeSelectionLines(cart)) {
+    const {listingId,variantId = null} = selection;
     const matches = products.filter(product => product.id === listingId);
     if (matches.length !== 1) throw new CheckoutQuoteError('listing_unavailable','Refresh the product.');
     const product = matches[0];

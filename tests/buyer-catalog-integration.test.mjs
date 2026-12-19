@@ -26,7 +26,7 @@ const product=n=>({id:`10000000-0000-4000-8000-${String(n).padStart(12,'0')}`,sl
 function compile(file,modules){const output=ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},reportDiagnostics:true});assert.ok(!output.diagnostics?.some(d=>d.category===ts.DiagnosticCategory.Error));const exports={};new Function('require','exports',output.outputText)(name=>{assert.ok(name in modules,`Unexpected module ${name}`);return modules[name];},exports);return exports;}
 function fixture(){
  let available=Array.from({length:60},(_,i)=>product(i+1)),state='available',taxState='available';const reads=[];
- const adapters={getProductTaxonomy:async()=>({...taxonomy,state:taxState})};
+ const adapters={getProductTaxonomy:async()=>({...taxonomy,state:taxState}),getMarketplaceProducts:async(_req,_cookies,_limit,options)=>({state,products:available.filter(item=>options.listingIds.includes(item.id))})};
  const pageAdapter={getPublicCataloguePage:async(_req,_cookies,filters)=>{reads.push({filters});
  const rows=state==='available'?contract.filterCatalogProducts(available.filter(p=>filters.productKey?p.slug===filters.productKey||p.id===filters.productKey:true),filters):[];
  const page=contract.paginateCatalogItems(rows,filters.page,filters.pageSize);return{state,products:page.items,pagination:{...page.pagination,truncated:false}};}};
@@ -305,11 +305,22 @@ test('website invalid price feedback retains bounds and agrees with the shared n
  assert.equal(result.Astro.response.status,400);assert.equal(result.priceIssue.field,'max');assert.equal(result.priceIssue.message,contract.catalogPriceRange('200','100').issue.message);assert.equal(f.reads.length,0);
 });
 
-test('variable-price native product buttons open details without claiming variant checkout',async()=>{
- const f=fixture();f.setProducts([{...product(1),priceIsFrom:true}]);const ui=mobile(f);await settle(ui);
+test('native product details add and edit separately priced variants without a web handoff',async()=>{
+ for(const OS of ['ios','android']){
+ const variants=[{id:product(2).id,label:'Small',priceMinor:500,currencyCode:'INR',active:true},{id:product(3).id,label:'Large',priceMinor:900,currencyCode:'INR',active:true}];
+ const f=fixture();f.setProducts([{...product(1),priceIsFrom:true,variants}]);const ui=mobile(f,{Platform:{OS},BackHandler:{addEventListener:()=>({remove(){}})}});await settle(ui);
  const tile=ui.nodes().find(n=>typeof n.type==='function'&&n.type.name==='ProductTile');const tree=tile.type(tile.props);
  const controls=tree.children.filter(n=>n?.type==='Pressable');const action=controls[1];assert.equal(action.props.disabled,false);assert.equal(action.children[0].children[0],'View product details');
- action.props.onPress();ui.render();await settle(ui);const detail=ui.nodes().find(n=>typeof n.type==='function'&&n.type.name==='ProductDetail');assert.equal(detail.props.product.priceIsFrom,true);assert.equal(typeof detail.props.onOpenWeb,'function');ui.unmount();
+ action.props.onPress();ui.render();await settle(ui);const detail=ui.nodes().find(n=>typeof n.type==='function'&&n.type.name==='ProductDetail');
+ const buttons=detail.type(detail.props).children.flat().filter(node=>node?.props?.accessibilityLabel?.startsWith('Add '));
+ assert.equal(buttons.length,2);
+ buttons[0].props.onPress();ui.render();buttons[1].props.onPress();ui.render();
+ ui.nodes().find(node=>node.props?.testID==='tab-cart').props.onPress();ui.render();
+ assert.ok(ui.text().includes('Small'));assert.ok(ui.text().includes('Large'));
+ const rows=ui.nodes().filter(node=>node.props?.testID==='cart-line-synthetic-feed-1');assert.equal(rows.length,2);
+ ui.nodes().find(node=>node.props?.accessibilityLabel?.includes('Remove:')&&node.props?.accessibilityLabel?.includes('Small')).props.onPress();ui.render();
+ assert.ok(!ui.text().includes('Small'));assert.ok(ui.text().includes('Large'));assert.deepEqual(ui.openedLinks,[]);ui.unmount();
+ }
 });
 
 

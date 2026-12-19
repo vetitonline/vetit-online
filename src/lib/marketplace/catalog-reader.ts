@@ -1,7 +1,7 @@
 import type {AstroCookies} from 'astro';
 import type {CatalogApiResponse} from './catalog-client.js';
 import {CATALOG_API_VERSION,paginateCatalogItems,parseCatalogParams} from './catalog-contract.js';
-import {getProductTaxonomy} from './featured-products';
+import {getMarketplaceProducts,getProductTaxonomy} from './featured-products';
 import {getPublicCataloguePage} from './catalogue-page';
 
 type ReadBody=Omit<CatalogApiResponse,'state'> & {state:CatalogApiResponse['state']|'error'|'invalid_request';message?:string};
@@ -21,5 +21,12 @@ export async function readPublicCatalog(request:Request,cookies:AstroCookies,sea
  if(params.invalid)return reply('invalid_request',400,[],undefined,'One or more catalogue filters are invalid.');
  const result=await getPublicCataloguePage(request,cookies,params);
  if(result.state==='error')return reply('error',503,[],undefined,'Catalogue is temporarily unavailable.');
+ const product = params.productKey ? result.products[0] : undefined;
+ if(product?.priceIsFrom){
+  const detail=await getMarketplaceProducts(request,cookies,1,{listingIds:[product.id],taxonomy});
+  if(detail.state!=='available')return reply('error',503,[],undefined,'Product options are temporarily unavailable.');
+  if(!detail.products[0])return reply('available',200);
+  return reply('available',200,[detail.products[0]],result.pagination);
+ }
  return reply(result.state,200,result.products,result.pagination);
 }

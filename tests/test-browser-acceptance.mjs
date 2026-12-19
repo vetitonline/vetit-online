@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { assertTestSupabaseUrl, resolveMobileApiBase } from '../src/lib/supabase/test-endpoints.js';
 
@@ -22,6 +23,51 @@ async function visible(locator) {
 }
 
 for (const [name, profile] of profiles) {
+  test(`${name}: variant cart sends separate selections for protected price review`, { timeout: 60000 }, async () => {
+    const browser = await chromium.launch({ executablePath: process.env.VETIT_BROWSER_EXECUTABLE, headless: true });
+    try {
+      const page = await browser.newPage(profile);
+      page.setDefaultTimeout(12000);
+      const listingId = '11111111-1111-4111-8111-111111111111';
+      const small = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', large = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+      // Fixture product UI with the same data attributes as the server-rendered detail.
+      await page.route(`${origin}/synthetic-variant`, route => route.fulfill({contentType:'text/html',body:`
+        <main data-cart-product data-product-id="${listingId}" data-product-title="Synthetic food">
+          <label>Product option <select data-product-variant><option value="">Choose an option</option>
+            <option value="${small}" data-option-label="Small" data-option-price="500">Small</option>
+            <option value="${large}" data-option-label="Large" data-option-price="900">Large</option>
+          </select></label>
+          <button data-add-to-cart data-option-required="true" disabled>Add to cart</button>
+        </main><script src="/synthetic-cart-script.js"></script>`}));
+      const cartScript = await readFile(new URL('../script.js', import.meta.url),'utf8');
+      await page.route(`${origin}/synthetic-cart-script.js`,route=>route.fulfill({contentType:'application/javascript',body:cartScript}));
+      await page.goto(`${origin}/synthetic-variant`);
+      const add = page.getByRole('button',{name:'Add to cart'});
+      assert.equal(await add.isDisabled(),true);
+      await page.getByLabel('Product option').selectOption(small); await add.click(); await add.click();
+      await page.getByLabel('Product option').selectOption(large); await add.click();
+      await page.goto(`${origin}/cart`);
+      await visible(page.getByRole('heading',{name:'Synthetic food · Small'}));
+      await visible(page.getByRole('heading',{name:'Synthetic food · Large'}));
+      const selections = [{listingId,variantId:small,quantity:2},{listingId,variantId:large,quantity:1}];
+      let requestBody;
+      await page.route(`${origin}/api/checkout/quote`,route=>{
+        requestBody=route.request().postDataJSON();
+        return route.fulfill({json:{apiVersion:1,state:'quote_only',marketCode:'IN',currencyCode:'INR',checkoutEnabled:false,
+          deliveryMinor:null,feesMinor:null,totalMinor:null,subtotalMinor:2100,
+          lines:selections.map((line,i)=>({...line,title:'Synthetic food',category:'Food',sellerName:'Synthetic seller',
+            currencyCode:'INR',variantLabel:i?'Large':'Small',unitAmountMinor:i?1100:500,lineAmountMinor:i?1100:1000}))}});
+      });
+      await page.getByRole('link',{name:/Review current prices/}).click();
+      await page.locator('#quote-refresh').click();
+      await page.getByRole('status').filter({ hasText: /Price review complete/ }).waitFor();
+      await visible(page.getByRole('heading',{name:'Synthetic food · Large'}));
+      assert.deepEqual(requestBody,{lines:selections});
+      assert.match(await page.locator('#quote-subtotal').textContent(),/21\.00/);
+      assert.match(await page.locator('#quote-status').textContent(),/Checkout remains unavailable/);
+    } finally { await browser.close(); }
+  });
+
   test(`${name}: vertical Shop opens species and nested product categories`, { timeout: 60000 }, async () => {
     const browser = await chromium.launch({ executablePath: process.env.VETIT_BROWSER_EXECUTABLE, headless: true });
     try {

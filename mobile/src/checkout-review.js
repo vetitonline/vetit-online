@@ -1,9 +1,9 @@
 import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
-import {normalizeQuoteLines} from '../../src/lib/commerce/checkout-quote.js';
+import {normalizeSelectionLines} from '../../src/lib/commerce/selection-quote.js';
 import {requestCheckoutQuote} from '../../src/lib/commerce/quote-client.js';
 /** Explicit read-only quote operation. No order, payment or stock reservation. */
 export function createNativeCheckoutReview({session,apiBaseUrl,testApiOrigin,lines,render,read=requestCheckoutQuote}){
- const baseUrl=resolveMobileApiBase(apiBaseUrl,testApiOrigin),input=normalizeQuoteLines({lines});
+ const baseUrl=resolveMobileApiBase(apiBaseUrl,testApiOrigin),input=normalizeSelectionLines({lines});
  let owner=session.snapshot()?.userId??null,epoch=0,disposed=false,busy=false,active;
  const clear=()=>{epoch++;active?.abort();busy=false;render({phase:'signin',quote:null});};
  const unsubscribe=session.subscribe(identity=>{const next=identity?.userId??null;if(next!==owner){const invalidate=owner!==null||next===null;owner=next;if(invalidate)clear();}});

@@ -3,6 +3,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const defaultImage =
     "https://images.unsplash.com/photo-1589924691995-400dc9ecc119?auto=format&fit=crop&w=800&q=80";
   const status = document.querySelector("[data-cart-status]");
+  const sameSelection = (item, id, variantId) => item.id === id && (item.variantId ?? null) === (variantId ?? null);
 
   function readCart() {
     try {
@@ -17,6 +18,8 @@ document.addEventListener("DOMContentLoaded", function () {
         item.quantity > 0
       ).map((item) => ({
         id: item.id,
+        variantId: typeof item.variantId === 'string' && item.variantId ? item.variantId : null,
+        variantLabel: typeof item.variantLabel === 'string' ? item.variantLabel : null,
         title: item.title,
         category: typeof item.category === "string" ? item.category : "Product",
         seller: typeof item.seller === "string" ? item.seller : "Vetit seller",
@@ -104,6 +107,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const row = document.createElement("article");
       row.className = "cart-line";
       row.dataset.productId = item.id;
+      row.dataset.variantId = item.variantId ?? '';
 
       const imageWrap = document.createElement("div");
       imageWrap.className = "product-image-wrap";
@@ -123,7 +127,7 @@ document.addEventListener("DOMContentLoaded", function () {
       seller.className = "product-seller";
       seller.textContent = item.seller;
       const title = document.createElement("h2");
-      title.textContent = item.title;
+      title.textContent = item.variantLabel ? `${item.title} · ${item.variantLabel}` : item.title;
       const price = document.createElement("p");
       price.textContent = `${formatPrice(item.pricePaise)} · Quantity ${item.quantity}`;
 
@@ -157,21 +161,36 @@ document.addEventListener("DOMContentLoaded", function () {
   renderCartPage();
 
   document.querySelectorAll("[data-add-to-cart]").forEach((button) => {
+    const card = button.closest("[data-cart-product]");
+    if (!card) return;
+    const selector = card.querySelector('[data-product-variant]');
+    const optionRequired = button.dataset.optionRequired === 'true';
+    if (optionRequired && selector) {
+      const update = () => { button.disabled = !selector.value; };
+      selector.addEventListener('change', update);
+      update();
+    }
     button.addEventListener("click", function () {
-      const card = button.closest("[data-cart-product]");
-      if (!card) return;
-
       const id = card.dataset.productId;
       const title = card.dataset.productTitle;
       if (!id || !title) return;
 
-      const rawPrice = card.dataset.productPricePaise;
+      const variantId = selector?.value || null;
+      if (optionRequired && !variantId) return;
+      const selected = variantId ? selector.selectedOptions[0] : null;
+      const rawPrice = selected ? selected.dataset.optionPrice : card.dataset.productPricePaise;
       const price = rawPrice === "" || rawPrice === undefined ? null : Number(rawPrice);
-      const existing = cart.find((item) => item.id === id);
-      if (existing) existing.quantity = Math.min(existing.quantity + 1, 99);
+      const existing = cart.find((item) => sameSelection(item, id, variantId));
+      if (!existing && cart.length >= 50) { say('The cart supports up to 50 selections.'); return; }
+      if (existing) {
+        existing.quantity = Math.min(existing.quantity + 1, 99);
+        if (Number.isSafeInteger(price) && price >= 0) existing.pricePaise = price;
+      }
       else {
         cart.push({
           id,
+          variantId,
+          variantLabel: selected?.dataset.optionLabel || null,
           title,
           category: card.dataset.productCategory || "Product",
           seller: card.dataset.productSeller || "Vetit seller",
@@ -194,11 +213,11 @@ document.addEventListener("DOMContentLoaded", function () {
     const row = button?.closest("[data-product-id]");
     if (!button || !row) return;
 
-    const item = cart.find((entry) => entry.id === row.dataset.productId);
+    const item = cart.find((entry) => sameSelection(entry, row.dataset.productId, row.dataset.variantId || null));
     if (!item) return;
     const action = button.dataset.cartAction;
     if (action === "remove" || (action === "decrease" && item.quantity === 1)) {
-      cart = cart.filter((entry) => entry.id !== item.id);
+      cart = cart.filter((entry) => !sameSelection(entry, item.id, item.variantId));
     } else if (action === "decrease") {
       item.quantity -= 1;
     } else if (action === "increase") {

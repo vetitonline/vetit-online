@@ -72,7 +72,8 @@ function ProductTile({ product, onPress, onAdd }: { product: FeaturedProduct; on
   </View>;
 }
 
-function ProductDetail({ product, onBack, onAdd, onCategory, onOpenWeb }: { product: FeaturedProduct; onBack: () => void; onAdd: () => void; onCategory:()=>void;onOpenWeb:(path:string)=>void }) {
+function ProductDetail({ product, onBack, onAdd, onCategory }: { product: FeaturedProduct; onBack: () => void; onAdd: (variantId?:string) => void; onCategory:()=>void }) {
+  const options = product.variants?.filter(option => canAddPreviewProduct(product, option.id)) ?? [];
   return <View>
     <Pressable onPress={onBack}><Text style={styles.backLink}>‹ Back to browsing</Text></Pressable>
     <ProductPhoto uri={product.imageUrl} testID={`product-photo-${product.slug}`} style={styles.detailImage} fallbackStyle={styles.imageFallback} label={product.imageAlt || product.title} fallback={`${product.category} · Seller photo unavailable`} />
@@ -81,10 +82,15 @@ function ProductDetail({ product, onBack, onAdd, onCategory, onOpenWeb }: { prod
     <Text style={styles.sellerName}>{product.sellerName}</Text>
     <Text style={styles.productPrice}>{money(product)}</Text>
     <Text style={styles.description}>{product.description || 'Product details have not been provided.'}</Text>
-    <Pressable disabled={!product.priceIsFrom && !canAddPreviewProduct(product)} onPress={product.priceIsFrom ? () => onOpenWeb(`/products/${encodeURIComponent(product.slug || product.id)}`) : onAdd} style={[styles.primaryButton, !product.priceIsFrom && !canAddPreviewProduct(product) && styles.buttonDisabled]}>
-      <Text style={styles.primaryButtonText}>{product.priceIsFrom ? 'View product on website' : !canAddPreviewProduct(product) ? 'Price unavailable' : 'Add to cart'}</Text>
-    </Pressable>
-    {product.priceIsFrom && <Text style={styles.note}>Variant selection is not available in the mobile preview yet.</Text>}
+    {options.length > 0 && <Text accessibilityRole="header" style={styles.sectionTitle}>Choose an option</Text>}
+    {options.map(option => <Pressable key={option.id} accessibilityRole="button" accessibilityLabel={`Add ${option.label} to cart`}
+      onPress={() => onAdd(option.id)} style={styles.secondaryButton}>
+      <Text style={styles.secondaryButtonText}>{option.label} · {currency.format(option.priceMinor / 100)} · Add to cart</Text>
+    </Pressable>)}
+    {!product.priceIsFrom && <Pressable accessibilityRole="button" disabled={!canAddPreviewProduct(product)} onPress={() => onAdd()} style={[styles.primaryButton, !canAddPreviewProduct(product) && styles.buttonDisabled]}>
+      <Text style={styles.primaryButtonText}>{canAddPreviewProduct(product) ? 'Add to cart' : 'Price unavailable'}</Text>
+    </Pressable>}
+    {product.priceIsFrom && !options.length && <Text style={styles.note}>No priced options are available.</Text>}
   </View>;
 }
 
@@ -265,13 +271,14 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     if (product.species.includes(animalSlug)) setAnimalSlug(animalSlug);
     setCategorySlug(product.categorySlug); setTab('shop'); setDetailKey(null);
   };
-  const addToCart = (product: FeaturedProduct) => {
-    if (!canAddPreviewProduct(product)) return;
-    if (cart.length >= 50 && !cart.some(line => line.product.id === product.id)) { setCartMessage(language === 'hi' ? 'कार्ट में अधिकतम 50 उत्पाद रख सकते हैं।' : 'The preview cart supports up to 50 products.'); return; }
-    if (cart.some(line => line.product.id === product.id && line.quantity >= 99)) { setCartMessage(language === 'hi' ? 'अधिकतम मात्रा 99 है।' : 'Maximum quantity is 99.'); return; }
+  const addToCart = (product: FeaturedProduct, variantId?:string) => {
+    if (!canAddPreviewProduct(product,variantId)) return;
+    const matchingLine = cart.find(line => line.product.id === product.id && line.variant?.id === variantId);
+    if (cart.length >= 50 && !matchingLine) { setCartMessage(language === 'hi' ? 'कार्ट में अधिकतम 50 उत्पाद रख सकते हैं।' : 'The preview cart supports up to 50 selections.'); return; }
+    if (matchingLine && matchingLine.quantity >= 99) { setCartMessage(language === 'hi' ? 'अधिकतम मात्रा 99 है।' : 'Maximum quantity is 99.'); return; }
     setCartMessage(language === 'hi' ? 'उत्पाद स्थानीय कार्ट में जोड़ा गया।' : 'Product added to the local preview cart.');
     setCart((current) => {
-      try { return changePreviewCart(current,{action:'add',product}); }
+      try { return changePreviewCart(current,{action:'add',product,variantId}); }
       catch { return current; }
     });
   };
@@ -368,20 +375,21 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     {cart.length === 0 ? <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Your cart is empty</Text><Pressable onPress={() => setTab('shop')}><Text style={styles.inlineLink}>Browse products</Text></Pressable></View> : <>
       {cart.map((line) => {
         const lineTotal = previewCartSubtotal([line]);
-        return <View key={line.product.id} testID={`cart-line-${line.product.slug}`} style={styles.cartLine}>
-        <View style={styles.cartLineText}><Text style={styles.productTitle}>{line.product.title}</Text><Text style={styles.muted}>{money(line.product)} × {line.quantity} = {lineTotal === null ? '—' : formatWorkspaceMoney(lineTotal,'INR',language)}</Text>
+        const lineTitle = line.variant ? `${line.product.title} · ${line.variant.label}` : line.product.title;
+        return <View key={`${line.product.id}:${line.variant?.id ?? ''}`} testID={`cart-line-${line.product.slug}`} style={styles.cartLine}>
+        <View style={styles.cartLineText}><Text style={styles.productTitle}>{lineTitle}</Text><Text style={styles.muted}>{line.variant ? currency.format(line.variant.priceMinor / 100) : money(line.product)} × {line.quantity} = {lineTotal === null ? '—' : formatWorkspaceMoney(lineTotal,'INR',language)}</Text>
           <View style={styles.filterRow}>
-            <Pressable style={styles.cartStep} disabled={line.quantity <= 1} accessibilityRole="button" accessibilityLabel={`${copy.decrease}: ${line.product.title}`} onPress={() => { setCartMessage(''); setCart(items => changePreviewCart(items,{action:'quantity',id:line.product.id,quantity:line.quantity-1})); }}><Text style={line.quantity <= 1 ? styles.disabledLink : styles.inlineLink}>−</Text></Pressable>
+            <Pressable style={styles.cartStep} disabled={line.quantity <= 1} accessibilityRole="button" accessibilityLabel={`${copy.decrease}: ${lineTitle}`} onPress={() => { setCartMessage(''); setCart(items => changePreviewCart(items,{action:'quantity',id:line.product.id,variantId:line.variant?.id,quantity:line.quantity-1})); }}><Text style={line.quantity <= 1 ? styles.disabledLink : styles.inlineLink}>−</Text></Pressable>
             <Text accessibilityLiveRegion="polite" style={styles.productTitle}>{copy.qty} {line.quantity}</Text>
-            <Pressable style={styles.cartStep} disabled={line.quantity >= 99} accessibilityRole="button" accessibilityLabel={`${copy.increase}: ${line.product.title}`} onPress={() => { setCartMessage(''); setCart(items => changePreviewCart(items,{action:'quantity',id:line.product.id,quantity:line.quantity+1})); }}><Text style={line.quantity >= 99 ? styles.disabledLink : styles.inlineLink}>＋</Text></Pressable>
+            <Pressable style={styles.cartStep} disabled={line.quantity >= 99} accessibilityRole="button" accessibilityLabel={`${copy.increase}: ${lineTitle}`} onPress={() => { setCartMessage(''); setCart(items => changePreviewCart(items,{action:'quantity',id:line.product.id,variantId:line.variant?.id,quantity:line.quantity+1})); }}><Text style={line.quantity >= 99 ? styles.disabledLink : styles.inlineLink}>＋</Text></Pressable>
           </View>
         </View>
-        <Pressable style={styles.cartRemove} accessibilityRole="button" accessibilityLabel={`${copy.remove}: ${line.product.title}`} onPress={() => { setCartMessage(''); setCart(items => changePreviewCart(items,{action:'remove',id:line.product.id})); }}><Text style={styles.inlineLink}>{copy.remove}</Text></Pressable>
+        <Pressable style={styles.cartRemove} accessibilityRole="button" accessibilityLabel={`${copy.remove}: ${lineTitle}`} onPress={() => { setCartMessage(''); setCart(items => changePreviewCart(items,{action:'remove',id:line.product.id,variantId:line.variant?.id})); }}><Text style={styles.inlineLink}>{copy.remove}</Text></Pressable>
       </View>;
       })}
       <Text accessibilityLiveRegion="polite" style={styles.productPrice}>{copy.subtotal}: {cartTotal === null ? '—' : formatWorkspaceMoney(cartTotal,'INR',language)}</Text>
       <Text style={styles.note}>{copy.unknownTotal} {copy.unavailable}</Text>
-      {nativeModeration&&<NativeCheckoutReview session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} lines={cart.map(line=>({listingId:line.product.id,quantity:line.quantity}))} language={language}/>}
+      {nativeModeration&&<NativeCheckoutReview session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} lines={cart.map(line=>({listingId:line.product.id,variantId:line.variant?.id,quantity:line.quantity}))} language={language}/>}
       <Pressable disabled style={[styles.primaryButton,styles.buttonDisabled]} accessibilityRole="button" accessibilityState={{disabled:true}}><Text style={styles.primaryButtonText}>{copy.checkout}</Text></Pressable>
       <Pressable onPress={() => setCart([])} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Clear preview cart</Text></Pressable>
     </>}
@@ -431,7 +439,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     <ScrollView contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
       {webHandoff&&<View style={styles.emptyBox} accessibilityLiveRegion="polite"><Text style={styles.emptyTitle}>{webHandoff.failed?'Website could not be opened':'Opening Vetit Online…'}</Text><Text style={styles.muted}>{webHandoff.secureRequired?'Account pages require a secure HTTPS Test website.':webHandoff.failed?'Check that a browser is available, then retry. Your catalogue filters and local preview cart are unchanged. Browser sign-in is separate from the app.':'Your browser may ask you to sign in separately.'}</Text>{webHandoff.failed&&<>{!webHandoff.secureRequired&&<Pressable accessibilityRole="button" onPress={()=>void openWeb(webHandoff.path)}><Text style={styles.inlineLink}>Retry opening website</Text></Pressable>}<Pressable accessibilityRole="button" onPress={()=>setWebHandoff(null)}><Text style={styles.inlineLink}>Stay in app</Text></Pressable></>}</View>}
       {!!cartMessage && <Text style={styles.note} accessibilityLiveRegion="polite">{cartMessage}</Text>}
-      {detailKey ? detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} onOpenWeb={path=>void openWeb(path)} onBack={() => setDetailKey(null)} onAdd={() => addToCart(selectedProduct)} onCategory={() => browseProductCategory(selectedProduct)} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
+      {detailKey ? detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} onBack={() => setDetailKey(null)} onAdd={variantId => addToCart(selectedProduct,variantId)} onCategory={() => browseProductCategory(selectedProduct)} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
         : tab === 'home' ? renderHome() : tab === 'shop' ? renderShop() : tab === 'cart' ? renderCart() : tab === 'services' ? renderServices()
         : <NativeAccount screen={accountScreen} onNavigate={next => { setWebHandoff(null); setAccountScreen(next); }}
           native={nativeModeration} moderation={moderation} apiOrigin={API_BASE_URL} webOrigin={WEB_BASE_URL}

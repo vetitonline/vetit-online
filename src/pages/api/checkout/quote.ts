@@ -1,7 +1,8 @@
 import type { APIRoute } from 'astro';
 import { readBoundedBody, RequestTooLargeError } from '../../../lib/api/read-bounded-body';
 import type { QuoteRequestLine } from '../../../lib/commerce/checkout-quote.js';
-import { calculateCheckoutQuote, CheckoutQuoteError, normalizeQuoteLines } from '../../../lib/commerce/checkout-quote.js';
+import { CheckoutQuoteError } from '../../../lib/commerce/checkout-quote.js';
+import { calculateSelectionQuote, normalizeSelectionLines } from '../../../lib/commerce/selection-quote.js';
 import { getMarketplaceProducts } from '../../../lib/marketplace/featured-products';
 import { authenticateApiRequest } from '../../../lib/supabase/api-auth';
 
@@ -33,7 +34,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
 
   let lines: QuoteRequestLine[];
   try {
-    lines = normalizeQuoteLines(body);
+    lines = normalizeSelectionLines(body);
   } catch (error) {
     if (error instanceof CheckoutQuoteError) return json({ state: 'invalid_request', code: error.code, message: error.message }, 400);
     return json({ state: 'invalid_request', message: 'Cart lines are invalid.' }, 400);
@@ -44,14 +45,15 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     if (auth.state === 'unavailable') return json({ state: 'unavailable', message: 'Marketplace quoting is temporarily unavailable.' }, 503);
     if (auth.state !== 'authenticated') return json({ state: 'unauthorized', message: 'Sign in to request a cart quote.' }, 401);
 
-    const catalogue = await getMarketplaceProducts(request, cookies, lines.length, {
+    const listingIds = [...new Set(lines.map((line) => line.listingId))];
+    const catalogue = await getMarketplaceProducts(request, cookies, listingIds.length, {
       marketCode: 'IN',
-      listingIds: lines.map((line) => line.listingId),
+      listingIds,
     });
     if (catalogue.state !== 'available') {
       return json({ state: 'unavailable', message: 'Marketplace quoting is temporarily unavailable.' }, 503);
     }
-    const quote = calculateCheckoutQuote(lines, catalogue.products);
+    const quote = calculateSelectionQuote({lines}, catalogue.products);
     return json({ ...quote, apiVersion: 1 }, 200);
   } catch (error) {
     if (error instanceof CheckoutQuoteError) {

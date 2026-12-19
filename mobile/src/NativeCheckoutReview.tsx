@@ -28,8 +28,9 @@ export function NativeCheckoutReview({session,apiBaseUrl,testApiOrigin,lines,lan
    {state.phase === 'error' && <Text accessibilityRole="alert">{copy.error}</Text>}
    {state.quote && <View style={{gap: 10}}>
     {state.quote.lines.map(line => (
-     <View key={line.listingId} style={{gap: 4, paddingBottom: 10, borderBottomWidth: 1, borderColor: '#e8e1ed'}}>
+     <View key={`${line.listingId}:${line.variantId ?? ''}`} style={{gap: 4, paddingBottom: 10, borderBottomWidth: 1, borderColor: '#e8e1ed'}}>
       <Text style={{fontWeight: '700'}}>{line.title}</Text>
+      {line.variantLabel && <Text>{line.variantLabel}</Text>}
       <Text>{line.sellerName}</Text>
       <Text>{line.quantity} × {money(line.unitAmountMinor)} = {money(line.lineAmountMinor)}</Text>
      </View>

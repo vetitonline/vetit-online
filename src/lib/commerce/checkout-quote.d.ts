@@ -1,4 +1,4 @@
-export type QuoteRequestLine = { listingId: string; quantity: number };
+export type QuoteRequestLine = { listingId: string; quantity: number; variantId?: string | null };
 export type QuoteRequest = { lines: QuoteRequestLine[] };
 export type CheckoutQuoteLine = QuoteRequestLine & {
   title: string;
@@ -7,6 +7,7 @@ export type CheckoutQuoteLine = QuoteRequestLine & {
   unitAmountMinor: number;
   lineAmountMinor: number;
   currencyCode: 'INR';
+  variantLabel?: string | null;
 };
 export type CheckoutQuote = {
   state: 'quote_only';

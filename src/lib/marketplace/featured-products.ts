@@ -98,7 +98,7 @@ export async function getMarketplaceProducts(
       supabase.from("categories").select("id, slug, name, moderation_status").in("id", categoryIds).in("kind", ["product", "both"]).eq("moderation_status", "active"),
       supabase.from("businesses").select("id, display_name, is_active, archived_at, verification_status").in("id", businessIds).eq("is_active", true).is("archived_at", null).eq("verification_status", "verified"),
       supabase.from("listing_prices").select("listing_id, product_variant_id, amount_minor, currency_code, valid_from").in("listing_id", listingIds).eq("market_code", marketCode).eq("currency_code", market.currency_code).eq("status", "active").lte("valid_from", now).or(`valid_to.is.null,valid_to.gt.${now}`).order("valid_from", { ascending: false }),
-      supabase.from("product_variants").select("id, listing_id, active_status").in("listing_id", listingIds).eq("active_status", true),
+      supabase.from("product_variants").select("id, listing_id, active_status, option_attributes").in("listing_id", listingIds).eq("active_status", true),
       supabase.from("listing_images").select("listing_id, storage_object_path, alt_text, sort_order, visibility_status").in("listing_id", listingIds).eq("visibility_status", "visible").order("sort_order", { ascending: true }),
       supabase.from("listing_markets").select("listing_id").in("listing_id", listingIds).eq("market_code", marketCode).eq("availability_status", "available").eq("compliance_status", "approved"),
       supabase.from("listing_species").select("listing_id, species_id").in("listing_id", listingIds),
@@ -114,7 +114,7 @@ export async function getMarketplaceProducts(
     if (taxonomy.state === "error") throw new Error("Product taxonomy is unavailable.");
     const categoriesById = new Map((categories ?? []).map((category) => [category.id, category]));
     const businessesById = new Map((businesses ?? []).map((business) => [business.id, business]));
-    const activeVariantIds = new Set((variants ?? []).map((variant) => variant.id));
+    const activeVariants = new Map((variants ?? []).map((variant) => [variant.id, variant]));
     type CurrentPrice = NonNullable<typeof prices>[number];
     const priceCandidatesByListing = new Map<string, { base: CurrentPrice | null; variants: Map<string, CurrentPrice> }>();
     for (const price of prices ?? []) {
@@ -125,7 +125,7 @@ export async function getMarketplaceProducts(
       }
       if (price.product_variant_id === null) {
         if (!candidates.base || price.valid_from > candidates.base.valid_from) candidates.base = price;
-      } else if (activeVariantIds.has(price.product_variant_id)) {
+      } else if (activeVariants.get(price.product_variant_id)?.listing_id === price.listing_id) {
         const previous = candidates.variants.get(price.product_variant_id);
         if (!previous || price.valid_from > previous.valid_from) candidates.variants.set(price.product_variant_id, price);
       }
@@ -150,6 +150,14 @@ export async function getMarketplaceProducts(
         ? [...priceCandidates.variants.values()].sort((a, b) => a.amount_minor - b.amount_minor)[0] ?? null
         : null;
       const price = priceCandidates?.base ?? variantPrice;
+      const pricedOptions = [...(priceCandidates?.variants ?? [])].flatMap(([id, current]) => {
+        const attributes = activeVariants.get(id)?.option_attributes;
+        const label = attributes && typeof attributes === 'object' && !Array.isArray(attributes)
+          ? Object.entries(attributes).filter(([, value]) => typeof value === 'string' && value.trim())
+            .map(([name, value]) => `${name}: ${value}`).join(' · ') : '';
+        return label && label.length <= 1000 && Number.isSafeInteger(current.amount_minor) && current.amount_minor > 0
+          ? [{id, label, priceMinor: current.amount_minor, currencyCode: current.currency_code, active: true as const}] : [];
+      });
       const image = imageByListing.get(row.id);
       if (!category || !business || !marketListingIds.has(row.id)) return null;
       const categorySpecies = taxonomy.categories.find((item) => item.id === category.id)?.species ?? [];
@@ -182,6 +190,7 @@ export async function getMarketplaceProducts(
         currencyCode: price?.currency_code ?? market.currency_code,
         imageUrl,
         imageAlt: imageUrl ? image?.alt_text ?? null : null,
+        variants: pricedOptions,
       } satisfies FeaturedProduct;
     }));
     const products = mappedProducts.filter((product): product is FeaturedProduct => product !== null);

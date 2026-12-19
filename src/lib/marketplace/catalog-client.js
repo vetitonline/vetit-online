@@ -53,6 +53,13 @@ function isCatalogProduct(value) {
     && Array.isArray(value.species) && value.species.every((species) => typeof species === 'string')
     && (value.priceMinor === null || (Number.isSafeInteger(value.priceMinor) && value.priceMinor >= 0))
     && typeof value.priceIsFrom === 'boolean' && typeof value.currencyCode === 'string'
+    && (value.variants === undefined || (Array.isArray(value.variants)
+      && new Set(value.variants.map(option => option?.id)).size === value.variants.length
+      && value.variants.every(option => option && typeof option.id === 'string'
+        && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(option.id)
+        && typeof option.label === 'string' && option.label.trim() && option.label.length <= 1000
+        && option.active === true && option.currencyCode === value.currencyCode
+        && Number.isSafeInteger(option.priceMinor) && option.priceMinor > 0)))
     && (value.imageUrl === null || typeof value.imageUrl === 'string')
     && (value.imageAlt === null || typeof value.imageAlt === 'string');
 }

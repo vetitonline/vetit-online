@@ -1,4 +1,5 @@
 /** Cross-platform catalogue data contracts. Keep server-only Supabase code out of this module. */
+export type ProductVariant = { id: string; label: string; priceMinor: number; currencyCode: string; active: true };
 export type FeaturedProduct = {
   id: string;
   slug: string;
@@ -15,6 +16,7 @@ export type FeaturedProduct = {
   currencyCode: string;
   imageUrl: string | null;
   imageAlt: string | null;
+  variants?: ProductVariant[];
 };
 
 export type ProductCategory = {

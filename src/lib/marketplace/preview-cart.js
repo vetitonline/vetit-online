@@ -1,22 +1,27 @@
-export function canAddPreviewProduct(product) {
-  return Boolean(product && typeof product.id === 'string' && product.id && !product.priceIsFrom && product.currencyCode === 'INR' && Number.isSafeInteger(product.priceMinor) && product.priceMinor > 0);
+export function canAddPreviewProduct(product, variantId) {
+  if (!product || typeof product.id !== 'string' || !product.id) return false;
+  const price = variantId ? product.variants?.find(option => option.id === variantId && option.active === true) : !product.priceIsFrom && product;
+  return Boolean(price && price.currencyCode === 'INR' && Number.isSafeInteger(price.priceMinor) && price.priceMinor > 0);
 }
-export function changePreviewCart(lines, { action, product, id, quantity }) {
-  if (action === 'remove') return lines.filter(line => line.product.id !== id);
+export function changePreviewCart(lines, { action, product, id, quantity, variantId }) {
+  const matches = line => line.product.id === (action === 'add' ? product.id : id) && (line.variant?.id ?? null) === (variantId ?? null);
+  if (action === 'remove') return lines.filter(line => !matches(line));
   if (action === 'quantity') {
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) throw new Error('Choose a quantity from 1 to 99.');
-    return lines.map(line => line.product.id === id ? { ...line, quantity } : line);
+    return lines.map(line => matches(line) ? { ...line, quantity } : line);
   }
-  if (action !== 'add' || !canAddPreviewProduct(product)) throw new Error('Choose a product with a confirmed INR price; variant options must be selected online.');
-  const existing = lines.find(line => line.product.id === product.id);
+  if (action !== 'add' || !canAddPreviewProduct(product, variantId)) throw new Error('Choose an available option with an INR price.');
+  const variant = variantId ? product.variants.find(option => option.id === variantId) : undefined;
+  const existing = lines.find(matches);
   if (!existing && lines.length >= 50) throw new Error('The preview cart supports up to 50 products.');
-  return existing ? lines.map(line => line.product.id === product.id ? { product, quantity: Math.min(99, line.quantity + 1) } : line) : [...lines, { product, quantity: 1 }];
+  const selected = {product, ...(variant ? {variant} : {})};
+  return existing ? lines.map(line => matches(line) ? { ...selected, quantity: Math.min(99, line.quantity + 1) } : line) : [...lines, { ...selected, quantity: 1 }];
 }
 export function previewCartSubtotal(lines) {
   let total = 0;
   for (const line of lines) {
-    if (!canAddPreviewProduct(line.product) || !Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 99) return null;
-    total += line.product.priceMinor * line.quantity;
+    if (!canAddPreviewProduct(line.product, line.variant?.id) || !Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 99) return null;
+    total += (line.variant?.priceMinor ?? line.product.priceMinor) * line.quantity;
     if (!Number.isSafeInteger(total)) return null;
   }
   return total;
