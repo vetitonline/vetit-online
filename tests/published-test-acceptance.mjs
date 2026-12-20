@@ -14,6 +14,9 @@ assert.ok(new URL(baseUrl).protocol === 'http:' || baseUrl === 'https://vetit-na
   'Run against the local or LAN Astro Test server or the isolated Native Test API');
 const fixtureSlug = process.env.VETIT_TEST_PRODUCT_SLUG;
 assert.match(fixtureSlug ?? '', /^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Set the published Test product slug');
+const expectVariants = process.env.VETIT_TEST_PRODUCT_MODE === 'two-variants';
+assert.ok(expectVariants || !process.env.VETIT_TEST_PRODUCT_MODE || process.env.VETIT_TEST_PRODUCT_MODE === 'fixed',
+  'Use fixed or two-variants for VETIT_TEST_PRODUCT_MODE');
 const serviceTitle = process.env.VETIT_TEST_SERVICE_TITLE ?? 'Test Vet Consultation';
 const fetchImpl = (url, init) => {
   assert.equal(new URL(url).origin, baseUrl, 'Acceptance requests must stay on the selected Test API');
@@ -27,7 +30,16 @@ test('published Test product is browsable, priced and has a downloadable seller 
   const product = detail.products.find(item => item.slug === fixtureSlug);
   assert.ok(product, 'Expected published Test product is missing');
   assert.equal(product.currencyCode, 'INR');
-  assert.ok(product.priceMinor > 0 && !product.priceIsFrom, 'A fixed INR price is required for the cart flow');
+  assert.ok(product.priceMinor > 0, 'A current INR price is required');
+  assert.equal(product.priceIsFrom, expectVariants);
+  if (expectVariants) {
+    assert.equal(product.variants?.length, 2, 'Expected exactly two active priced variants');
+    assert.equal(new Set(product.variants.map(variant => variant.id)).size, 2);
+    assert.equal(new Set(product.variants.map(variant => variant.label)).size, 2);
+    assert.equal(new Set(product.variants.map(variant => variant.priceMinor)).size, 2);
+    assert.equal(product.priceMinor, Math.min(...product.variants.map(variant => variant.priceMinor)));
+    assert.ok(product.variants.every(variant => variant.active && variant.currencyCode === 'INR'));
+  }
   assert.ok(product.species.length, 'Product must be linked to an animal');
   assert.ok(product.categorySlug, 'Product must be linked to a catalogue category');
 

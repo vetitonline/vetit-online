@@ -1,0 +1,31 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import { authenticateApiRequest } from '../../lib/supabase/api-auth';
+import { readAdminOrders } from '../../lib/commerce/admin-orders.js';
+import { formatWorkspaceMoney } from '../../lib/marketplace/workspace-copy.js';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('Vary', 'Cookie, Authorization');
+const result = await readAdminOrders(await authenticateApiRequest(Astro.request, Astro.cookies));
+if (result.state === 'unauthenticated') return Astro.redirect('/admin/login', 302);
+if (result.state === 'forbidden') Astro.response.status = 403;
+if (result.state === 'unavailable') Astro.response.status = 503;
+---
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Order overview | Vetit Admin</title></head>
+<body><div class="page-shell"><SiteHeader adminMode />
+  <main class="product-showcase admin-page">
+    <a href="/admin">Marketplace controls</a>
+    <h1>Order overview</h1>
+    {result.state === 'forbidden' ? <p>Administrator access is required.</p>
+      : result.state === 'unavailable' ? <p>Order overview is currently unavailable. <a href="/admin/orders">Try again</a></p>
+      : <>
+        {!result.orders.length && <p>No orders recorded.</p>}
+        {result.more && <p>Showing the 25 most recent orders.</p>}
+        {result.orders.length > 0 && <ul>{result.orders.map(order => <li>
+          <strong>{order.id}</strong> · {order.orderStatus.replaceAll('_',' ')} · {order.market} · {formatWorkspaceMoney(order.totalMinor, order.currency)} · <time datetime={order.createdAt}>{order.createdAt.slice(0,10)} UTC</time>
+        </li>)}</ul>}
+      </>}
+  </main>
+</div></body></html>
