@@ -61,3 +61,36 @@ test('authoritative checkout preflight compares the quote with seller stock with
   await reservations.cancel({attemptId,buyer:uuid()});
   assert.deepEqual(calls.at(-1).params,[attemptId,buyer]);
 });
+
+test('authoritative order confirmation uses only the server-bound buyer and reservation attempt', async () => {
+  const buyer=uuid(),attemptId=uuid(),orderId=uuid(),calls=[];
+  const db={async query(sql,params){calls.push({sql,params});return {rows:[{id:orderId}]};}};
+  const readCatalogue=()=>{throw Error('Order confirmation must use the reserved quote');};
+  assert.throws(()=>createAuthoritativeReservations({db,auth:{state:'unauthenticated'},readCatalogue}),/Verified buyer/);
+  const checkout=createAuthoritativeReservations({db,auth:{state:'authenticated',user:{id:buyer}},readCatalogue});
+  await assert.rejects(checkout.placeOrder({attemptId:'invalid'}),/Invalid checkout attempt/);
+  assert.equal(calls.length,0);
+  const forged={attemptId:attemptId.toUpperCase(),buyer:uuid(),quote:{unitPaise:1},lines:[],payment:{amount:1}};
+  assert.deepEqual(await checkout.placeOrder(forged),{orderId});
+  assert.deepEqual(await checkout.placeOrder(forged),{orderId});
+  assert.deepEqual(calls,Array.from({length:2},()=>({
+    sql:'select vetit_stock.confirm_authoritative($1,$2) as id',params:[attemptId,buyer]
+  })));
+  db.query=async()=>{throw Error('Hold unavailable');};
+  await assert.rejects(checkout.placeOrder(forged),/Hold unavailable/);
+});
+
+test('authoritative quote fails closed on duplicate inventory IDs or nonpositive prices',async()=>{
+  const id=uuid(),seller=uuid(),a=uuid(),b=uuid(),sku=uuid();
+  const product={id,title:'Feed',category:'Food',sellerName:'Seller',priceIsFrom:true,
+    priceMinor:800,currencyCode:'INR',variants:[a,b].map(variant=>({
+      id:variant,label:'Pack',active:true,priceMinor:800,currencyCode:'INR'
+    }))};
+  const row=variant=>({listing:id,variant,seller,sku,title:'Feed',unit_paise:'800',available:10});
+  const prepare=(rows,variants=[a,b],p=product)=>prepareAuthoritativeCheckout(
+    {query:async()=>({rows})},{lines:variants.map(variantId=>({listingId:id,variantId,quantity:1}))},
+    [p],new Map([[id,seller]]));
+  await assert.rejects(prepare([row(a),row(b)]),/Refresh catalogue and inventory/);
+  const zero={...product,variants:[{...product.variants[0],priceMinor:0}]};
+  await assert.rejects(prepare([{...row(a),unit_paise:'0'}],[a],zero),/Refresh catalogue and inventory/);
+});
