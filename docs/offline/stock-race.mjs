@@ -45,6 +45,7 @@ try {
   console.log(outcome,'passed');
  }
  await a.query(sql('order-transaction.sql'));
+ await a.query(sql('buyer-checkout.test.sql'));
  await testOrders(a,b);
  await testCatalogueStock(a);
 } finally {await Promise.allSettled([a.end(),b.end()]);}

@@ -32,6 +32,45 @@ create table vetit_stock.order_items (
 );
 revoke all on vetit_stock.offers,vetit_stock.orders,vetit_stock.order_items from public;
 
+alter table vetit_stock.holds add column accepted_quote jsonb;
+
+create function vetit_stock.locked_order_quote(p_attempt uuid,p_basket jsonb)
+returns jsonb language plpgsql security invoker set search_path=pg_catalog as $$
+declare
+  current_quote jsonb;
+  subtotal numeric;
+begin
+  perform o.sku from vetit_stock.lines l join vetit_stock.offers o using(sku)
+    where l.attempt=p_attempt order by o.sku for share of o;
+  select jsonb_object_agg(o.sku::text,jsonb_build_object(
+      'listing',o.listing,'variant',o.variant,'seller',o.seller,
+      'qty',l.qty,'unitPaise',o.unit_paise)), sum(l.qty::numeric*o.unit_paise)
+    into current_quote,subtotal from vetit_stock.lines l join vetit_stock.offers o using(sku)
+    where l.attempt=p_attempt and o.eligible;
+  if current_quote is null or (select count(*) from jsonb_object_keys(current_quote)) <>
+       (select count(*) from jsonb_object_keys(p_basket)) or subtotal>9007199254740991 then
+    raise exception 'Refresh quote';
+  end if;
+  return current_quote;
+end $$;
+
+-- Reservation and accepted-price binding either both succeed or both roll back.
+create function vetit_stock.reserve_order(p_attempt uuid,p_buyer uuid,p_basket jsonb,p_quote jsonb)
+returns timestamptz language plpgsql security invoker set search_path=pg_catalog as $$
+declare
+  deadline timestamptz;
+  saved_quote jsonb;
+begin
+  deadline:=vetit_stock.reserve(p_attempt,p_buyer,p_basket);
+  select accepted_quote into strict saved_quote from vetit_stock.holds where attempt=p_attempt;
+  if vetit_stock.locked_order_quote(p_attempt,p_basket) is distinct from p_quote or
+     (saved_quote is not null and saved_quote is distinct from p_quote) then raise exception 'Refresh quote'; end if;
+  if saved_quote is null then
+    update vetit_stock.holds set accepted_quote=p_quote where attempt=p_attempt;
+  end if;
+  return deadline;
+end $$;
+
 -- The server binds the buyer to an authenticated session. The accepted quote
 -- is only an equality check. All saved values come from locked database rows.
 create function vetit_stock.place_order(p_attempt uuid,p_buyer uuid,p_quote jsonb)
@@ -42,7 +81,6 @@ declare
   current_quote jsonb;
   subtotal numeric;
   order_key uuid;
-  locked_count integer;
 begin
   select * into h from vetit_stock.holds
     where attempt=p_attempt and buyer=p_buyer for update;
@@ -54,23 +92,10 @@ begin
   end if;
   if h.state<>'held' or h.expires_at<=clock_timestamp() then raise exception 'Hold unavailable'; end if;
 
-  perform o.sku from vetit_stock.lines l join vetit_stock.offers o using(sku)
-    where l.attempt=p_attempt order by o.sku for share of o;
-  get diagnostics locked_count = row_count;
-  if locked_count<>(select count(*) from jsonb_object_keys(h.basket)) then
-    raise exception 'Refresh quote';
-  end if;
-  select jsonb_object_agg(o.sku::text,jsonb_build_object(
-      'listing',o.listing,'variant',o.variant,'seller',o.seller,
-      'qty',l.qty,'unitPaise',o.unit_paise)),
-    sum(l.qty::numeric*o.unit_paise)
-  into current_quote,subtotal
-  from vetit_stock.lines l join vetit_stock.offers o using(sku)
-  where l.attempt=p_attempt and o.eligible;
-  if current_quote is null or current_quote is distinct from p_quote
-    or (select count(*) from jsonb_object_keys(current_quote)) <>
-       (select count(*) from jsonb_object_keys(h.basket))
-    or subtotal>9007199254740991 then raise exception 'Refresh quote'; end if;
+  current_quote:=vetit_stock.locked_order_quote(p_attempt,h.basket);
+  if current_quote is distinct from p_quote or
+     (h.accepted_quote is not null and h.accepted_quote is distinct from p_quote) then raise exception 'Refresh quote'; end if;
+  select sum((value->>'qty')::numeric*(value->>'unitPaise')::numeric) into subtotal from jsonb_each(current_quote);
 
   perform vetit_stock.finish(p_attempt,p_buyer,true);
   insert into vetit_stock.orders(attempt,buyer,subtotal_paise,accepted_quote)
@@ -82,3 +107,15 @@ begin
   return order_key;
 end $$;
 revoke execute on function vetit_stock.place_order(uuid,uuid,jsonb) from public;
+
+create function vetit_stock.place_reserved_order(p_attempt uuid,p_buyer uuid)
+returns uuid language plpgsql security invoker set search_path=pg_catalog as $$
+declare saved_quote jsonb;
+begin
+  select accepted_quote into saved_quote from vetit_stock.holds
+    where attempt=p_attempt and buyer=p_buyer for update;
+  if saved_quote is null then raise exception 'Attempt unavailable'; end if;
+  return vetit_stock.place_order(p_attempt,p_buyer,saved_quote);
+end $$;
+revoke execute on function vetit_stock.locked_order_quote(uuid,jsonb),
+  vetit_stock.reserve_order(uuid,uuid,jsonb,jsonb), vetit_stock.place_reserved_order(uuid,uuid) from public;
