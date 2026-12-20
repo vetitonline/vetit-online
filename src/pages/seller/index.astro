@@ -6,6 +6,7 @@ import { formatPrice } from '../../lib/marketplace/featured-products';
 import { getSupabasePublicConfig } from '../../lib/supabase/config';
 import { sellerListingState, filterSellerProducts } from '../../lib/seller/workspace.js';
 import SellerReviewStatus from '../../components/seller/SellerReviewStatus.astro';
+import { readSellerOperations } from '../../lib/seller/operations.js';
 
 let dashboard = null;
 let loadFailed = false;
@@ -26,6 +27,9 @@ const canCatalog = (businessId: string) => ['owner', 'admin', 'catalog_manager']
 const query = Astro.url.searchParams;
 const filters = {status:query.get('status') ?? '',business:query.get('business') ?? '',query:query.get('q')?.slice(0,160) ?? ''};
 const visibleProducts = filterSellerProducts(dashboard?.products ?? [],filters);
+const operations = dashboard?.user ? await readSellerOperations(dashboard.supabase, dashboard.memberships) : null;
+const variantNames = new Map((dashboard?.variants ?? []).map(variant => [variant.id, variant.seller_sku]));
+const businessNames = new Map((dashboard?.businesses ?? []).map(business => [business.id, business.display_name]));
 ---
 <!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Seller dashboard | Vetit Online</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin></head>
@@ -68,7 +72,23 @@ const visibleProducts = filterSellerProducts(dashboard?.products ?? [],filters);
         </article>)}</div> : dashboard.products.length ? <p>No products match these filters. / कोई उत्पाद नहीं मिला। <a href="/seller#seller-catalogue">Clear filters</a></p> : <div class="seller-empty"><h3>No products yet</h3><p>Product drafts are visible only to your business until Vetit reviews and publishes them.</p><a href={`/seller/products/new?business=${dashboard.businesses[0].id}`}>Create your first product draft →</a></div>}
       </section> : null}
       <p class="seller-security-note">Vetit’s database policies check your signed-in account and active business membership on every seller operation. A seller profile never grants Vetit administrator access.</p>
-      <section id="seller-operations" class="seller-panel"><h2>Inventory and order operations</h2><p>Stock adjustments and fulfilment updates need the pending commerce release and verified operational access. Current stock and seller orders are not loaded here; no zero-stock or empty-order claim is made.</p><p>स्टॉक और विक्रेता ऑर्डर की जानकारी यहाँ अभी उपलब्ध नहीं है।</p><button class="button button-secondary small-button" disabled type="button">Inventory unavailable</button> <button class="button button-secondary small-button" disabled type="button">Order management unavailable</button></section>
+      {operations && <section id="seller-operations" class="seller-panel">
+        <h2>Inventory and fulfilment</h2>
+        <h3>Recorded stock</h3>
+        {operations.inventory.state === 'available' ? <>
+          {operations.inventory.rows.length ? <ul>{operations.inventory.rows.map(row => <li>
+            {variantNames.get(row.product_variant_id) ?? 'Product variant'} · {businessNames.get(row.business_id) ?? 'Business'} · {row.stock_location ?? 'Default stock'} · {row.quantity_on_hand} on hand · {row.quantity_reserved} reserved
+          </li>)}</ul> : <p>No stock records are available for your businesses.</p>}
+          {operations.inventory.more && <p>Showing the 25 most recently updated stock records.</p>}
+        </> : <p>{operations.inventory.state === 'restricted' ? 'An operations role is required to see stock.' : 'Stock records could not be loaded.'}</p>}
+        <h3>Recent fulfilments</h3>
+        {operations.fulfilments.state === 'available' ? <>
+          {operations.fulfilments.rows.length ? <ul>{operations.fulfilments.rows.map(row => <li>
+            Order {row.order_id} · {businessNames.get(row.business_id) ?? 'Business'} · {row.status}
+          </li>)}</ul> : <p>No fulfilments are recorded for your businesses.</p>}
+          {operations.fulfilments.more && <p>Showing the 25 most recent fulfilments.</p>}
+        </> : <p>{operations.fulfilments.state === 'restricted' ? 'An operations role is required to see fulfilments.' : 'Fulfilments could not be loaded.'}</p>}
+      </section>}
     </>}
   </main>
 </div><script src="../../../script.js"></script></body></html>

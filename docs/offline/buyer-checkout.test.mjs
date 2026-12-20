@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID as uuid } from 'node:crypto';
 import test from 'node:test';
 import { createBuyerCheckout } from './buyer-checkout.mjs';
+import { prepareAuthoritativeCheckout } from './authoritative-checkout.mjs';
 
 test('offline checkout binds verified buyer and server-owned variant prices across retries', async () => {
   const buyer = uuid(), other = uuid(), attemptId = uuid(), listingId = uuid(), variantId = uuid(), seller = uuid(), sku = uuid();
@@ -29,4 +30,23 @@ test('offline checkout binds verified buyer and server-owned variant prices acro
   assert.deepEqual(calls.at(-1).params,[attemptId,buyer]);
   assert.deepEqual(await checkout.cancel({attemptId,buyer:other}),{state:'released'});
   assert.deepEqual(calls.at(-1).params,[attemptId,buyer]);
+});
+
+test('authoritative checkout preflight compares the quote with seller stock without returning stock quantities', async () => {
+  const listingId=uuid(), variantId=uuid(), seller=uuid();
+  const products=[{id:listingId,title:'Feed',category:'Food',sellerName:'Seller',priceIsFrom:true,priceMinor:800,currencyCode:'INR',
+    variants:[{id:variantId,label:'Small pack',priceMinor:800,currencyCode:'INR',active:true}]}];
+  const line={listingId,variantId,quantity:2};
+  const row={listing:listingId,variant:variantId,seller,title:'Feed',unit_paise:'800',available:2};
+  const prepare=(overrides={})=>prepareAuthoritativeCheckout({query:async(_sql,params)=>{
+    assert.deepEqual(params,[[listingId],[variantId]]);
+    return {rows:[{...row,...overrides}]};
+  }},{lines:[line]},products,new Map([[listingId,seller]]));
+  const quote=await prepare();
+  assert.equal(quote.subtotalMinor,1600);
+  assert.equal(quote.checkoutEnabled,false);
+  assert.equal(JSON.stringify(quote).includes('available'),false);
+  await assert.rejects(prepare({available:1}),/Stock unavailable/);
+  await assert.rejects(prepare({unit_paise:'1'}),/Refresh catalogue/);
+  await assert.rejects(prepare({seller:uuid()}),/Refresh catalogue/);
 });

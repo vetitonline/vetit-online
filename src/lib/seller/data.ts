@@ -64,7 +64,7 @@ export async function loadSellerDashboard(request: Request, cookies: AstroCookie
       hasVariants: (variants.data ?? []).some(variant => variant.listing_id === listing.id && variant.active_status),
     };
   });
-  return { supabase, user, memberships: memberships ?? [], businesses: businesses ?? [], products, error: null };
+  return { supabase, user, memberships: memberships ?? [], businesses: businesses ?? [], products, variants: variants.data ?? [], error: null };
 }
 
 export async function getSellerTaxonomy(request: Request, cookies: AstroCookies) {
