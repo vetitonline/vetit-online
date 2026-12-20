@@ -6,6 +6,13 @@ Use `codex/development-readiness-2026-10-21` in vetitonline/vetit-online. Check 
 
 For a handover, compare the latest GitHub branch SHA, the laptop HEAD and the development branch in `D:\Vetit\GitBackups\development.git`. Check the time of the latest successful cycle. The backup covers committed Git history only. Local edits, Expo sessions, secrets and database backups are separate. The December 18 setup preserved local work in a private snapshot and stash. Review before reusing any of it. Leave those copies intact.
 
+## Backup verification on 20 December 2026 (UTC)
+
+- At 09:32 UTC, the clean laptop checkout, GitHub feature branch and D: bare backup matched `f6e5e350be7eec2c0c2e21d274bd079f1184c3dd`. A new complete-history bundle, `D:\Vetit\GitBackups\development-20261220T093238Z-f6e5e350be.bundle`, passed `git bundle verify`. Its branch tip matched and the bare backup passed `git fsck --connectivity-only`. Bundle SHA-256 is `6c1b533077683798d2ab16ea6a052adb56a0ad7c69214ff86cc23227a169a524`.
+- The per-user Startup entry still matched the pinned monitor. The monitor was stopped, and its last recorded successful cycle was 18 December at 18:16 UTC. No matching application crash was recorded around that stop. A single visible monitor was restarted and verified its first check at 09:32:46 UTC. Use the displayed status to check later runs. The bundle is a point-in-time backup and subsequent commits go to the bare backup.
+- The Windows-account-restricted snapshot under `%LOCALAPPDATA%\VetitUnfinishedRecovery-*` passed all 31 file hashes and the tracked deletion patch hash. The local stash still points to `6eb842c3`. The active checkout had no uncommitted tracked or untracked development files at the checkpoint.
+- The two private Test database archives under `%LOCALAPPDATA%\VetitTestRecovery` matched their recorded hashes and sizes. The 11 December archive was exported at 10:54:55 UTC and its recorded scoped restore was partial. The 17 December archive was exported at 12:54:31 UTC. Its later isolated Vault-capable restore succeeded in the development session, including four Auth users and identities, private listing-image bucket metadata and the synthetic Vault round-trip. The export receipt remains an export record. No database backup or restore was performed during this verification.
+
 ## Verified development checkpoints
 
 - 0c26bad added price review recovery and mobile price details.
