@@ -13,6 +13,12 @@ For a handover, compare the latest GitHub branch SHA, the laptop HEAD and the de
 - The Windows-account-restricted snapshot under `%LOCALAPPDATA%\VetitUnfinishedRecovery-*` passed all 31 file hashes and the tracked deletion patch hash. The local stash still points to `6eb842c3`. The active checkout had no uncommitted tracked or untracked development files at the checkpoint.
 - The two private Test database archives under `%LOCALAPPDATA%\VetitTestRecovery` matched their recorded hashes and sizes. The 11 December archive was exported at 10:54:55 UTC and its recorded scoped restore was partial. The 17 December archive was exported at 12:54:31 UTC. Its later isolated Vault-capable restore succeeded in the development session, including four Auth users and identities, private listing-image bucket metadata and the synthetic Vault round-trip. The export receipt remains an export record. No database backup or restore was performed during this verification.
 
+## Windows monitor supervision
+
+- The per-user `VetitOnlineSync.cmd` Startup entry opens a visible PowerShell supervisor independently of Codex. It runs the reviewed pinned worker with the same Git branch, working-tree checks, credentials policy, and D: backup path. The previous Startup entry is retained in `%LOCALAPPDATA%\VetitOnlineSync` alongside the supervisor and `status.log`. The launcher uses process-scoped `RemoteSigned` and leaves user and system policies intact.
+- The worker still retries operational failures on its five-minute schedule. The supervisor reports unexpected worker exits and restarts it after a delay that doubles from five seconds up to one minute during repeated failures. The supervisor mutex and worker named pipe prevent duplicates. Closing the PowerShell window intentionally stops the monitor until the next sign-in or manual Startup launch.
+- On 20 December at 10:05 UTC, a second supervisor was rejected. An intentional stop of the idle worker logged an exit, restarted after five seconds, and verified the D: backup at 10:05:20 UTC. The Startup entry was invoked directly for this check. A full Windows sign-out and sign-in was not performed.
+
 ## Verified development checkpoints
 
 - 0c26bad added price review recovery and mobile price details.
