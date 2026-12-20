@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import net from 'node:net';
+import {setTimeout as delay} from 'node:timers/promises';
 
 const branch='codex/development-readiness-2026-10-21';
 const ref='refs/remotes/origin/'+branch;
@@ -17,9 +18,30 @@ const validate=()=>{
   if(!/^(https:\/\/github\.com\/|git@github\.com:)vetitonline\/vetit-online(\.git)?$/i.test(git('remote','get-url','origin')))
     throw Error('Check the origin URL before continuing.');
 };
+export function fetchFailure(error){
+  const details=String(error?.stderr ?? '');
+  if(/could not resolve (host|proxy)|temporary failure in name resolution/i.test(details))return {label:'DNS lookup failed',retry:true};
+  if(error?.code==='ETIMEDOUT'||/failed to connect|connection (?:timed out|reset)|operation timed out|network is unreachable|remote end hung up|returned error: (?:429|502|503|504)\b/i.test(details))return {label:'Temporary network or GitHub failure',retry:true};
+  if(/authentication failed|could not read username|permission denied|repository not found/i.test(details))return {label:'GitHub sign-in or repository access failed',retry:false};
+  return {label:'GitHub fetch failed. Check branch access and local Git status.',retry:false};
+}
+
+export async function fetchWithRetry(fetch, pause=delay, report=console.log){
+  const waits=[10_000,30_000];
+  for(let attempt=0;;attempt++){
+    try{return await fetch();}
+    catch(error){
+      const failure=fetchFailure(error);
+      const wait=waits[attempt];
+      if(!failure.retry||wait===undefined)return failure;
+      report(`RETRY     ${failure.label}. Trying again in ${wait/1000} seconds.`);
+      await pause(wait);
+    }
+  }
+}
 let last='No verified backup this session',lastSync='None this session';
 const time=()=>new Date().toLocaleString('en-GB');
-function check(){
+async function check(){
   console.clear();
   console.log('VETIT ONLINE    |    Development sync    |    '+time()+'\n'+branch+'\n');
   let stage='Open the existing Vetit repository';
@@ -28,7 +50,10 @@ function check(){
     const head=git('rev-parse','HEAD');
     console.log('Laptop       '+head.slice(0,10)+'   '+git('branch','--show-current'));
     stage='Check internet, GitHub sign-in and branch access';
-    git('fetch','--no-tags','--no-recurse-submodules','origin','refs/heads/'+branch+':'+ref);
+    const failure=await fetchWithRetry(()=>{
+      git('fetch','--no-tags','--no-recurse-submodules','origin','refs/heads/'+branch+':'+ref);
+    });
+    if(failure)return console.log('PAUSED    '+failure.label);
     const remote=git('rev-parse',ref);
     console.log('GitHub       '+remote.slice(0,10)+'   '+git('log','-1','--format=%s',remote).replace(/[\x00-\x1f\x7f]/g,' '));
     stage='Check D: drive space and backup permissions';
@@ -69,6 +94,7 @@ function check(){
     if(!process.argv.includes('--once'))console.log('\nChecks every 5 minutes. Close this window to pause until next sign-in.');
   }
 }
+function run(){
 if(process.platform!=='win32')throw Error('Use the Windows laptop.');
 const root=process.argv.includes('--watch')?process.argv[process.argv.indexOf('--watch')+1]:path.dirname(path.dirname(here));
 process.chdir(root);
@@ -90,9 +116,13 @@ if(process.argv.includes('--uninstall')){
   }
   const lock=net.createServer();
   lock.on('error',()=>{console.error('Monitor already running or lock unavailable.');process.exitCode=1});
-  lock.listen('\\\\.\\pipe\\VetitOnlineDevSync',()=>{
-    check();
+  const cycle=async()=>{
+    const start=Date.now();
+    await check();
     if(process.argv.includes('--once'))lock.close();
-    else setInterval(check,300000);
-  });
+    else setTimeout(cycle,Math.max(0,300000-(Date.now()-start)));
+  };
+  lock.listen('\\\\.\\pipe\\VetitOnlineDevSync',cycle);
 }
+}
+if(process.argv[1]&&path.resolve(process.argv[1])===here)run();

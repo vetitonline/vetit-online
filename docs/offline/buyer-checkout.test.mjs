@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID as uuid } from 'node:crypto';
 import test from 'node:test';
 import { createBuyerCheckout } from './buyer-checkout.mjs';
-import { prepareAuthoritativeCheckout } from './authoritative-checkout.mjs';
+import { createAuthoritativeReservations, prepareAuthoritativeCheckout } from './authoritative-checkout.mjs';
 
 test('offline checkout binds verified buyer and server-owned variant prices across retries', async () => {
   const buyer = uuid(), other = uuid(), attemptId = uuid(), listingId = uuid(), variantId = uuid(), seller = uuid(), sku = uuid();
@@ -37,7 +37,7 @@ test('authoritative checkout preflight compares the quote with seller stock with
   const products=[{id:listingId,title:'Feed',category:'Food',sellerName:'Seller',priceIsFrom:true,priceMinor:800,currencyCode:'INR',
     variants:[{id:variantId,label:'Small pack',priceMinor:800,currencyCode:'INR',active:true}]}];
   const line={listingId,variantId,quantity:2};
-  const row={listing:listingId,variant:variantId,seller,title:'Feed',unit_paise:'800',available:2};
+  const row={sku:uuid(),listing:listingId,variant:variantId,seller,title:'Feed',unit_paise:'800',available:2};
   const prepare=(overrides={})=>prepareAuthoritativeCheckout({query:async(_sql,params)=>{
     assert.deepEqual(params,[[listingId],[variantId]]);
     return {rows:[{...row,...overrides}]};
@@ -49,4 +49,15 @@ test('authoritative checkout preflight compares the quote with seller stock with
   await assert.rejects(prepare({available:1}),/Stock unavailable/);
   await assert.rejects(prepare({unit_paise:'1'}),/Refresh catalogue/);
   await assert.rejects(prepare({seller:uuid()}),/Refresh catalogue/);
+  const buyer=uuid(), attemptId=uuid(), calls=[];
+  const reservations=createAuthoritativeReservations({auth:{state:'authenticated',user:{id:buyer}},
+    readCatalogue:async()=>({products,sellerByListing:new Map([[listingId,seller]])}), db:{async query(sql,params){
+      calls.push({sql,params});
+      if(sql.includes('unnest'))return {rows:[{...row,available:0}]};
+      return {rows:[{expires_at:'same-deadline'}]};
+    }}});
+  await reservations.reserve({attemptId,buyer:uuid(),lines:[{...line,expectedUnitAmountMinor:800}]});
+  assert.deepEqual(calls.at(-1).params,[attemptId,buyer,{[row.sku]:{listing:listingId,variant:variantId,seller,qty:2,unitPaise:800}}]);
+  await reservations.cancel({attemptId,buyer:uuid()});
+  assert.deepEqual(calls.at(-1).params,[attemptId,buyer]);
 });
