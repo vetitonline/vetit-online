@@ -5,8 +5,9 @@ import {createAddressBook,newDeliveryAddress,requestBuyerAddresses,AddressBookEr
 const id=n=>`10000000-0000-4000-8000-${String(n).padStart(12,'0')}`,owner=id(1),addressId=id(2),other=id(3);
 const baseUrl='https://test.vetit.example';
 const input={recipientName:'Synthetic buyer',addressLine1:'Synthetic street',city:'Pune',stateRegion:'Maharashtra',postalCode:'411001',isDefault:true};
-const raw={id:addressId,label:null,recipient_name:input.recipientName,phone:null,address_line1:input.addressLine1,address_line2:null,locality:null,city:input.city,state_region:input.stateRegion,postal_code:input.postalCode,country_code:'IN',is_default:true,latitude:18,longitude:73,profile_id:owner,internal:'private'};
-const saved={...newDeliveryAddress(input),id:addressId};
+const updatedAt='2026-12-21T10:00:00.123456+00:00';
+const raw={id:addressId,updated_at:updatedAt,label:null,recipient_name:input.recipientName,phone:null,address_line1:input.addressLine1,address_line2:null,locality:null,city:input.city,state_region:input.stateRegion,postal_code:input.postalCode,country_code:'IN',is_default:true,latitude:18,longitude:73,profile_id:owner,internal:'private'};
+const saved={...newDeliveryAddress(input),id:addressId,updatedAt};
 const identity={userId:owner,accessToken:'synthetic-token'};
 const response=addresses=>Response.json({state:'available',addresses});
 test('shared address client projects only validated addresses without location coordinates or account metadata',async()=>{
@@ -20,7 +21,7 @@ test('shared address client projects only validated addresses without location c
 });
 test('new India addresses validate PIN and state, never send a caller profile, location or edit identifier',async()=>{
  for(const patch of [{postalCode:'bad'},{stateRegion:''},{addressLine1:''}])assert.throws(()=>newDeliveryAddress({...input,...patch}));
- let calls=0;const result=await requestBuyerAddresses({baseUrl,command:{...input,id:other,profileId:other,latitude:5,countryCode:'GB'},fetchImpl:async(_url,init)=>{
+ let calls=0;const result=await requestBuyerAddresses({baseUrl,command:{...input,profileId:other,latitude:5,countryCode:'GB'},fetchImpl:async(_url,init)=>{
   calls++;const body=JSON.parse(init.body);assert.equal(body.id,null);assert.equal(body.countryCode,'IN');assert.equal(body.latitude,null);assert.equal(body.profileId,undefined);return Response.json({state:'saved',addressId});
  }});
  assert.deepEqual(result,{addressId});assert.equal(calls,1);

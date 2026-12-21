@@ -19,7 +19,8 @@ if(Astro.request.method!=='GET')return new Response('Use the address book form.'
  <button id="address-refresh" type="button" class="button button-secondary" disabled>Refresh addresses</button>
  <div id="address-list"></div>
  <form id="address-form" class="seller-business-form" hidden method="post">
-  <h2>Add an India delivery address</h2>
+  <h2 id="address-form-heading">Add an India delivery address</h2>
+  <button id="address-new" type="button" class="button button-secondary" hidden>Add a new address instead</button>
   <label>Label (optional)<input name="label" maxlength="40"/></label>
   <label>Recipient name<input name="recipientName" required maxlength="120" autocomplete="name"/></label>
   <label>Phone (optional)<input name="phone" type="tel" maxlength="32" autocomplete="tel"/></label>
@@ -29,7 +30,7 @@ if(Astro.request.method!=='GET')return new Response('Use the address book form.'
   <label>City<input name="city" required maxlength="120" autocomplete="address-level2"/></label>
   <label>State<input name="stateRegion" required maxlength="120" autocomplete="address-level1"/></label>
   <label>PIN code<input name="postalCode" required maxlength="6" pattern="[0-9]{6}" inputmode="numeric" autocomplete="postal-code"/></label>
-  <label><input type="checkbox" name="isDefault"/> Make default address</label>
+  <label id="address-default"><input type="checkbox" name="isDefault"/> Make default address</label>
   <button class="button button-primary" type="submit">Review address</button>
  </form>
  <div id="address-confirm" hidden>
@@ -41,7 +42,7 @@ if(Astro.request.method!=='GET')return new Response('Use the address book form.'
  <noscript><p>Enable JavaScript to use your private address book.</p></noscript>
 </main></div>
 <script>
-import {AddressBookError,createAddressBook,requestBuyerAddresses,type AddressBookState} from '../lib/buyer/address-book.js';
+import {AddressBookError,createAddressBook,requestBuyerAddresses,type AddressBookState,type SavedAddress} from '../lib/buyer/address-book.js';
 const root=document.querySelector<HTMLElement>('.address-book');
 if(root?.dataset.owner){
  const owner=root.dataset.owner;
@@ -51,7 +52,19 @@ if(root?.dataset.owner){
  const confirmation=document.querySelector<HTMLElement>('#address-confirm')!;
  const preview=document.querySelector<HTMLElement>('#address-preview')!;
  const refresh=document.querySelector<HTMLButtonElement>('#address-refresh')!;
- const messages:Record<AddressBookState['phase'],string>={idle:'Refresh to view saved addresses.',loading:'Loading saved addresses…',ready:'Saved delivery addresses',confirm:'Review this address before saving.',saving:'Saving address…',success:'Address saved and verified.',duplicate:'This address is already saved.',uncertain:'Save unconfirmed. Refresh and check the list before adding another address.',signin:'Sign in again to view addresses.',error:'Addresses are unavailable. Check again.'};
+ const defaultRow=document.querySelector<HTMLElement>('#address-default')!;
+ const heading=document.querySelector<HTMLElement>('#address-form-heading')!;
+ const newButton=document.querySelector<HTMLButtonElement>('#address-new')!;
+ let editing:SavedAddress|null=null;
+ const editKeys=['label','recipientName','phone','addressLine1','addressLine2','locality','city','stateRegion','postalCode'] as const;
+ function reset(){editing=null;form.reset();heading.textContent='Add an India delivery address';defaultRow.hidden=false;newButton.hidden=true;preview.textContent='';}
+ function edit(address:SavedAddress){
+  editing=address;heading.textContent='Edit delivery address';defaultRow.hidden=true;newButton.hidden=false;
+  for(const key of editKeys)(form.elements.namedItem(key) as HTMLInputElement).value=address[key]??'';
+  status.textContent='Edit the selected address, then review before saving.';
+ }
+ newButton.addEventListener('click',reset);
+ const messages:Record<AddressBookState['phase'],string>={idle:'Refresh to view saved addresses.',loading:'Loading saved addresses…',ready:'Saved delivery addresses',confirm:'Review this address before saving.',saving:'Saving address…',success:'Address saved and verified.',duplicate:'This address is already saved.',conflict:'This address changed. Refresh and choose it again before editing.',uncertain:'Save unconfirmed. Refresh and check the list before adding another address.',signin:'Sign in again to view addresses.',error:'Addresses are unavailable. Check again.'};
  const host=createAddressBook({userId:owner,getIdentity:async(signal)=>{
   const response=await fetch('/api/moderation-session',{credentials:'same-origin',redirect:'error',cache:'no-store',signal});
   if(response.redirected||!response.ok)throw new AddressBookError(response.status||503);
@@ -64,23 +77,25 @@ if(root?.dataset.owner){
    const article=document.createElement('article'),heading=document.createElement('h3'),details=document.createElement('p');
    heading.textContent=(address.label||address.recipientName)+(address.isDefault?' · Default':'');
    details.textContent=[address.label?address.recipientName:null,address.addressLine1,address.addressLine2,address.locality,address.city,address.stateRegion,address.postalCode,address.countryCode].filter(Boolean).join(', ');
-   article.append(heading,details);list.append(article);
+   article.append(heading,details);
+   if(['ready','success','duplicate'].includes(state.phase)&&address.countryCode==='IN'){const button=document.createElement('button');button.type='button';button.className='button button-secondary';button.textContent='Edit address';button.addEventListener('click',()=>edit(address));article.append(button);}
+   list.append(article);
   }
   form.hidden=!['ready','success','duplicate'].includes(state.phase);
   confirmation.hidden=state.phase!=='confirm';
   refresh.disabled=['saving','loading','confirm'].includes(state.phase);
-  if(state.phase==='success'||state.phase==='signin'){form.reset();preview.textContent='';}
+  if(state.phase==='success'||state.phase==='signin'){reset();}
   if(state.phase==='ready'&&!state.addresses.length)status.textContent='No saved addresses yet.';
  }});
  form.addEventListener('submit',event=>{
   event.preventDefault();const fields=Object.fromEntries(new FormData(form));
-  if(!host.prepare({...fields,isDefault:fields.isDefault==='on'})){status.textContent='Check your name, street, city, state and six-digit PIN.';return;}
+  if(!host.prepare({...fields,isDefault:fields.isDefault==='on',...(editing?{id:editing.id,expectedUpdatedAt:editing.updatedAt}:{})})){status.textContent='Check your name, street, city, state and six-digit PIN.';return;}
   preview.textContent=[fields.recipientName,fields.addressLine1,fields.addressLine2,fields.locality,fields.city,fields.stateRegion,fields.postalCode].filter(Boolean).join(', ');
  });
  document.querySelector('#address-save')!.addEventListener('click',()=>void host.confirm());
  document.querySelector('#address-cancel')!.addEventListener('click',()=>host.cancel());
  refresh.addEventListener('click',()=>void host.load());
- function hide(){host.clear();form.reset();preview.textContent='';}
+ function hide(){host.clear();reset();}
  document.addEventListener('visibilitychange',()=>{if(document.hidden)hide();else void host.load();});
  window.addEventListener('pagehide',hide);window.addEventListener('pageshow',event=>{if(event.persisted)void host.load();});
  void host.load();

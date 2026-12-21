@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import type { BuyerAddressInput } from '../../../lib/buyer/validation.js';
 import { BuyerInputError, normalizeAddressId, normalizeAddressInput } from '../../../lib/buyer/validation.js';
+import { updateExistingDeliveryAddress } from '../../../lib/buyer/address-edit.js';
 import { readJsonBody } from '../../../lib/api/json-body.js';
 import { authenticateApiRequest } from '../../../lib/supabase/api-auth';
 import { callProposedCommerceRpc } from '../../../lib/supabase/proposed-commerce-rpc';
@@ -64,6 +65,22 @@ export const POST: APIRoute = async ({ request, cookies }) => {
   } catch (error) {
     if (error instanceof BuyerInputError) return json({ state: 'invalid_request', message: error.message }, 400);
     return json({ state: 'unavailable', message: 'Address could not be saved.' }, 503);
+  }
+};
+
+export const PATCH: APIRoute = async ({request,cookies}) => {
+  if (!isSameOriginMutation(request)) return json({state:'forbidden'},403);
+  if (request.headers.get('content-type')?.split(';',1)[0]?.trim().toLowerCase() !== 'application/json') return json({state:'invalid_request'},415);
+  const auth=await authenticateApiRequest(request,cookies);
+  if (auth.state!=='authenticated') return json({state:'unavailable'},auth.state==='unavailable'?503:401);
+  if (request.headers.get('x-vetit-expected-user') !== auth.user.id) return json({state:'unauthorized'},401);
+  const body=await readJsonBody(request);
+  if(!body.ok)return json({state:'invalid_request'},body.status);
+  try{
+    const result=await updateExistingDeliveryAddress(auth.supabase,auth.user.id,body.value);
+    return result.status===200 && result.addressId ? json({state:'saved',addressId:result.addressId}) : json({state:result.status===409?'conflict':'unavailable'},result.status);
+  }catch(error){
+    return json({state:'invalid_request'},error instanceof BuyerInputError?400:503);
   }
 };
 
