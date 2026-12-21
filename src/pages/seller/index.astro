@@ -84,7 +84,7 @@ const businessNames = new Map((dashboard?.businesses ?? []).map(business => [bus
         <h3>Recent fulfilments</h3>
         {operations.fulfilments.state === 'available' ? <>
           {operations.fulfilments.rows.length ? <ul>{operations.fulfilments.rows.map(row => <li>
-            Order {row.order_id} · {businessNames.get(row.business_id) ?? 'Business'} · {row.status}
+            Order {row.order_id} · {businessNames.get(row.business_id) ?? 'Business'} · {row.status}{row.carrier && <> · {row.carrier}</>}{row.tracking_reference && <> · Tracking: {row.tracking_reference}</>}
           </li>)}</ul> : <p>No fulfilments are recorded for your businesses.</p>}
           {operations.fulfilments.more && <p>Showing the 25 most recent fulfilments.</p>}
         </> : <p>{operations.fulfilments.state === 'restricted' ? 'An operations role is required to see fulfilments.' : 'Fulfilments could not be loaded.'}</p>}

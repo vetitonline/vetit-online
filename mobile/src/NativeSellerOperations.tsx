@@ -1,0 +1,50 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {AppState,Pressable,Text,View} from 'react-native';
+import {createNativeSellerOperations,type SellerOperationsState} from './seller-operations.js';
+import type {NativeModerationSession} from './moderation-session.js';
+import {orderStatusLabel} from '../../src/lib/marketplace/workspace-copy.js';
+
+const copy = {
+ en:{heading:'Inventory and fulfilment',stock:'Recorded stock',orders:'Recent fulfilments',loading:'Loading…',signin:'Sign in to view seller operations.',error:'Seller operations are temporarily unavailable.',restricted:'An operations role is required.',unavailable:'Records could not be loaded.',empty:'No records yet.',more:'Showing the 25 most recent records.',refresh:'Refresh',onHand:'On hand',reserved:'Reserved',available:'Unreserved',defaultStock:'Default stock',order:'Order',carrier:'Carrier',tracking:'Tracking reference'},
+ hi:{heading:'स्टॉक और ऑर्डर की पूर्ति',stock:'दर्ज स्टॉक',orders:'हाल के ऑर्डर की पूर्ति',loading:'लोड हो रहा है…',signin:'विक्रेता संचालन देखने के लिए साइन इन करें।',error:'विक्रेता संचालन अभी उपलब्ध नहीं है।',restricted:'संचालन की अनुमति आवश्यक है।',unavailable:'रिकॉर्ड लोड नहीं हो सके।',empty:'अभी कोई रिकॉर्ड नहीं है।',more:'25 सबसे हाल के रिकॉर्ड दिखाए जा रहे हैं।',refresh:'फिर लोड करें',onHand:'कुल स्टॉक',reserved:'आरक्षित',available:'उपलब्ध',defaultStock:'डिफ़ॉल्ट स्टॉक',order:'ऑर्डर',carrier:'वाहक',tracking:'ट्रैकिंग संदर्भ'},
+};
+export function NativeSellerOperations({session,apiBaseUrl,testApiOrigin,language='en'}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string}){
+ const c=copy[language==='hi'?'hi':'en'];
+ const source=apiBaseUrl+'|'+testApiOrigin;
+ const [saved,setSaved]=useState<{session:NativeModerationSession;source:string;value:SellerOperationsState}>({session,source,value:{phase:'idle'}});
+ const state:SellerOperationsState=saved.session===session&&saved.source===source?saved.value:{phase:'idle'};
+ const host=useRef<ReturnType<typeof createNativeSellerOperations>|null>(null);
+ useEffect(()=>{
+  let active=true;
+  const controller=createNativeSellerOperations({session,apiBaseUrl,testApiOrigin,render:value=>{if(active)setSaved({session,source,value});}});
+  host.current=controller;void controller.load();
+  const listener=AppState.addEventListener('change',value=>{if(value==='active')void controller.load();else controller.clear();});
+  return()=>{active=false;listener.remove();controller.dispose();if(host.current===controller)host.current=null;};
+ },[session,apiBaseUrl,testApiOrigin]);
+ const sectionMessage=(section:{state:string;rows:unknown[]})=>section.state==='restricted'?c.restricted:section.state==='unavailable'?c.unavailable:!section.rows.length?c.empty:null;
+ return <View style={{gap:10}}>
+  <Text accessibilityRole="header">{c.heading}</Text>
+  {state.phase==='loading'&&<Text accessibilityLiveRegion="polite">{c.loading}</Text>}
+  {state.phase==='signin'&&<Text>{c.signin}</Text>}
+  {state.phase==='error'&&<Text accessibilityRole="alert">{c.error}</Text>}
+  {state.phase==='ready'&&<>
+   <Text accessibilityRole="header">{c.stock}</Text>
+   {sectionMessage(state.data.inventory)&&<Text>{sectionMessage(state.data.inventory)}</Text>}
+   {state.data.inventory.rows.map(row=><View key={row.id} style={{gap:4}}>
+    <Text>{row.seller_sku??row.product_variant_id} · {row.business_name??row.business_id}</Text>
+    <Text>{row.stock_location??c.defaultStock}</Text>
+    <Text>{c.onHand}: {row.quantity_on_hand} · {c.reserved}: {row.quantity_reserved} · {c.available}: {row.quantity_on_hand-row.quantity_reserved}</Text>
+   </View>)}
+   {state.data.inventory.more&&<Text>{c.more}</Text>}
+   <Text accessibilityRole="header">{c.orders}</Text>
+   {sectionMessage(state.data.fulfilments)&&<Text>{sectionMessage(state.data.fulfilments)}</Text>}
+   {state.data.fulfilments.rows.map(row=><View key={row.id} style={{gap:4}}>
+    <Text>{c.order}: {row.order_id}</Text><Text>{row.business_name??row.business_id} · {orderStatusLabel(row.status,language)}</Text>
+    {row.carrier&&<Text>{c.carrier}: {row.carrier}</Text>}
+    {row.tracking_reference&&<Text>{c.tracking}: {row.tracking_reference}</Text>}
+   </View>)}
+   {state.data.fulfilments.more&&<Text>{c.more}</Text>}
+  </>}
+  <Pressable accessibilityRole="button" disabled={state.phase==='loading'} accessibilityState={{disabled:state.phase==='loading'}} style={{minHeight:48,justifyContent:'center'}} onPress={()=>void host.current?.load()}><Text>{c.refresh}</Text></Pressable>
+ </View>;
+}

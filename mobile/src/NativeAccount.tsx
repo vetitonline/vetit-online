@@ -7,6 +7,7 @@ import {NativeBuyerOrders} from './NativeBuyerOrders';
 import {NativeAddressBook} from './NativeAddressBook';
 import {NativeAppointments} from './NativeAppointments';
 import {NativeSellerCatalogue} from './NativeSellerCatalogue';
+import {NativeSellerOperations} from './NativeSellerOperations';
 import type {NativeIdentity} from './moderation-session.js';
 
 const sections = [
@@ -126,6 +127,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
     {visibleScreen === 'seller' && <>
       {!nativeProps && native && signInRow()}
       {!nativeProps && openRow(hi ? 'विक्रेता डैशबोर्ड ऑनलाइन' : 'Open seller dashboard online', '/seller')}
+      {nativeProps && <NativeSellerOperations key={identity?.userId} {...nativeProps} />}
       {native && identity && native.sellerSubject && <NativeModeration {...native} language={language} section="seller" />}
     </>}
     {nativeProps && (visibleScreen === 'seller' || sellerOwner === identity?.userId) &&

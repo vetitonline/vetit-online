@@ -3,7 +3,7 @@ import test from 'node:test';
 import {drainNativeTasks, mountNativeComponent} from './native-component-harness.mjs';
 
 const modules = Object.fromEntries(
- ['NativeSignIn','NativeModeration','ModerationWorkspace','NativeBuyerOrders','NativeAddressBook','NativeAppointments','NativeSellerCatalogue']
+ ['NativeSignIn','NativeModeration','ModerationWorkspace','NativeBuyerOrders','NativeAddressBook','NativeAppointments','NativeSellerCatalogue','NativeSellerOperations']
   .map(name => [`./${name}`, {[name]: name}]),
 );
 
@@ -66,9 +66,9 @@ test('review access follows the verified session and the seller editor is retain
  f.press('Listing review');assert.equal(f.find('NativeModeration').props.section,'review');
  f.publish({userId:'buyer',reviewerHint:false});f.ui.render();
  assert.equal(f.find('NativeModeration'),undefined);assert.equal(f.row('Listing review'),undefined);
- f.press('Seller workspace');assert.equal(f.find('NativeSellerCatalogue').props.webOrigin,f.props.webOrigin);
+ f.press('Seller workspace');assert.equal(f.find('NativeSellerCatalogue').props.webOrigin,f.props.webOrigin);assert.ok(f.find('NativeSellerOperations'));
  f.ui.button('‹ Back to account').props.onPress();f.ui.render();
- assert.equal(f.find('NativeSellerCatalogue').props.key,'buyer');
+ assert.equal(f.find('NativeSellerCatalogue').props.key,'buyer');assert.equal(f.find('NativeSellerOperations'),undefined);
  f.publish(null);await f.settle();assert.equal(f.find('NativeSellerCatalogue'),undefined);f.ui.unmount();
 });
 

@@ -1,0 +1,30 @@
+const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+const str = value => typeof value === 'string';
+const nullable = value => value === null || str(value);
+const quantity = value => Number.isSafeInteger(value) && value >= 0;
+const date = value => str(value) && Number.isFinite(Date.parse(value));
+const optionalDate = value => value === null || date(value);
+const statuses = new Set(['pending','packed','shipped','delivered','cancelled']);
+const pick = (row, keys) => Object.fromEntries(keys.map(key => [key,row[key]]));
+const common = row => row && uuid(row.id) && uuid(row.business_id) && nullable(row.business_name);
+
+function stock(row) {
+ if (!common(row) || !uuid(row.product_variant_id) || !nullable(row.seller_sku) || !nullable(row.stock_location)
+    || !quantity(row.quantity_on_hand) || !quantity(row.quantity_reserved) || row.quantity_reserved > row.quantity_on_hand) throw Error('Invalid stock row');
+ return pick(row,['id','business_id','business_name','product_variant_id','seller_sku','stock_location','quantity_on_hand','quantity_reserved']);
+}
+function fulfilment(row) {
+ if (!common(row) || !uuid(row.order_id) || !statuses.has(row.status) || !date(row.created_at)
+    || !nullable(row.carrier) || !nullable(row.tracking_reference) || !optionalDate(row.shipped_at) || !optionalDate(row.delivered_at)) throw Error('Invalid fulfilment row');
+ return pick(row,['id','business_id','business_name','order_id','status','created_at','carrier','tracking_reference','shipped_at','delivered_at']);
+}
+export function normalizeSellerOperations(body) {
+ if (body?.apiVersion !== 1) throw Error('Invalid operations version');
+ function section(value, normalize) {
+  if (!value || !['available','restricted','unavailable'].includes(value.state) || !Array.isArray(value.rows)
+      || value.rows.length > 25 || typeof value.more !== 'boolean'
+      || (value.state !== 'available' && (value.rows.length || value.more))) throw Error('Invalid operations section');
+  return {state:value.state,rows:value.rows.map(normalize),more:value.more};
+ }
+ return {apiVersion:1,inventory:section(body.inventory,stock),fulfilments:section(body.fulfilments,fulfilment)};
+}
