@@ -4,12 +4,14 @@ import {NativeSignIn} from './NativeSignIn';
 import {NativeModeration, type NativeModerationProps} from './NativeModeration';
 import {ModerationWorkspace, type ModerationWorkspaceProps} from './ModerationWorkspace';
 import {NativeBuyerOrders} from './NativeBuyerOrders';
+import {NativeAddressBook} from './NativeAddressBook';
 import {NativeAppointments} from './NativeAppointments';
 import {NativeSellerCatalogue} from './NativeSellerCatalogue';
 import type {NativeIdentity} from './moderation-session.js';
 
 const sections = [
   {id: 'profile', icon: '👤', en: 'Profile and sign-in', hi: 'प्रोफ़ाइल और साइन इन'},
+  {id: 'addresses', icon: '⌂', en: 'Delivery addresses', hi: 'डिलीवरी पते'},
   {id: 'orders', icon: '📦', en: 'Orders', hi: 'ऑर्डर'},
   {id: 'appointments', icon: '📅', en: 'Appointments', hi: 'अपॉइंटमेंट'},
   {id: 'notifications', icon: '🔔', en: 'Notifications', hi: 'सूचनाएँ'},
@@ -112,6 +114,8 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
       {signOutError && <Text accessibilityRole="alert" style={styles.body}>{hi ? 'साइन आउट की पुष्टि नहीं हुई। फिर कोशिश करें।' : 'Sign-out could not be confirmed. Try again.'}</Text>}
       {openRow(hi ? 'स्टाफ़ साइन इन ऑनलाइन' : 'Staff sign-in online', '/admin/login')}
     </>}
+    {visibleScreen === 'addresses' && (nativeProps ? <NativeAddressBook key={identity?.userId} {...nativeProps} />
+      : native ? signInRow() : openRow(hi ? 'पते ऑनलाइन देखें' : 'View addresses online', '/addresses'))}
     {visibleScreen === 'orders' && (nativeProps ? <NativeBuyerOrders {...nativeProps} />
       : native ? signInRow() : openRow(hi ? 'ऑर्डर ऑनलाइन देखें' : 'View orders online', `/orders?lang=${language}`))}
     {visibleScreen === 'appointments' && <>

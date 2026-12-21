@@ -3,7 +3,7 @@ import test from 'node:test';
 import {drainNativeTasks, mountNativeComponent} from './native-component-harness.mjs';
 
 const modules = Object.fromEntries(
- ['NativeSignIn','NativeModeration','ModerationWorkspace','NativeBuyerOrders','NativeAppointments','NativeSellerCatalogue']
+ ['NativeSignIn','NativeModeration','ModerationWorkspace','NativeBuyerOrders','NativeAddressBook','NativeAppointments','NativeSellerCatalogue']
   .map(name => [`./${name}`, {[name]: name}]),
 );
 
@@ -42,6 +42,8 @@ for (const platform of ['ios','android']) {
   assert.equal(target.props.style({pressed:false})[0].minHeight,48);
   assert.equal(f.find('NativeBuyerOrders'),undefined);
   assert.equal(f.row('Listing review'),undefined);
+  f.press('Delivery addresses');assert.ok(f.find('NativeAddressBook'));
+  f.ui.button('‹ Back to account').props.onPress();f.ui.render();
   f.press('Orders');assert.ok(f.find('NativeBuyerOrders'));
   f.ui.button('‹ Back to account').props.onPress();f.ui.render();
   f.press('Appointments');assert.equal(f.find('NativeAppointments').props.audience,'customer');

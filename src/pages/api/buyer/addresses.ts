@@ -32,6 +32,8 @@ export const GET: APIRoute = async ({ request, cookies }) => {
   const auth = await authenticateApiRequest(request, cookies);
   if (auth.state === 'unavailable') return json({ state: 'unavailable' }, 503);
   if (auth.state !== 'authenticated') return json({ state: 'unauthorized' }, 401);
+  const expectedUser = request.headers.get('x-vetit-expected-user');
+  if (expectedUser !== null && expectedUser !== auth.user.id) return json({ state: 'unauthorized' }, 401);
   const { supabase, user } = auth;
   const { data, error } = await supabase.from('addresses')
     .select('id,label,recipient_name,phone,address_line1,address_line2,locality,city,state_region,postal_code,country_code,latitude,longitude,is_default,created_at,updated_at')
@@ -46,6 +48,8 @@ export const POST: APIRoute = async ({ request, cookies }) => {
   const auth = await authenticateApiRequest(request, cookies);
   if (auth.state === 'unavailable') return json({ state: 'unavailable' }, 503);
   if (auth.state !== 'authenticated') return json({ state: 'unauthorized' }, 401);
+  const expectedUser = request.headers.get('x-vetit-expected-user');
+  if (expectedUser !== null && expectedUser !== auth.user.id) return json({ state: 'unauthorized' }, 401);
   const { supabase } = auth;
   const body = await readJsonBody(request);
   if (!body.ok) return json({ state: 'invalid_request', message: body.status === 413 ? 'Request is too large.' : 'Address JSON is invalid.' }, body.status);

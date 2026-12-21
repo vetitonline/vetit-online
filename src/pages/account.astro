@@ -13,6 +13,7 @@ if (unavailable) Astro.response.status = 503;
 
 const signIn = '/login?next=%2Faccount';
 const customer = [
+  { label: 'Delivery addresses', href: '/addresses', icon: '⌂' },
   { label: 'Orders', href: '/orders', icon: '▤' },
   { label: 'Appointments', href: '/appointments', icon: '▦' },
   { label: 'Appointment notifications', href: '/appointments#appointment-notifications', icon: '♧' },
