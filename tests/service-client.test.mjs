@@ -41,3 +41,28 @@ test('web and mobile discovery reject null service/category entries through the 
   const categories=[{slug:'grooming',name:'Grooming',parentSlug:null,requiresProfessionalVerification:false,requiresLegalReview:false}];
   const result=await requestServices({fetchImpl:async()=>new Response(JSON.stringify({...responseBody,categories}))});assert.deepEqual(result.categories,categories);
 });
+
+
+const service={id:'synthetic-service',businessId:'synthetic-business',title:'Synthetic grooming',description:'Fixture',
+  categorySlug:'grooming',categoryName:'Grooming',mode:null,city:'Pune',locality:null,pricePaise:50000,currencyCode:'INR',
+  durationMinutes:30,providerName:'Fixture provider',providerSlug:null,distanceKm:2};
+test('coordinate requests are private public-data reads and unexpected private fields are never forwarded',async()=>{
+  const result=await requestServices({baseUrl:'https://vetit.example',location:{latitude:18.5,longitude:73.9,radiusKm:10},
+    fetchImpl:async(url,init)=>{
+      assert.equal(url,'https://vetit.example/api/services');assert.equal(init.method,'POST');
+      assert.equal(init.redirect,'error');assert.equal(init.credentials,'omit');assert.equal(init.cache,'no-store');
+      return Response.json({...responseBody,services:[{...service,privateAddress:'DO_NOT_LEAK',latitude:18.5,longitude:73.9}],customerId:'DO_NOT_LEAK'});
+    }});
+  assert.deepEqual(result.services,[service]);assert.equal(JSON.stringify(result).includes('DO_NOT_LEAK'),false);
+});
+test('service clients reject redirected responses, invalid prices, out-of-radius distances and oversized lists',async()=>{
+  for(const invalid of [{...service,distanceKm:-1},{...service,distanceKm:11},{...service,pricePaise:-1},{...service,durationMinutes:0},{...service,description:{private:'DO_NOT_LEAK'}}]){
+    await assert.rejects(()=>requestServices({baseUrl:'https://vetit.example',location:{latitude:18.5,longitude:73.9,radiusKm:10},
+      fetchImpl:async()=>Response.json({...responseBody,services:[invalid]})}),/unsupported response/);
+  }
+  await assert.rejects(()=>requestServices({filters:{limit:1},fetchImpl:async()=>Response.json({...responseBody,services:[{...service,distanceKm:null},{...service,distanceKm:null}]})}),/unsupported response/);
+  await assert.rejects(()=>requestServices({fetchImpl:async()=>({redirected:true,status:200,ok:true})}),/temporarily unavailable/);
+  for(const baseUrl of ['https://vetit.example/other','https://vetit.example/?q=1','https://vetit.example/#fragment']){
+    await assert.rejects(()=>requestServices({baseUrl,fetchImpl:async()=>{throw Error('unexpected network');}}),/origin/);
+  }
+});
