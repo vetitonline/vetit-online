@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {createBuyerOrderHistoryHandler} from '../src/lib/buyer/order-history.js';
 import {BuyerOrderError,encodeOrderCursor,normalizeOrderHistoryQuery} from '../src/lib/buyer/order-contract.js';
 import {requestBuyerOrders} from '../src/lib/buyer/orders-client.js';
+import {createOrderWorkspace} from '../src/lib/buyer/order-workspace.js';
+import {createNativeBuyerOrders} from '../mobile/src/buyer-orders.js';
 const id='10000000-0000-4000-8000-000000000001',other='10000000-0000-4000-8000-000000000002';
 const order={id,market_code:'IN',order_status:'confirmed',currency_code:'INR',subtotal_minor:10000,delivery_minor:100,tax_minor:1800,total_minor:11900,created_at:'2026-10-15T12:00:00.123456+00:00'};
 const item={id,listing_id:id,business_id:other,product_variant_id:null,title_snapshot:'Original title',quantity:2,unit_price_minor:5000,currency_code:'INR'};
@@ -64,4 +66,61 @@ test('shared detail client consumes the actual handler contract in process witho
   const s=setup([{data:order,error:null},{data:[item],error:null},{data:[fulfilment],error:null}]);
   const result=await requestBuyerOrders({baseUrl:'http://localhost',orderId:id,fetchImpl:async url=>s.read(new URL(url).search)});
   assert.equal(result.order.id,id);assert.equal(result.items[0].title_snapshot,'Original title');assert.equal(result.fulfilments[0].tracking_reference,'TEST_ONLY');assert.equal(result.truncated,false);
+});
+
+
+test('malformed summary scalar fields and overflowing extended item prices fail at API and shared web/native client boundaries',async()=>{
+  for(const invalid of [{...order,id:[id]},{...order,market_code:['IN']},{...order,currency_code:['INR']}]){
+    const s=setup([{data:[invalid],error:null}]);
+    assert.equal((await s.read()).status,503);
+    for(const accessToken of [undefined,'synthetic-token']){
+      await assert.rejects(()=>requestBuyerOrders({baseUrl:'http://localhost',accessToken,
+        fetchImpl:async()=>Response.json({apiVersion:1,state:'available',orders:[invalid],nextCursor:null})}),
+      error=>error instanceof BuyerOrderError&&error.status===503);
+    }
+  }
+  const overflowing={...item,quantity:2,unit_price_minor:Number.MAX_SAFE_INTEGER};
+  const s=setup([{data:order,error:null},{data:[overflowing],error:null},{data:[],error:null}]);
+  assert.equal((await s.read('?orderId='+id)).status,503);
+  for(const accessToken of [undefined,'synthetic-token']){
+    await assert.rejects(()=>requestBuyerOrders({baseUrl:'http://localhost',orderId:id,accessToken,
+      fetchImpl:async()=>Response.json({apiVersion:1,state:'available',order,items:[overflowing],fulfilments:[],truncated:false})}),
+    error=>error instanceof BuyerOrderError&&error.status===503);
+  }
+});
+
+test('a mismatched upstream detail never triggers private child queries',async()=>{
+  const s=setup([{data:{...order,id:other},error:null}]);
+  const response=await s.read('?orderId='+id);
+  assert.equal(response.status,503);
+  assert.equal(s.calls.length,1);
+  assert.equal((await response.text()).includes(other),false);
+});
+
+
+test('web and native order workspaces clear detail and report an error instead of showing unsafe item totals',async()=>{
+  const baseUrl='http://localhost:4321';
+  for(const platform of ['web','ios','android']){
+    const states=[];
+    const read=options=>requestBuyerOrders({...options,baseUrl,fetchImpl:async(url,request)=>{
+      assert.equal(request.credentials,platform==='web'?'same-origin':'omit');
+      assert.equal(request.headers.authorization,platform==='web'?undefined:'Bearer synthetic-token');
+      const detail=new URL(url).searchParams.has('orderId');
+      return Response.json(detail?{apiVersion:1,state:'available',order,
+        items:[{...item,quantity:2,unit_price_minor:Number.MAX_SAFE_INTEGER}],fulfilments:[],truncated:false}
+        :{apiVersion:1,state:'available',orders:[order],nextCursor:null});
+    }});
+    const render=state=>states.push(state);
+    const session={snapshot:()=>({userId:id}),getSession:async()=>({userId:id,accessToken:'synthetic-token'}),subscribe:()=>()=>{}};
+    const workspace=platform==='web'?createOrderWorkspace({render,read}):createNativeBuyerOrders({session,apiBaseUrl:baseUrl,testApiOrigin:baseUrl,render,read});
+    try{
+      await workspace.load();
+      assert.equal(states.at(-1).phase,'ready',platform);
+      await workspace.load({orderId:id});
+      assert.equal(states.at(-1).phase,'error',platform);
+      assert.equal(states.at(-1).detail,null,platform);
+      assert.deepEqual(states.at(-1).orders,[],platform);
+      assert.equal(JSON.stringify(states).includes('synthetic-token'),false);
+    }finally{workspace.dispose();}
+  }
 });

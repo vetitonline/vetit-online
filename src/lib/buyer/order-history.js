@@ -1,4 +1,4 @@
-import {BuyerOrderError,normalizeOrderHistoryQuery,normalizeOrderSummary,normalizeOrderItem,normalizeOrderFulfilment,encodeOrderCursor} from './order-contract.js';
+import {BuyerOrderError,orderId,normalizeOrderHistoryQuery,normalizeOrderSummary,normalizeOrderItem,normalizeOrderFulfilment,encodeOrderCursor} from './order-contract.js';
 const fields='id,market_code,order_status,currency_code,subtotal_minor,delivery_minor,tax_minor,total_minor,created_at';
 const json=(body,status=200)=>new Response(JSON.stringify({apiVersion:1,...body}),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 /** Read-only, verified-customer-scoped queries. No service key or proposed RPC. */
@@ -13,6 +13,8 @@ export function createBuyerOrderHistoryHandler({authenticate}){
         const result=await query.eq('id',input.orderId).maybeSingle();
         if(result.error)throw Error();if(!result.data)return json({state:'not_found'},404);
         const order=normalizeOrderSummary(result.data);
+        // Reject a mismatched upstream result before loading any private children.
+        if(orderId(order.id)!==input.orderId)throw Error();
         // RLS remains active. Children are loaded only after parent ownership.
         const items=await auth.supabase.from('order_items').select('id,listing_id,business_id,product_variant_id,title_snapshot,quantity,unit_price_minor,currency_code').eq('order_id',order.id).order('id').limit(101);
         const fulfilments=await auth.supabase.from('fulfilments').select('id,business_id,status,carrier,tracking_reference,shipped_at,delivered_at').eq('order_id',order.id).order('id').limit(101);

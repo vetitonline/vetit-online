@@ -2,6 +2,7 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TIME=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const money=value=>Number.isSafeInteger(value)&&value>=0;
+const matches=(value,pattern)=>typeof value==='string'&&pattern.test(value);
 export class BuyerOrderError extends Error { constructor(message,status=400){super(message);this.name='BuyerOrderError';this.status=status;} }
 export function orderId(value){if(typeof value!=='string'||!UUID.test(value))throw new BuyerOrderError('Order ID is invalid.');return value.toLowerCase();}
 const timestamp=value=>typeof value==='string'&&TIME.test(value)&&Number.isFinite(Date.parse(value));
@@ -26,7 +27,7 @@ export function normalizeOrderHistoryQuery(params){
 const summaryFields=['id','market_code','order_status','currency_code','subtotal_minor','delivery_minor','tax_minor','total_minor','created_at'];
 const pick=(value,fields)=>Object.fromEntries(fields.map(key=>[key,value[key]]));
 export function normalizeOrderSummary(row){
-  if(!object(row)||!UUID.test(row.id)||!/^[A-Z]{2}$/.test(row.market_code)||!/^[A-Z]{3}$/.test(row.currency_code)
+  if(!object(row)||!matches(row.id,UUID)||!matches(row.market_code,/^[A-Z]{2}$/)||!matches(row.currency_code,/^[A-Z]{3}$/)
     ||!['pending','confirmed','processing','fulfilled','cancelled','refunded'].includes(row.order_status)||!timestamp(row.created_at)
     ||!['subtotal_minor','delivery_minor','tax_minor','total_minor'].every(key=>money(row[key])))throw new BuyerOrderError('Order response is invalid.',503);
   if(BigInt(row.subtotal_minor)+BigInt(row.delivery_minor)+BigInt(row.tax_minor)!==BigInt(row.total_minor))throw new BuyerOrderError('Order totals are invalid.',503);
@@ -36,7 +37,8 @@ export function normalizeOrderItem(row,currency){
   if(!object(row)||![row.id,row.listing_id,row.business_id].every(id=>typeof id==='string'&&UUID.test(id))
     ||!(row.product_variant_id===null||typeof row.product_variant_id==='string'&&UUID.test(row.product_variant_id))
     ||typeof row.title_snapshot!=='string'||!Number.isInteger(row.quantity)||row.quantity<1||row.quantity>999
-    ||!money(row.unit_price_minor)||row.unit_price_minor===0||row.currency_code!==currency)throw new BuyerOrderError('Order item response is invalid.',503);
+    ||!money(row.unit_price_minor)||row.unit_price_minor===0||row.currency_code!==currency
+    ||!Number.isSafeInteger(row.quantity*row.unit_price_minor))throw new BuyerOrderError('Order item response is invalid.',503);
   return pick(row,['id','listing_id','business_id','product_variant_id','title_snapshot','quantity','unit_price_minor','currency_code']);
 }
 export function normalizeOrderFulfilment(row){
