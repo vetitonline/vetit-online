@@ -96,3 +96,14 @@ The populated HTTP acceptance test treats missing products, photos, services or 
 - The OTP endpoint now bounds request size, keeps provider diagnostics private and reports a retryable outage when the Auth provider fails. Checkout price review reuses the bounded reader with its existing limit.
 - Service discovery now explains when browser device location requires a secure origin and keeps city and postcode search available. The buyer catalogue, service search and native customer/provider appointment suites passed 37 local regression tests. Physical device and real signed-in Test journeys remain open.
 - The isolated regression suite passed 541 tests with zero failures and six skips. The expanded desktop and mobile-emulated browser journeys both passed, and mobile TypeScript passed. Provisioned customer and seller journeys and iPhone and Android device execution remain open.
+
+## Payment verification development (21 December 2026)
+
+- Shared server-only Test payment/refund webhook normalization, read-only
+  provider lookup and candidate reconciliation are implemented; offline mocked
+  regression covers signature tampering, duplicate delivery, incorrect amount,
+  late/expired reservation, repeated capture/refund and lookup failure.
+  [Payment verification development](razorpay-payment-verification-development.md)
+  records the exact limits. Durable inbox/ledger, actual Test merchant credentials,
+  sandbox payment and transfer evidence, stock/order transactions and physical
+  web/iOS/Android acceptance remain open. No live route or payment was enabled.
