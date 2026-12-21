@@ -1,0 +1,48 @@
+---
+import '../../../../styles.css';
+import SiteHeader from '../../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../../lib/supabase/api-auth';
+import {readCategorySpecies,addCategorySpecies} from '../../../lib/admin/category-species.js';
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+const auth=await authenticateApiRequest(Astro.request,Astro.cookies);
+if(auth.state==='unauthenticated') return Astro.redirect('/admin/login',302);
+if(auth.state!=='authenticated') return new Response('Staff authentication is temporarily unavailable.',{status:503,headers:Astro.response.headers});
+if(![true,'true'].includes(auth.user.app_metadata?.vetit_admin)) return new Response('Administrator access required.',{status:403,headers:Astro.response.headers});
+const id=Astro.url.searchParams.get('id')??'';
+const path='/admin/categories/species?id='+encodeURIComponent(id);
+let message='';
+if(Astro.request.method==='POST'){
+  const result=await addCategorySpecies(auth,id,Astro.request);
+  if(result.status===200 && result.linked) return Astro.redirect(path,303);
+  Astro.response.status=result.status;
+  message=result.message??'The mapping could not be saved.';
+}
+const result=await readCategorySpecies(auth,id);
+if(result.status!==200) Astro.response.status=result.status;
+const category=result.category;
+const mapped=result.mapped??[];
+const available=result.available??[];
+---
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Category species | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader adminMode/>
+<main class="product-showcase admin-page">
+<a href="/admin/categories/manage">Back to category inventory</a>
+<h1>Category species mapping</h1>
+{message&&<p role="alert">{message}</p>}
+{!category?<p role="alert">{result.message??'Category unavailable.'}</p>:<>
+  <h2>{category.name} — {category.state}</h2>
+  <section class="seller-panel"><h3>Currently mapped species</h3>
+    {mapped.length?<ul>{mapped.map(s=><li>{s.label}{!s.active?' (inactive)':''}</li>)}</ul>:<p>No species are mapped yet.</p>}
+  </section>
+  {category.state==='draft'&&available.length?<section class="seller-panel">
+    <h3>Add an active species</h3><p>This only adds a mapping to the private draft. It does not publish the category or remove existing mappings. Saving requires the reviewed Test database operation.</p>
+    <form class="seller-business-form" method="post" action={path}>
+      <input type="hidden" name="updated_at" value={category.revision}/>
+      <label>Animal species <select name="species_id" required><option value="">Choose a species</option>{available.map(s=><option value={s.id}>{s.label}</option>)}</select></label>
+      <button class="button button-primary" type="submit">Add species to draft</button>
+    </form>
+  </section>:<p>{category.state==='draft'?'No additional active species are available.':'Only private drafts can accept new species mappings here.'}</p>}
+</>}
+</main></div></body></html>

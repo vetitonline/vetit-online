@@ -8,3 +8,4 @@ export function normalizeCategoryDraft(form:URLSearchParams):{status:number;mess
 export function loadAdminCategoryInventory(auth:Auth):Promise<Result>;
 export function filterAdminCategoryInventory(categories:AdminCategory[],options?:{state?:string;query?:string}):AdminCategory[];
 export function createAdminCategoryDraft(auth:Auth,request:Request):Promise<Result>;
+export function readAdminCategoryForm(request:Request):Promise<{status:number;message?:string;form?:URLSearchParams}>;

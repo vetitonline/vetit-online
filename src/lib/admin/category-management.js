@@ -18,7 +18,7 @@ export function normalizeCategoryDraft(form){
  // The caller cannot supply status, kind, ID, or any other database field.
  return {status:200,draft:{name,slug:link,parent_id:parent?parent.toLowerCase():null,kind:'product',moderation_status:'draft'}};
 }
-async function categoryForm(request){
+export async function readAdminCategoryForm(request){
  if(request.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase()!=='application/x-www-form-urlencoded')return error(415,'Unsupported form.');
  const max=4096;
  if(Number(request.headers.get('content-length'))>max)return error(413,'Category form is too large.');
@@ -26,7 +26,7 @@ async function categoryForm(request){
  const reader=request.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let size=0,body='';
  try{
   for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>max){await reader.cancel();return error(413,'Category form is too large.');}body+=decoder.decode(value,{stream:true});}
-  body+=decoder.decode();return normalizeCategoryDraft(new URLSearchParams(body));
+  body+=decoder.decode();return {status:200,form:new URLSearchParams(body)};
  }catch{return error(400,'Invalid category form.');}
 }
 export async function loadAdminCategoryInventory(auth){
@@ -52,7 +52,9 @@ export async function createAdminCategoryDraft(auth,request){
  if(!authorized(auth))return denied();
  if(request.method!=='POST')return error(405,'Use the category draft form.');
  if(!isSameOriginFormMutation(request))return error(403,'Cross-origin category changes are not allowed.');
- const parsed=await categoryForm(request);
+ const body=await readAdminCategoryForm(request);
+ if(body.status!==200)return body;
+ const parsed=normalizeCategoryDraft(body.form);
  if(parsed.status!==200)return parsed;
  const draft=parsed.draft;
  try{

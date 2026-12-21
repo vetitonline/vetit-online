@@ -57,7 +57,7 @@ const created=Astro.request.method==='GET'&&categories.find(row=>row.id===Astro.
         <button type="submit" class="button button-secondary">Filter</button> <a href="/admin/categories/manage">Clear</a>
       </form>
       <p>{matches.length} of {categories.length} categories</p>
-      {matches.length?<ul>{matches.map(row=><li><a href={'/admin/categories/'+row.id}>{row.name}</a> — {row.status} · {row.slug} · {row.parentId?(names.get(row.parentId)??'Other parent'):'Top level'}</li>)}</ul>:<p>No categories match these filters.</p>}
+      {matches.length?<ul>{matches.map(row=><li><a href={'/admin/categories/'+row.id}>{row.name}</a> — {row.status} · {row.slug} · {row.parentId?(names.get(row.parentId)??'Other parent'):'Top level'} · <a href={'/admin/categories/species?id='+encodeURIComponent(row.id)}>Species mapping</a></li>)}</ul>:<p>No categories match these filters.</p>}
     </section>
   </>}
 </main></div></body></html>
