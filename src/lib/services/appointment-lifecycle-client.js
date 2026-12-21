@@ -12,6 +12,7 @@ function endpoint(baseUrl) {
 async function request(url, options, fetchImpl) {
   let response;
   try { response = await fetchImpl(url.toString(), options); } catch { throw new AppointmentLifecycleError('Appointment service could not be reached.', 0); }
+  if (response.redirected) throw new AppointmentLifecycleError('Appointment service returned a redirected response.',503);
   if (!response.ok) {
     const message = response.status === 401 ? 'Sign in to manage appointments.'
       : response.status === 403 ? 'This appointment action is not permitted.'
@@ -45,11 +46,11 @@ export function getAppointmentDashboard({ baseUrl, businessId, accessToken, sign
 export function getAppointmentPolicy(serviceListingId, { baseUrl, signal, fetchImpl = fetch } = {}) {
   const url = endpoint(baseUrl);
   url.searchParams.set('serviceListingId', appointmentId(serviceListingId));
-  return request(url, { method: 'GET', headers: { accept: 'application/json' }, credentials: 'same-origin', signal, cache: 'no-store' }, fetchImpl).then(data => {
+  return request(url, { method: 'GET', headers: { accept: 'application/json' }, credentials: 'omit', redirect: 'error', signal, cache: 'no-store' }, fetchImpl).then(data => {
     if (typeof data.title !== 'string' || !Number.isSafeInteger(data.priceMinor) || data.priceMinor < 0 || typeof data.currencyCode !== 'string' || !/^[A-Z]{3}$/.test(data.currencyCode)) {
       throw new AppointmentLifecycleError('Appointment policy returned an unsupported response.');
     }
-    return { ...data, policy: normalizeAppointmentPolicy(data.policy) };
+    return { title: data.title, priceMinor: data.priceMinor, currencyCode: data.currencyCode, policy: normalizeAppointmentPolicy(data.policy) };
   });
 }
 export function sendAppointmentCommand(input, { baseUrl, accessToken, signal, fetchImpl = fetch } = {}) {

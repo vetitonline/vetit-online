@@ -56,6 +56,8 @@ export function createProviderAppointmentActions({session,apiBaseUrl,testApiOrig
   emit('saving',operation.command);
   const work=async()=>{
    const auth=await session.getSession();if(!current()||controller.signal.aborted||auth.userId!==operation.owner||owner!==operation.owner)throw Object.assign(Error('Session changed.'),{status:401});
+   const latestBooking=scopedBooking(operation.command.bookingId);
+   if(getView()?.businessId!==operation.businessId||latestBooking?.revision!==operation.command.expectedRevision||!providerBookingActions(latestBooking,now()).includes(operation.command.action))throw Object.assign(Error('Appointment view changed.'),{status:409});
    sent=true;
    const result=await send(operation.command,{baseUrl,accessToken:auth.accessToken,signal:controller.signal});
    if(!result||result.bookingId!==operation.command.bookingId||result.status!==target[operation.command.action])throw Error('Unconfirmed response.');

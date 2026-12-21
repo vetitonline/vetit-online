@@ -1,12 +1,13 @@
 import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
 import {appointmentId,AppointmentLifecycleError,normalizeAppointmentPolicy,normalizeAppointmentResourceKey} from '../../src/lib/services/appointment-lifecycle.js';
+import {parseAppointmentTimestamp} from '../../src/lib/services/appointment-slots.js';
 import {getAppointmentDashboard} from '../../src/lib/services/appointment-lifecycle-client.js';
 import {resolveIndianLocale} from '../../src/lib/i18n/locales.js';
 
 const empty=phase=>({phase,businessId:null,businesses:[],bookings:[],services:[],slots:[],policies:[],truncated:false});
 const rows=(value,max)=>{if(!Array.isArray(value)||value.length>max||value.some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw new AppointmentLifecycleError('Invalid appointment response.',503);return value;};
 const label=value=>{if(typeof value!=='string'||!value.trim()||value.length>256)throw new AppointmentLifecycleError('Invalid appointment label.',503);return value;};
-const instant=value=>{if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(value)||!Number.isFinite(Date.parse(value)))throw new AppointmentLifecycleError('Invalid appointment time.',503);return value;};
+const instant=value=>{try{parseAppointmentTimestamp(value);return value;}catch{throw new AppointmentLifecycleError('Invalid appointment time.',503);}};
 function interval(start,end){start=instant(start);end=instant(end);if(Date.parse(end)<=Date.parse(start))throw new AppointmentLifecycleError('Invalid appointment interval.',503);return{startsAt:start,endsAt:end};}
 function project(data,businessId){
  if(!data||typeof data.truncated!=='boolean')throw new AppointmentLifecycleError('Invalid appointment response.',503);
@@ -29,9 +30,10 @@ export function createNativeAppointments({session,apiBaseUrl,testApiOrigin,rende
  let owner=session.snapshot()?.userId??null,epoch=0,disposed=false,pending=null,abort=null,selection=null,allowed=new Set();
  function clear(){epoch++;abort?.abort();pending=null;selection=null;allowed.clear();if(!disposed)render(empty('signin'));}
  const unsubscribe=session.subscribe(identity=>{const next=identity?.userId??null;if(next!==owner){const invalidate=owner!==null||next===null;owner=next;if(invalidate)clear();}});
+ function deny(){epoch++;abort?.abort();pending=null;selection=null;render(empty('denied'));return Promise.resolve();}
  function load(businessId=null){
   if(disposed)return Promise.resolve();
-  if(businessId!==null){try{businessId=appointmentId(businessId);}catch{render(empty('denied'));return Promise.resolve();}if(!allowed.has(businessId)){render(empty('denied'));return Promise.resolve();}}
+  if(businessId!==null){try{businessId=appointmentId(businessId);}catch{return deny();}if(!allowed.has(businessId)){return deny();}}
   if(pending&&selection===businessId)return pending;
   abort?.abort();const generation=++epoch,controller=new AbortController();abort=controller;selection=businessId;render(empty('loading'));
   const current=()=>!disposed&&epoch===generation&&!controller.signal.aborted;
