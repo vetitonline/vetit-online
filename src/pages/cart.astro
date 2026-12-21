@@ -1,6 +1,8 @@
 ---
 import '../../styles.css';
 import SiteHeader from '../components/SiteHeader.astro';
+import SavedCart from '../components/buyer/SavedCart.astro';
+export const prerender = false;
 ---
 <!DOCTYPE html>
 <html lang="en">
@@ -37,6 +39,7 @@ import SiteHeader from '../components/SiteHeader.astro';
         <a class="button button-secondary cart-continue" href="/products">Continue shopping</a>
         <p class="sr-only" data-cart-status role="status" aria-live="polite"></p>
       </section>
+      <SavedCart />
     </main>
   </div>
   <script src="../../script.js"></script>

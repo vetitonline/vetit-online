@@ -1,0 +1,72 @@
+---
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+const auth=await authenticateApiRequest(Astro.request,Astro.cookies);
+const userId=auth.state==='authenticated'?auth.user.id:null;
+Astro.response.headers.set('Cache-Control','private, no-store');
+---
+<section class="seller-panel" data-saved-cart data-user={userId??''}>
+ <h2>Saved account basket / खाते में सहेजी कार्ट</h2>
+ <p>Separate from this browser’s preview basket. Selections are never automatically merged.</p>
+ {auth.state==='unavailable'?<p>Account basket is temporarily unavailable.</p>:!userId?<a href="/login?next=%2Fcart">Sign in to view your saved basket</a>:<>
+  <p data-status role="status" aria-live="polite">Loading saved basket…</p>
+  <div data-items></div>
+  <p data-price></p>
+  <div data-preview></div>
+  <div data-review hidden></div>
+  <button type="button" data-reload class="button button-secondary small-button" disabled>Refresh saved basket</button>
+ </>}
+</section>
+<script>
+ import {createSavedCartWorkspace,type BasketIntent} from '../../lib/buyer/saved-cart-workspace.js';
+ import {requestSavedCart} from '../../lib/buyer/saved-cart.js';
+ import {requestCheckoutQuote} from '../../lib/commerce/quote-client.js';
+ import {formatWorkspaceMoney} from '../../lib/marketplace/workspace-copy.js';
+ const root=document.querySelector<HTMLElement>('[data-saved-cart]');
+ const owner=root?.dataset.user;
+ if(root&&owner){
+  const status=root.querySelector<HTMLElement>('[data-status]')!;
+  const items=root.querySelector<HTMLElement>('[data-items]')!;
+  const price=root.querySelector<HTMLElement>('[data-price]')!;
+  const preview=root.querySelector<HTMLElement>('[data-preview]')!;
+  const review=root.querySelector<HTMLElement>('[data-review]')!;
+  const reload=root.querySelector<HTMLButtonElement>('[data-reload]')!;
+  const button=(label:string,action:()=>void,disabled=false)=>{
+   const element=document.createElement('button');element.type='button';element.className='button button-secondary small-button';element.textContent=label;element.disabled=disabled;element.addEventListener('click',action);return element;
+  };
+  const prepare=(intent:BasketIntent,label:string)=>{
+   review.hidden=false;const message=document.createElement('p');message.textContent='Confirm change: '+label;
+   review.replaceChildren(message,button('Confirm',()=>{review.hidden=true;review.replaceChildren();if(intent.action==='add'){try{const latest=JSON.parse(localStorage.getItem('vetit-cart-v1')??'[]');if(!Array.isArray(latest)||!latest.some(line=>line?.id===intent.listingId&&(line.variantId??null)===(intent.variantId??null)&&line.quantity===intent.quantity)){void workspace.load();return;}}catch{void workspace.load();return;}}void workspace.apply(intent);}),button('Cancel',()=>{review.hidden=true;review.replaceChildren();}));
+  };
+  const workspace=createSavedCartWorkspace({userId:owner,getIdentity:async()=>({userId:owner}),request:options=>requestSavedCart({...options,baseUrl:location.origin}),quote:(lines,options)=>requestCheckoutQuote(lines,{...options,baseUrl:location.origin}),render:state=>{
+   items.replaceChildren();preview.replaceChildren();review.replaceChildren();review.hidden=true;price.textContent='';
+   reload.disabled=state.phase==='loading'||state.phase==='saving';
+   if(state.phase!=='ready'){status.textContent=state.phase==='uncertain'?'Change not confirmed. Refresh and check before trying again.':state.phase==='error'?'Saved basket unavailable.':state.phase==='signin'?'Sign in again.':state.phase==='saving'?'Saving…':state.phase==='loading'?'Loading…':'Refresh to view your saved basket.';return;}
+   status.textContent=state.data.items.length?'Saved items: '+state.data.items.length:'No saved items.';
+   for(const item of state.data.items){
+    const row=document.createElement('div');const label=document.createElement('p');label.textContent=(item.title??'Product unavailable ('+item.listingId+')')+(item.variantLabel?' · '+item.variantLabel:'')+' × '+item.quantity;row.append(label);
+    if(state.data.writeEnabled&&state.data.cartId){
+     const base={cartId:state.data.cartId,itemId:item.id,expectedUpdatedAt:item.updatedAt};
+     row.append(button('Increase quantity',()=>prepare({...base,action:'quantity',quantity:item.quantity+1},(item.title??item.listingId)+' × '+(item.quantity+1)),item.quantity>=99),
+      button('Decrease quantity',()=>prepare({...base,action:'quantity',quantity:item.quantity-1},(item.title??item.listingId)+' × '+(item.quantity-1)),item.quantity<=1||item.quantity>100),
+      button('Remove saved item',()=>prepare({...base,action:'remove'},'Remove '+(item.title??item.listingId))));
+    }items.append(row);
+   }
+   price.textContent=state.price?'Current items subtotal: '+formatWorkspaceMoney(state.price.subtotalMinor):state.data.items.length?'Current prices unavailable. Review the saved items.':'';
+   if(!state.data.writeEnabled){preview.textContent='Saving and editing are not enabled in this environment.';return;}
+   try{
+    const local=JSON.parse(localStorage.getItem('vetit-cart-v1')??'[]');
+    if(Array.isArray(local))for(const line of local.slice(0,50)){
+     if(typeof line?.id!=='string'||!Number.isSafeInteger(line.quantity)||line.quantity<1||line.quantity>99||state.data.items.some(item=>item.listingId===line.id&&item.variantId===(line.variantId??null)))continue;
+     const label=(typeof line.title==='string'?line.title:line.id)+' × '+line.quantity;
+     preview.append(button('Save to account: '+label,()=>prepare({action:'add',listingId:line.id,variantId:line.variantId,quantity:line.quantity},label)));
+    }
+   }catch{/* A malformed local preview cannot affect the saved basket. */}
+  }});
+  reload.addEventListener('click',()=>void workspace.load());
+  window.addEventListener('pagehide',()=>workspace.clear());
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)workspace.clear();else void workspace.load();});
+  window.addEventListener('pageshow',()=>void workspace.load());
+  window.addEventListener('storage',event=>{if(event.key==='vetit-cart-v1'||event.key===null){workspace.clear();void workspace.load();}});
+  void workspace.load();
+ }
+</script>

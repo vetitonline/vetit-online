@@ -5,6 +5,7 @@ import type {NativeModerationProps} from './src/NativeModeration';
 import {NativeAccount,type AccountScreen} from './src/NativeAccount';
 import {useNativeTestAuth} from './src/use-native-test-auth';
 import {NativeCheckoutReview} from './src/NativeCheckoutReview';
+import {NativeSavedCart} from './src/NativeSavedCart';
 import {ProductPhoto} from './src/ProductPhoto';
 import {ShopSelectionMenu} from './src/ShopSelectionMenu';
 import {MarketplaceShortcuts} from './src/MarketplaceShortcuts';
@@ -393,6 +394,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
       <Pressable disabled style={[styles.primaryButton,styles.buttonDisabled]} accessibilityRole="button" accessibilityState={{disabled:true}}><Text style={styles.primaryButtonText}>{copy.checkout}</Text></Pressable>
       <Pressable onPress={() => setCart([])} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Clear preview cart</Text></Pressable>
     </>}
+    {nativeModeration&&<NativeSavedCart session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} preview={cart.map(line=>({listingId:line.product.id,variantId:line.variant?.id,quantity:line.quantity,title:line.variant?line.product.title+' · '+line.variant.label:line.product.title}))} language={language} onSignIn={()=>{setDetailKey(null);setAccountScreen('profile');setTab('account');}}/>}
   </>;
 
   const renderServices = () => <>
