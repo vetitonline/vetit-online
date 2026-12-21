@@ -1,8 +1,9 @@
 import React,{useEffect,useRef,useState} from 'react';import {AppState,Text,Pressable,View} from 'react-native';
+import {NativeCheckoutDestination} from './NativeCheckoutDestination';
 import {createNativeCheckoutReview,type NativeQuoteState} from './checkout-review.js';
 import type {NativeModerationSession} from './moderation-session.js';import type {QuoteRequestLine} from '../../src/lib/commerce/checkout-quote.js';
 import {workspaceCopy,formatWorkspaceMoney} from '../../src/lib/marketplace/workspace-copy.js';
-export function NativeCheckoutReview({session,apiBaseUrl,testApiOrigin,lines,language='en'}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;lines:QuoteRequestLine[];language?:string}){
+export function NativeCheckoutReview({session,apiBaseUrl,testApiOrigin,lines,language='en',onManageAddresses}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;lines:QuoteRequestLine[];language?:string;onManageAddresses?:()=>void}){
  const copy=workspaceCopy(language),key=JSON.stringify([apiBaseUrl,testApiOrigin,lines]);const blank:NativeQuoteState={phase:'idle',quote:null};
  const [saved,setState]=useState({session,key,value:blank});const state=saved.session===session&&saved.key===key?saved.value:blank;
  const host=useRef<ReturnType<typeof createNativeCheckoutReview>|null>(null);
@@ -39,6 +40,7 @@ export function NativeCheckoutReview({session,apiBaseUrl,testApiOrigin,lines,lan
      {copy.subtotal}: {money(state.quote.subtotalMinor)}
     </Text>
    </View>}
+   {!!lines.length&&<NativeCheckoutDestination session={session} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} cartKey={key} language={language} onManageAddresses={onManageAddresses}/>}
    <Text>{copy.unknownTotal} {copy.unavailable}</Text>
   </View>
  );

@@ -1,5 +1,6 @@
 ---
 import '../../styles.css';
+import CheckoutDeliveryReview from '../components/CheckoutDeliveryReview.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 ---
 <!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Price review | Vetit Online</title></head><body><div class="page-shell"><SiteHeader/>
@@ -13,6 +14,7 @@ import SiteHeader from '../components/SiteHeader.astro';
 <div id="quote-lines"></div><p id="quote-subtotal"></p>
 <button id="quote-refresh" class="button button-secondary" type="button" disabled>Check current prices / मौजूदा कीमतें देखें</button>
 <button id="quote-payment" class="button button-primary" type="button" disabled>Order and payment unavailable / ऑर्डर और भुगतान उपलब्ध नहीं हैं</button>
+<CheckoutDeliveryReview/>
 <p>Delivery, tax and final total: not calculated. Any quoted subtotal is informational and can change.</p>
 </main></div>
 <script>

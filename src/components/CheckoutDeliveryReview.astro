@@ -1,0 +1,48 @@
+<section class="seller-panel" id="delivery-review">
+ <h2>Review delivery destination</h2>
+ <p id="delivery-status" role="status">View your saved addresses to choose a delivery destination.</p>
+ <button id="delivery-load" class="button button-secondary" type="button" disabled>View saved delivery addresses</button>
+ <div id="delivery-choices" role="group" aria-label="Saved delivery addresses"></div>
+ <p><a href="/addresses">Manage delivery addresses</a> · <a id="delivery-signin" href="/login?next=%2Fcheckout" hidden>Sign in</a></p>
+ <p>Delivery availability and charges are not calculated. No order will be placed.</p>
+</section>
+<script>
+ import {createDeliveryReview,type DeliveryReviewState} from '../lib/commerce/delivery-review.js';
+ import {requestBuyerAddresses,AddressBookError} from '../lib/buyer/address-book.js';
+ const status=document.getElementById('delivery-status')!;
+ const choices=document.getElementById('delivery-choices')!;
+ const button=document.getElementById('delivery-load') as HTMLButtonElement;
+ const signin=document.getElementById('delivery-signin')!;
+ const messages:Record<DeliveryReviewState['phase'],string>={idle:'View your saved addresses to choose a delivery destination.',loading:'Checking saved addresses…',ready:'Choose a current address for review.',empty:'No complete India delivery address is saved.',changed:'This address changed. Choose a current address again.',signin:'Sign in to review your addresses.',error:'Delivery address review is unavailable. Try again.'};
+ const host=createDeliveryReview({
+  getIdentity:async signal=>{
+   const response=await fetch('/api/moderation-session',{credentials:'same-origin',redirect:'error',cache:'no-store',signal});
+   if(response.redirected||!response.ok)throw new AddressBookError(response.status||503);
+   const body=await response.json();
+   if(body?.apiVersion!==1||body.state!=='available'||typeof body.userId!=='string')throw new AddressBookError(503);
+   return {userId:body.userId};
+  },
+  read:options=>requestBuyerAddresses(options),
+  render:state=>{
+   status.textContent=state.selectedId?'Delivery destination selected for review only.':messages[state.phase];
+   button.disabled=state.phase==='loading';signin.hidden=state.phase!=='signin';choices.replaceChildren();
+   for(const choice of state.choices){
+    const row=document.createElement('button');row.type='button';row.className='delivery-option';row.setAttribute('aria-pressed',String(choice.id===state.selectedId));
+    const title=document.createElement('strong'),detail=document.createElement('span'),action=document.createElement('span');
+    title.textContent=choice.label+(choice.isDefault?' · Default':'');detail.textContent=choice.recipient+' · '+choice.summary;
+    action.textContent=choice.id===state.selectedId?'Selected for review':'Choose address';
+    row.append(title,detail,action);row.addEventListener('click',()=>void host.choose(choice.id));choices.append(row);
+   }
+  }
+ });
+ button.disabled=false;button.addEventListener('click',()=>void host.load());
+ window.addEventListener('storage',event=>{if(event.key==='vetit-cart-v1'||event.key===null)host.clear();});
+ window.addEventListener('pagehide',()=>host.clear());
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)host.clear();});
+</script>
+<style is:global>
+ #delivery-choices{display:grid;gap:.6rem}
+ #delivery-choices .delivery-option{display:grid;gap:.3rem;text-align:left;width:100%;min-height:48px;padding:12px;border-radius:10px;border:1px solid #e8e1ed;background:white;color:#292431}
+ #delivery-choices .delivery-option[aria-pressed="true"]{border:2px solid #452779}
+ #delivery-choices .delivery-option:focus-visible{outline:2px solid #6339a8;outline-offset:2px}
+</style>

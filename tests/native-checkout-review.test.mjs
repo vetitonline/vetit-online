@@ -41,13 +41,13 @@ test('native quote deadline covers both session checks and permits a retry',asyn
  }
 });
 test('actual native quote UI shows informational subtotal and clears on background without a payment action',async()=>{
- const ui=mountNativeComponent('NativeCheckoutReview.tsx','NativeCheckoutReview',{...origin,session:session(),lines,language:'en'},{'./checkout-review.js':{createNativeCheckoutReview:input=>createNativeCheckoutReview({...input,read:async()=>quote})}});
+ const ui=mountNativeComponent('NativeCheckoutReview.tsx','NativeCheckoutReview',{...origin,session:session(),lines,language:'en'},{'./NativeCheckoutDestination':{NativeCheckoutDestination:'NativeCheckoutDestination'},'./checkout-review.js':{createNativeCheckoutReview:input=>createNativeCheckoutReview({...input,read:async()=>quote})}});
  ui.button('Check current prices').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Synthetic pet food/);assert.match(ui.text(),/No order will be placed/);assert.equal(ui.button('Pay'),undefined);
  ui.appState('background');assert.ok(!ui.text().includes('Synthetic pet food'));ui.unmount();
 });
 test('cart changes hide an old quote immediately and reset the native review request',async()=>{
  const props={...origin,session:session(),lines,language:'en'};
- const ui=mountNativeComponent('NativeCheckoutReview.tsx','NativeCheckoutReview',props,{'./checkout-review.js':{createNativeCheckoutReview:input=>createNativeCheckoutReview({...input,read:async()=>quote})}});
+ const ui=mountNativeComponent('NativeCheckoutReview.tsx','NativeCheckoutReview',props,{'./NativeCheckoutDestination':{NativeCheckoutDestination:'NativeCheckoutDestination'},'./checkout-review.js':{createNativeCheckoutReview:input=>createNativeCheckoutReview({...input,read:async()=>quote})}});
  ui.button('Check current prices').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Synthetic pet food/);
  props.lines=[{listingId:id,quantity:3}];ui.render();assert.ok(!ui.text().includes('Synthetic pet food'));assert.equal(ui.button('Check current prices').props.disabled,false);ui.unmount();
 });
