@@ -104,6 +104,12 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   regression covers signature tampering, duplicate delivery, incorrect amount,
   late/expired reservation, repeated capture/refund and lookup failure.
   [Payment verification development](razorpay-payment-verification-development.md)
-  records the exact limits. Durable inbox/ledger, actual Test merchant credentials,
+  records the exact limits. Hosted durable inbox/ledger acceptance, actual Test merchant credentials,
   sandbox payment and transfer evidence, stock/order transactions and physical
   web/iOS/Android acceptance remain open. No live route or payment was enabled.
+
+- Durable payment-event inbox candidate and leased assessment runner are now
+  implemented in the offline development branch. File-backed local transaction
+  rehearsal passed 26 targeted tests with SQLite dialect adaptation; the
+  PostgreSQL-only race/privilege rehearsal, sandbox merchant setup and atomic
+  settlement/order ledger remain open. No hosted database or production changes.

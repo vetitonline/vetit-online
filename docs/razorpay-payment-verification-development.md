@@ -24,7 +24,7 @@ synthetic.
   does not attest that association.
 - Inbox acceptance contract checks a storage-confirmed receipt; same event ID or
   same signed body must not be accepted twice. The header event ID is not part
-  of the signed body. The actual durable inbox adapter is still required.
+  of the signed body. The durable inbox follow-up below adds the offline adapter; hosted validation is still required.
 - Recorded-event worker loads trusted local order/refund records, independently
   checks provider resource and compares exact amount, currency, order, payment,
   refund identity, reservation expiry and previously recorded outcome. It returns
@@ -45,7 +45,7 @@ Provider references consulted 21 December 2026:
    credentials in server-only secret configuration. Do not reuse the API
    secret for webhook verification. Confirm actual event deliveries and
    credential rotation against Test, including delayed/replayed events.
-2. Implement a private durable inbox with atomic uniqueness scoped to
+2. Rehearse and approve the private durable inbox candidate with atomic uniqueness scoped to
    provider/environment/account and both delivery ID and verified raw digest.
    Same delivery ID with a different digest is a conflict; same digest under
    another ID is not new work. Confirm committed receipt before acknowledgement.
@@ -75,3 +75,50 @@ This suite verifies parsing, signatures, lookup isolation, observation versus
 candidate decisions, amount/state mismatches, mock inbox receipts and worker
 connections. It does not prove a deployed webhook, actual payment/refund, real
 database uniqueness, or hardware acceptance.
+
+## Durable inbox development follow-up
+
+The missing inbox now has a guarded PostgreSQL candidate in
+[`docs/offline/payment-event-inbox.sql`](offline/payment-event-inbox.sql) and a
+server-only adapter (`payment-inbox-postgres.server.js`) requiring an explicitly
+enabled disposable Test pool. It has two private tables: a canonical normalized
+signed-body digest and a separate delivery-ID alias per provider/environment/
+account. Both inserts and verification run in one transaction. A conflicting
+delivery ID rolls back the canonical insertion. Every alternate delivery ID for
+an identical body is preserved, preventing a later conflicting replay under that
+alias. A lost commit acknowledgement is not success; retry deduplicates.
+
+The assessment runner acquires one bounded lease, validates the lease token and
+expiry under lock before persisting a decision, retries transient reads with
+bounded delay, and marks abandoned final attempts exhausted. Assessment stores
+only a reviewed reason or a capture/refund **candidate**, not a ledger or stock
+transition. No background scheduler, HTTP endpoint, account setup or payment
+write is included. The configured server must supply the trusted database pool;
+the adapter's mode string is not proof of database identity. The SQL independently
+rejects databases other than the named disposable scratch database.
+
+### Evidence
+
+- `node --test tests/payment-inbox-durability.test.mjs tests/razorpay-payment-foundation.test.mjs`: 26 passing, including 10 new inbox/runner tests. The inbox tests run
+  the actual parameterized adapter against a disposable **file-backed SQLite**
+  transaction rehearsal with dialect adaptation (schema/privilege clauses,
+  database clock, and PostgreSQL locking syntax). They verify persisted rows
+  across close/reopen, rollback, lost acknowledgement, alias conflicts, lease
+  reassignment, exhausted retries, and assessed candidates. SQLite serialized
+  transactions do not prove PostgreSQL concurrent row locking or RLS.
+- `node docs/offline/payment-inbox-race.mjs --check-fixture`: verified guard and
+  uniqueness/foreign-key declarations without executing SQL.
+- Real PostgreSQL rehearsal is ready but **not run**: PostgreSQL and the pg
+  dependency are absent in this scratch environment. Only a fresh local
+  `vetit_payment_inbox_scratch` on 127.0.0.1:53672, with dedicated local
+  `VETIT_PAYMENT_SCRATCH_PASSWORD`, may run the harness. It refuses existing
+  inbox schema and does not reset anything. The fixture intentionally does not
+  target either hosted Supabase project.
+
+Before activation, run the actual PostgreSQL race harness and independently
+verify privileges with a least-privileged server role, no anon/authenticated
+access, crash recovery, uniqueness, clock/lease boundary, retention and backup
+restore. The eventual durable ledger transaction must recheck the candidate
+under lock and bind it to an immutable payment/order/stock attempt. Do not
+acknowledge provider HTTP deliveries before a durable receipt or enable a
+scheduler/route without separate Test review.
