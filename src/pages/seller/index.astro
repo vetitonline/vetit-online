@@ -6,6 +6,8 @@ import { formatPrice } from '../../lib/marketplace/featured-products';
 import { getSupabasePublicConfig } from '../../lib/supabase/config';
 import { sellerListingState, filterSellerProducts } from '../../lib/seller/workspace.js';
 import SellerReviewStatus from '../../components/seller/SellerReviewStatus.astro';
+import FulfilmentAction from '../../components/seller/FulfilmentAction.astro';
+import { allowTestFulfilmentActions } from '../../lib/seller/fulfilment-actions.js';
 import { readSellerOperations } from '../../lib/seller/operations.js';
 
 let dashboard = null;
@@ -28,6 +30,7 @@ const query = Astro.url.searchParams;
 const filters = {status:query.get('status') ?? '',business:query.get('business') ?? '',query:query.get('q')?.slice(0,160) ?? ''};
 const visibleProducts = filterSellerProducts(dashboard?.products ?? [],filters);
 const operations = dashboard?.user ? await readSellerOperations(dashboard.supabase, dashboard.memberships) : null;
+const forwardActions = allowTestFulfilmentActions(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_FULFILMENT_ACTIONS);
 const variantNames = new Map((dashboard?.variants ?? []).map(variant => [variant.id, variant.seller_sku]));
 const businessNames = new Map((dashboard?.businesses ?? []).map(business => [business.id, business.display_name]));
 ---
@@ -82,9 +85,11 @@ const businessNames = new Map((dashboard?.businesses ?? []).map(business => [bus
           {operations.inventory.more && <p>Showing the 25 most recently updated stock records.</p>}
         </> : <p>{operations.inventory.state === 'restricted' ? 'An operations role is required to see stock.' : 'Stock records could not be loaded.'}</p>}
         <h3>Recent fulfilments</h3>
+        {!forwardActions && <p>Shipment status updates are not enabled in this environment.</p>}
         {operations.fulfilments.state === 'available' ? <>
           {operations.fulfilments.rows.length ? <ul>{operations.fulfilments.rows.map(row => <li>
             Order {row.order_id} · {businessNames.get(row.business_id) ?? 'Business'} · {row.status}{row.carrier && <> · {row.carrier}</>}{row.tracking_reference && <> · Tracking: {row.tracking_reference}</>}
+            {forwardActions && dashboard?.user && <FulfilmentAction fulfilmentId={row.id} status={row.status} actorId={dashboard.user.id} />}
           </li>)}</ul> : <p>No fulfilments are recorded for your businesses.</p>}
           {operations.fulfilments.more && <p>Showing the 25 most recent fulfilments.</p>}
         </> : <p>{operations.fulfilments.state === 'restricted' ? 'An operations role is required to see fulfilments.' : 'Fulfilments could not be loaded.'}</p>}

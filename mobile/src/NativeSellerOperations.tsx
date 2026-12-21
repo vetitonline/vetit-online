@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {AppState,Pressable,Text,View} from 'react-native';
 import {createNativeSellerOperations,type SellerOperationsState} from './seller-operations.js';
 import type {NativeModerationSession} from './moderation-session.js';
+import {NativeFulfilmentAction} from './NativeFulfilmentAction';
 import {orderStatusLabel} from '../../src/lib/marketplace/workspace-copy.js';
 
 const copy = {
@@ -26,6 +27,8 @@ export function NativeSellerOperations({session,apiBaseUrl,testApiOrigin,languag
   <Text accessibilityRole="header">{c.heading}</Text>
   {state.phase==='loading'&&<Text accessibilityLiveRegion="polite">{c.loading}</Text>}
   {state.phase==='signin'&&<Text>{c.signin}</Text>}
+  {state.phase==='updating'&&<Text accessibilityLiveRegion="polite">{language==='hi'?'स्थिति अपडेट हो रही है…':'Submitting status…'}</Text>}
+  {state.phase==='uncertain'&&<Text accessibilityRole="alert">{language==='hi'?'अपडेट की पुष्टि नहीं हुई। दोबारा प्रयास करने से पहले रीफ़्रेश करें।':'Update not confirmed. Refresh and check the current status before trying again.'}</Text>}
   {state.phase==='error'&&<Text accessibilityRole="alert">{c.error}</Text>}
   {state.phase==='ready'&&<>
    <Text accessibilityRole="header">{c.stock}</Text>
@@ -37,14 +40,16 @@ export function NativeSellerOperations({session,apiBaseUrl,testApiOrigin,languag
    </View>)}
    {state.data.inventory.more&&<Text>{c.more}</Text>}
    <Text accessibilityRole="header">{c.orders}</Text>
+   {!state.data.forwardActions&&<Text>{language==='hi'?'इस वातावरण में शिपमेंट अपडेट चालू नहीं हैं।':'Shipment status updates are not enabled in this environment.'}</Text>}
    {sectionMessage(state.data.fulfilments)&&<Text>{sectionMessage(state.data.fulfilments)}</Text>}
    {state.data.fulfilments.rows.map(row=><View key={row.id} style={{gap:4}}>
     <Text>{c.order}: {row.order_id}</Text><Text>{row.business_name??row.business_id} · {orderStatusLabel(row.status,language)}</Text>
     {row.carrier&&<Text>{c.carrier}: {row.carrier}</Text>}
     {row.tracking_reference&&<Text>{c.tracking}: {row.tracking_reference}</Text>}
+    {state.data.forwardActions&&<NativeFulfilmentAction key={row.id+row.status} status={row.status} language={language} onConfirm={(carrier,trackingReference)=>void host.current?.advance({fulfilmentId:row.id,expectedStatus:row.status,carrier,trackingReference})} />}
    </View>)}
    {state.data.fulfilments.more&&<Text>{c.more}</Text>}
   </>}
-  <Pressable accessibilityRole="button" disabled={state.phase==='loading'} accessibilityState={{disabled:state.phase==='loading'}} style={{minHeight:48,justifyContent:'center'}} onPress={()=>void host.current?.load()}><Text>{c.refresh}</Text></Pressable>
+  <Pressable accessibilityRole="button" disabled={state.phase==='loading'||state.phase==='updating'} accessibilityState={{disabled:state.phase==='loading'||state.phase==='updating'}} style={{minHeight:48,justifyContent:'center'}} onPress={()=>void host.current?.load()}><Text>{c.refresh}</Text></Pressable>
  </View>;
 }

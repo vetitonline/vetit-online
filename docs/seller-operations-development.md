@@ -7,3 +7,32 @@
 
 Validation: `node --test tests/seller-operations.test.mjs tests/seller-operations-native.test.mjs`.
 The native account component harness requires TypeScript and the repository dependencies. Run the full repository checks and signed-in Test-only web/iOS/Android acceptance with owner, operations manager, catalogue-only and unrelated user accounts before release. Verify labels, shipment reference, denied access, refresh and background/sign-out on physical devices. Do not use production for acceptance.
+
+## Forward shipment status development follow-up
+
+Web and native seller workspace now share explicit review and confirmation for
+pending → packed → shipped → delivered. Shipping requires a carrier and tracking
+reference; these are seller-recorded facts, not a carrier booking. The existing
+locking RPC remains unchanged. The HTTP command now requires a confirmed adjacent
+forward state and the intended authenticated actor; cancellation is deliberately
+not exposed by this command, because stock release and refunds require a separate
+reviewed workflow. A duplicate same-state RPC acknowledgement is safe under the
+existing SQL contract. No automatic mutation retry, optimistic status, or success
+receipt for another fulfilment is accepted. Unconfirmed responses require a fresh
+read before another attempt.
+
+The server opt-in `VETIT_TEST_FULFILMENT_ACTIONS=true` only enables the controls
+for the exact Vetit Test Supabase origin; it is false in the template and must
+remain unset/false during development. The existing GET stays read-only and
+reports this capability to native. No environment settings, database migration,
+shipment, payment, refund or production deployment were changed.
+
+Before enabling, verify the applied RPC contract and Test restore/fixture
+readiness, then exercise operations membership denial, confirmed order
+requirements, shipment quantities, tracking immutability, concurrent and repeated
+commands, account switch and network loss. Use actual web and both native
+platforms, confirm the buyer's tracking view, and keep live carrier/payment
+integration and cancellations separate. The JS tests mock database execution;
+they are not evidence of hosted or physical-device acceptance.
+
+Run `node --test tests/seller-operations.test.mjs tests/seller-operations-native.test.mjs tests/seller-fulfilment-actions.test.mjs`.

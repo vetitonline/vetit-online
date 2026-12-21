@@ -1,0 +1,50 @@
+---
+import { nextFulfilmentStatus } from '../../lib/seller/fulfilment-actions.js';
+interface Props { fulfilmentId:string; status:string; actorId:string }
+const {fulfilmentId,status,actorId}=Astro.props;
+const next=nextFulfilmentStatus(status);
+---
+{next && <details>
+ <summary>Review next status: {next}</summary>
+ <form method="post" action="/api/seller/fulfilments" data-fulfilment-action data-id={fulfilmentId} data-actor={actorId} data-current={status} data-next={next} class="seller-business-form">
+  {next==='shipped'&&<>
+   <label>Carrier<input name="carrier" maxlength="80" required /></label>
+   <label>Tracking reference<input name="trackingReference" maxlength="120" required /></label>
+  </>}
+  <label><input type="checkbox" name="confirmed" required /> I confirm this shipment is actually {next}.</label>
+  <button type="submit" class="button button-secondary small-button" disabled>Confirm status update</button>
+  <p role="status" aria-live="polite" data-result></p>
+  <a href="/seller#seller-operations" data-refresh hidden>Reload and check current status</a>
+ </form>
+</details>}
+<script>
+ import { requestForwardFulfilment, nextFulfilmentStatus } from '../../lib/seller/fulfilment-actions.js';
+ let busy=false;
+ const forms=Array.from(document.querySelectorAll<HTMLFormElement>('[data-fulfilment-action]'));
+ const disableAll=(disabled:boolean)=>forms.forEach(form=>{const button=form.querySelector<HTMLButtonElement>('button');if(button)button.disabled=disabled;});
+ for(const form of forms){
+  form.querySelector('[data-refresh]')?.addEventListener('click',event=>{event.preventDefault();location.reload();});
+  form.addEventListener('submit',async event=>{
+   event.preventDefault();
+   if(busy||!form.reportValidity())return;
+   const result=form.querySelector<HTMLElement>('[data-result]');
+   const refresh=form.querySelector<HTMLElement>('[data-refresh]');
+   const next=nextFulfilmentStatus(form.dataset.current??'');
+   if(!next||next!==form.dataset.next||!result)return;
+   const fields=new FormData(form);
+   if(fields.get('confirmed')!=='on')return;
+   busy=true;disableAll(true);
+   result.textContent='Submitting status…';
+   const controller=new AbortController();
+   let timer:ReturnType<typeof setTimeout>|undefined;
+   try{
+    await Promise.race([requestForwardFulfilment({fulfilmentId:form.dataset.id??'',expectedActorId:form.dataset.actor??'',expectedStatus:form.dataset.current??'',nextStatus:next,confirmed:true,carrier:next==='shipped'?String(fields.get('carrier')??''):null,trackingReference:next==='shipped'?String(fields.get('trackingReference')??''):null},{baseUrl:location.origin,signal:controller.signal}),new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error('Timeout'));},8000);})]);
+    location.reload();
+   }catch{
+    result.textContent='Update not confirmed. Reload and check the current status before trying again.';
+    if(refresh)refresh.hidden=false;
+   }finally{if(timer!==undefined)clearTimeout(timer);}
+  });
+ }
+ disableAll(false);
+</script>

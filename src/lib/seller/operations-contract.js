@@ -26,5 +26,5 @@ export function normalizeSellerOperations(body) {
       || (value.state !== 'available' && (value.rows.length || value.more))) throw Error('Invalid operations section');
   return {state:value.state,rows:value.rows.map(normalize),more:value.more};
  }
- return {apiVersion:1,inventory:section(body.inventory,stock),fulfilments:section(body.fulfilments,fulfilment)};
+ return {apiVersion:1,forwardActions:body.forwardActions===true,inventory:section(body.inventory,stock),fulfilments:section(body.fulfilments,fulfilment)};
 }
