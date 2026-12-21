@@ -9,11 +9,12 @@ const blank=phase=>({phase,businesses:[],animals:[],categories:[],products:[]});
 const list=(value,max)=>{if(!Array.isArray(value)||value.length>max)throw Error('Invalid catalogue');return value;};
 const text=(value,max=160)=>{if(typeof value!=='string'||value.length>max)throw Error('Invalid catalogue');return value;};
 const id=value=>{if(!isSellerUuid(value))throw Error('Invalid catalogue');return value;};
+const unique=items=>{if(new Set(items.map(x=>x.id.toLowerCase())).size!==items.length)throw Error('Duplicate catalogue identity');return items;};
 function project(data){
- const businesses=list(data.businesses,100).map(b=>({id:id(b.id),name:text(b.name)}));
- const animals=list(data.animals,200).map(a=>({id:id(a.id),label:text(a.label)}));
- const categories=list(data.categories,500).map(c=>({id:id(c.id),label:text(c.label),species:list(c.species,200).map(id)}));
- const products=list(data.products,100).map(p=>{
+ const businesses=unique(list(data.businesses,100).map(b=>({id:id(b.id),name:text(b.name)})));
+ const animals=unique(list(data.animals,200).map(a=>({id:id(a.id),label:text(a.label)})));
+ const categories=unique(list(data.categories,500).map(c=>({id:id(c.id),label:text(c.label),species:list(c.species,200).map(id)})));
+ const products=unique(list(data.products,100).map(p=>{
   if(!isCatalogueRevision(p.revision))throw Error('Invalid revision');
   if(typeof p.editable!=='boolean'||!Number.isFinite(Date.parse(p.updatedAt))||!businesses.some(b=>b.id===p.businessId))throw Error('Invalid catalogue');
   const fields={};for(const key of ['title','description','category_id','base_amount_minor'])fields[key]=text(p.fields?.[key],key==='description'?5000:160);
@@ -21,7 +22,7 @@ function project(data){
   if(['variant_name','variant_value','variant_amount_minor'].some(key=>fields[key].length!==fields.variant_sku.length))throw Error('Incomplete variant response');
   if(!Number.isInteger(p.imageCount)||p.imageCount<0||p.imageCount>5)throw Error('Invalid image count');
   return{id:id(p.id),businessId:id(p.businessId),status:text(p.status,40),updatedAt:p.updatedAt,revision:p.revision,editable:p.editable&&['draft','rejected'].includes(p.status),imageCount:p.imageCount,fields};
- });return{phase:'ready',businesses,animals,categories,products};
+ }));return{phase:'ready',businesses,animals,categories,products};
 }
 /** No token persistence; Test-origin only. Reads reverify identity; writes confirm
  * and reconcile complete validated product contents, never just a row count. */
@@ -37,7 +38,7 @@ export function createNativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,re
   const work=async()=>{const auth=await session.getSession();if(!current()||!owner||auth.userId!==owner)throw Error('Session changed');const data=await request({baseUrl,accessToken:auth.accessToken,signal:controller.signal});const latest=await session.getSession();if(!current()||latest.userId!==owner||auth.userId!==owner)throw Error('Session changed');return project(data);};
   pending=Promise.race([work(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Read deadline')),timeoutMs);})]).then(data=>{if(current())emit(data);}).catch(error=>{if(current())emit(blank(error?.status===401?'signin':'error'));}).finally(()=>{clearTimeout(timer);controller.abort();if(current())pending=null;});return pending;
  }
- const actions=createConfirmedWrite({session,timeoutMs,render:renderAction,refresh:load,validate:input=>{try{
+ const validate=input=>{try{
   renderValidation(null);
   if(view.phase!=='ready'||!view.businesses.some(b=>b.id===input.businessId))throw Error('Seller unavailable');
   const product=input.listingId?view.products.find(p=>p.id===input.listingId&&p.businessId===input.businessId):null;
@@ -46,7 +47,12 @@ export function createNativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,re
   if(input.action!=='save')throw Error('Unsupported action');
   const normalized=normalizeCatalogueSave(input,view.categories);if(normalized.product.speciesIds.some(id=>!view.animals.some(a=>a.id===id)))throw Error('Species unavailable');return JSON.parse(JSON.stringify(input));
  }catch(error){renderValidation(error?.fieldIssue??null);throw error;}
- },send:async(command,accessToken,signal)=>{const result=await request({baseUrl,command,accessToken,signal});if(signal.aborted)return;if(!validCatalogueReceipt({apiVersion:2,...result},command.listingId,command.expectedRevision)||(!command.listingId&&before.has(result.listingId)))throw Error('Invalid acknowledgement');expected=result.listingId;acknowledgedRevision=result.revision;},matches:command=>{
+ };
+ const actions=createConfirmedWrite({session,timeoutMs,render:renderAction,refresh:load,validate,send:async(command,accessToken,signal)=>{
+  // Authentication can await a refreshed session while the catalogue changes.
+  // Recheck the displayed revision, permissions and taxonomy before dispatch.
+  try{validate(command);}catch{throw Object.assign(Error('Catalogue changed before dispatch'),{status:409});}
+  const result=await request({baseUrl,command,accessToken,signal});if(signal.aborted)return;if(!validCatalogueReceipt({apiVersion:2,...result},command.listingId,command.expectedRevision)||(!command.listingId&&before.has(result.listingId)))throw Error('Invalid acknowledgement');expected=result.listingId;acknowledgedRevision=result.revision;},matches:command=>{
   if(view.phase!=='ready')return false;
   const candidates=view.products.filter(p=>p.businessId===command.businessId&&(expected?p.id===expected:command.listingId?p.id===command.listingId:!before.has(p.id)));
   if(acknowledgedRevision&&candidates.some(p=>p.revision!==acknowledgedRevision))return false;
