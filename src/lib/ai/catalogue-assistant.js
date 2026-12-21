@@ -1,5 +1,5 @@
 // Shared web and native contract. Suggestions do not change the cart or place orders.
-import {INDIAN_LANGUAGE_CODES} from '../i18n/locales.js';
+import {normalizeGlobalLanguageTag} from '../i18n/global-locales.js';
 import {parseCatalogParams} from '../marketplace/catalog-contract.js';
 import {buildCatalogUrl,buildProductsUrl} from '../marketplace/catalog-client.js';
 
@@ -16,11 +16,11 @@ export class CatalogueAssistantError extends Error {
 // No customer profile, address, account history, attachment or diagnosis is accepted.
 export function normalizeAssistantRequest(value){
   if(!exact(value,['query','language','consent'])||value.consent!==true||
-    typeof value.query!=='string'||!INDIAN_LANGUAGE_CODES.includes(value.language))throw new CatalogueAssistantError('A product search, supported language and consent are required.');
+    typeof value.query!=='string'||!normalizeGlobalLanguageTag(value.language))throw new CatalogueAssistantError('A product search, supported language and consent are required.');
   const query=value.query.trim();
   if(!query||query.length>240||/[\p{Cc}\p{Cf}]/u.test(query)||/@|https?:\/\//i.test(query))
     throw new CatalogueAssistantError('Enter a short product search without contact details or links.');
-  return{query,language:value.language};
+  return{query,language:normalizeGlobalLanguageTag(value.language)};
 }
 
 // Only existing public catalogue slugs are accepted. No model-generated IDs,

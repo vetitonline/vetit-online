@@ -15,8 +15,10 @@ requires an explicitly supplied server credential and model; no paid call, model
 selection, secret, endpoint, deployment or plan purchase is enabled by this commit.
 No provider tools or automatic actions are exposed. Mocked response tests cover
 refusal, malformed output, incomplete responses, timeout, denied quota and invalid
-taxonomy. Language inputs use the existing English + 22 scheduled-language registry;
-actual multilingual interpretation quality is not yet validated with a real model.
+taxonomy. Language inputs use the shared global language registry, retaining all Indian
+scheduled languages, regional tags and future-market languages. The catalogue
+remains India/INR only; a language selection never enables a different market.
+Actual multilingual interpretation quality is not yet validated with a real model.
 
 ## Required before Test activation
 
