@@ -1,0 +1,63 @@
+---
+import '../../../../styles.css';
+import SiteHeader from '../../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../../lib/supabase/api-auth';
+import {loadAdminCategoryInventory, createAdminCategoryDraft, filterAdminCategoryInventory} from '../../../lib/admin/category-management.js';
+
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+const auth=await authenticateApiRequest(Astro.request,Astro.cookies);
+if(auth.state==='unauthenticated') return Astro.redirect('/admin/login',302);
+if(auth.state!=='authenticated') return new Response('Staff authentication is temporarily unavailable.',{status:503,headers:Astro.response.headers});
+if(![true,'true'].includes(auth.user.app_metadata?.vetit_admin)) return new Response('Administrator access required.',{status:403,headers:Astro.response.headers});
+
+let message='';
+if(Astro.request.method==='POST'){
+  const result=await createAdminCategoryDraft(auth,Astro.request);
+  if(result.status===201 && result.id) return Astro.redirect('/admin/categories/manage?created='+encodeURIComponent(result.id),303);
+  Astro.response.status=result.status;
+  message=result.message || 'The category could not be created.';
+}
+const inventory=await loadAdminCategoryInventory(auth);
+if(inventory.status!==200) Astro.response.status=inventory.status;
+const categories=inventory.categories??[];
+const requestedState=Astro.url.searchParams.get('state')??'all';
+const state=['all','draft','pending','active','archived'].includes(requestedState)?requestedState:'all';
+const query=(Astro.url.searchParams.get('q')??'').trim().slice(0,120);
+const matches=filterAdminCategoryInventory(categories,{state,query});
+const parents=categories.filter(row=>row.status==='active');
+const names=new Map(categories.map(row=>[row.id,row.name]));
+const created=Astro.request.method==='GET'&&categories.find(row=>row.id===Astro.url.searchParams.get('created')&&row.status==='draft');
+---
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Manage categories | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader adminMode/>
+<main class="product-showcase admin-page">
+  <a href="/admin">Back to marketplace controls</a>
+  <h1>Manage product categories</h1>
+  {message&&<p role="alert">{message}</p>}
+  {inventory.status!==200?<p role="alert">Category inventory is temporarily unavailable. Try again before making changes.</p>:<>
+    {created&&<p role="status">Draft created: {created.name}. It is not visible in the customer catalogue.</p>}
+    <section class="seller-panel">
+      <h2>Create category draft</h2>
+      <p>Draft categories remain private to administrators. Species mapping and publication are separate review steps.</p>
+      <form method="post" action="/admin/categories/manage" class="seller-business-form">
+        <label>Display name <input name="name" maxlength="120" required/></label>
+        <label>URL link <input name="slug" maxlength="120" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="e.g. cattle-care" required/></label>
+        <label>Parent category <select name="parent_id"><option value="">Top level</option>{parents.map(parent=><option value={parent.id}>{parent.name} ({parent.slug})</option>)}</select></label>
+        <button type="submit" class="button button-primary">Create private draft</button>
+      </form>
+    </section>
+    <section class="admin-category-list">
+      <h2>Category inventory</h2>
+      <form method="get" action="/admin/categories/manage">
+        <label>Find category <input name="q" type="search" maxlength="120" value={query}/></label>
+        <label>Status <select name="state">{['all','draft','pending','active','archived'].map(option=><option value={option} selected={state===option}>{option==='all'?'All statuses':option}</option>)}</select></label>
+        <button type="submit" class="button button-secondary">Filter</button> <a href="/admin/categories/manage">Clear</a>
+      </form>
+      <p>{matches.length} of {categories.length} categories</p>
+      {matches.length?<ul>{matches.map(row=><li><a href={'/admin/categories/'+row.id}>{row.name}</a> — {row.status} · {row.slug} · {row.parentId?(names.get(row.parentId)??'Other parent'):'Top level'}</li>)}</ul>:<p>No categories match these filters.</p>}
+    </section>
+  </>}
+</main></div></body></html>

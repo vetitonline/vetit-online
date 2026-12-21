@@ -1,0 +1,10 @@
+import type {SupabaseClient} from '@supabase/supabase-js';
+import type {Database} from '../supabase/database.types';
+type Auth = {state:string;user?:{app_metadata?:Record<string,unknown>};supabase?:SupabaseClient<Database>};
+export type AdminCategory = {id:string;name:string;slug:string;parentId:string|null;kind:string;status:string};
+type Result = {status:number;message?:string;id?:string;categories?:AdminCategory[]};
+export const CATEGORY_INVENTORY_LIMIT:number;
+export function normalizeCategoryDraft(form:URLSearchParams):{status:number;message?:string;draft?:{name:string;slug:string;parent_id:string|null;kind:'product';moderation_status:'draft'}};
+export function loadAdminCategoryInventory(auth:Auth):Promise<Result>;
+export function filterAdminCategoryInventory(categories:AdminCategory[],options?:{state?:string;query?:string}):AdminCategory[];
+export function createAdminCategoryDraft(auth:Auth,request:Request):Promise<Result>;

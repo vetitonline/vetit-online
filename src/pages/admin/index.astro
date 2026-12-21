@@ -26,6 +26,7 @@ const matches = searchCategoryPaths(taxonomy?.categories ?? [], search);
       <p><a href="/admin/orders">Order overview</a></p>
       <section class="admin-category-list" aria-label="Current master categories">
         <h2>Master category overview</h2>
+        <p><a href="/admin/categories/manage">Manage categories and create private drafts</a></p>
         <form method="get"><label>Find category / श्रेणी खोजें <input type="search" name="q" value={search} maxlength="120" /></label><button class="button button-secondary small-button" type="submit">Search</button> <a href="/admin">Clear</a></form>
         <p>{matches.length} published categories found.</p>
         {matches.length > 0 && <ul>{matches.map(({category,path}) => <li><a href={`/admin/categories/${category.id}`}>{path.map((entry) => entry.label).join(' › ')}</a></li>)}</ul>}
