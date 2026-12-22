@@ -1,7 +1,7 @@
 // Shared web/iOS/Android transport. A suggestion is preview data, not an action.
 import {normalizeAssistantRequest,assistantCatalogueDestination,CatalogueAssistantError} from './catalogue-assistant.js';
 import {resolveMobileApiBase} from '../supabase/test-endpoints.js';
-export async function requestCatalogueSuggestion(input,{taxonomy,baseUrl,testApiOrigin,accessToken,signal,fetchImpl=fetch}={}){
+export async function requestCatalogueSuggestion(input,{taxonomy,baseUrl,testApiOrigin,accessToken,expectedUserId,signal,fetchImpl=fetch}={}){
  const normalized=normalizeAssistantRequest(input);
  let origin;
  try{
@@ -15,10 +15,11 @@ export async function requestCatalogueSuggestion(input,{taxonomy,baseUrl,testApi
    origin=url.origin;
   }
  }catch{throw new CatalogueAssistantError('Invalid assistant origin or identity.');}
+ if(expectedUserId!==undefined&&(typeof expectedUserId!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(expectedUserId)))throw new CatalogueAssistantError('Invalid identity.');
  let response;
  try{response=await fetchImpl(new URL('/api/catalog/assistant',origin).toString(),{
   method:'POST',cache:'no-store',redirect:'error',credentials:accessToken?'omit':'same-origin',signal,
-  headers:{'content-type':'application/json',accept:'application/json',...(accessToken?{authorization:'Bearer '+accessToken}:{})},
+  headers:{'content-type':'application/json',accept:'application/json',...(expectedUserId?{'x-vetit-expected-user':expectedUserId}:{}),...(accessToken?{authorization:'Bearer '+accessToken}:{})},
   body:JSON.stringify({...normalized,consent:true}),
  });}catch{return {state:'unavailable',destination:null};}
  if(!response.ok)return {state:response.status===401?'signin':'unavailable',destination:null};

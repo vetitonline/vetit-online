@@ -1,6 +1,7 @@
 ---
 import {catalogPriceRange} from '../lib/marketplace/catalog-contract.js';
 import '../../styles.css';
+import CatalogueAssistant from '../components/marketplace/CatalogueAssistant.astro';
 import ProductCard from '../components/marketplace/ProductCard.astro';
 import {readPublicCatalog} from '../lib/marketplace/catalog-reader';
 import {buildProductsUrl} from '../lib/marketplace/catalog-client.js';
@@ -64,6 +65,7 @@ const browseHref=(categorySlug?:string,requestedPage?:number)=>buildProductsUrl(
         <p class="catalog-service-link"><a href="/services">Looking for care? Explore Pet &amp; Vet Services →</a></p>
         <p class="catalog-service-link"><a href={buildProductsUrl({query,animal,category,minPriceRupees:minPriceRaw,maxPriceRupees:maxPriceRaw}).replace('/products','/browse')}>Browse latest arrivals →</a></p>
 
+        {import.meta.env.DEV && import.meta.env.VETIT_TEST_AI_SEARCH_UI==='true' && result.state==='available' && <CatalogueAssistant taxonomy={taxonomy}/>}
         <form class="catalog-filters" method="get" action="/products">
           <label class="catalog-search-label">Search products
             <input type="search" name="q" value={query} placeholder="Product, category or seller" maxlength="100">

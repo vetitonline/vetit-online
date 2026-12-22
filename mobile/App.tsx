@@ -7,6 +7,7 @@ import {useNativeTestAuth} from './src/use-native-test-auth';
 import {NativeCheckoutReview} from './src/NativeCheckoutReview';
 import {NativeSavedCart} from './src/NativeSavedCart';
 import {ProductPhoto} from './src/ProductPhoto';
+import {NativeCatalogueAssistant} from './src/NativeCatalogueAssistant';
 import {ShopSelectionMenu} from './src/ShopSelectionMenu';
 import {MarketplaceShortcuts} from './src/MarketplaceShortcuts';
 import {SpeciesDiscovery} from './src/SpeciesDiscovery';
@@ -295,6 +296,12 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     setAppliedPrice({min:minPrice.trim(),max:maxPrice.trim()}); setPage(1);
   };
 
+  const applyAssistantFilters=useCallback((filters:CatalogRequestFilters)=>{
+    const min=filters.minPriceRupees==null?'':String(filters.minPriceRupees),max=filters.maxPriceRupees==null?'':String(filters.maxPriceRupees);
+    setQuery(filters.query??'');setAnimalSlug(filters.animal??'');setCategorySlug(filters.category??'');
+    setMinPrice(min);setMaxPrice(max);setAppliedPrice({min,max});setPriceError(null);setSort(filters.sort??'newest');setPage(1);setCursorMode(false);setCursorPosition({scope:''});
+  },[]);
+
   const productList = (list: FeaturedProduct[]) => catalog.data?.state==='unconfigured'
     ? <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Marketplace connection is not configured</Text><Text style={styles.muted}>Published products cannot be loaded yet. Try again after the Test website connection is configured.</Text></View>
     : list.length === 0
@@ -335,6 +342,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const renderShop = () => <>
     <Text style={styles.pageTitle}>Marketplace</Text>
     <Text style={styles.muted}>Find products for pets, livestock and the farm.</Text>
+    {process.env.EXPO_PUBLIC_VETIT_TEST_AI_SEARCH_UI==='true'&&nativeModeration&&taxonomy&&catalog.data?.state==='available'&&<NativeCatalogueAssistant session={nativeModeration.session} taxonomy={taxonomy} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language} onApply={applyAssistantFilters}/>}
     <TextInput value={query} onChangeText={(value) => { setQuery(value); setPage(1); }} placeholder="Search products" placeholderTextColor={colors.muted} style={styles.input} returnKeyType="search" accessibilityLabel="Search products" />
     <Pressable accessibilityRole="button" onPress={()=>{setCursorMode(current=>!current);setSort('newest');setPage(1);setCursorPosition({scope:cursorScope});}}><Text style={styles.inlineLink}>{windowMode?'Use numbered pages':'Browse latest arrivals'}</Text></Pressable>
     {windowMode&&<Text style={styles.note}>Newest first, without page numbers. Products can change while you browse.</Text>}

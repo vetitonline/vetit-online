@@ -4,6 +4,7 @@ import {INDIAN_LANGUAGE_CODES} from '../src/lib/i18n/locales.js';
 import {normalizeAssistantRequest,normalizeAssistantSuggestion,assistantCatalogueDestination} from '../src/lib/ai/catalogue-assistant.js';
 import {createCatalogueAssistant} from '../src/lib/ai/catalogue-assistant.server.js';
 import {createCatalogueAssistantHttpHandler} from '../src/lib/ai/catalogue-assistant-http.server.js';
+import {createAssistantPreview,assistantPreviewLines,assistantLanguages} from '../src/lib/ai/catalogue-assistant-preview.js';
 import {requestCatalogueSuggestion} from '../src/lib/ai/catalogue-assistant-client.js';
 import {createPostgresTestCatalogueQuota} from '../src/lib/ai/catalogue-quota-postgres.server.js';
 import {createOpenAICatalogueProvider} from '../src/lib/ai/openai-catalogue-provider.server.js';
@@ -165,4 +166,33 @@ test('client disconnect during quota reservation cannot initiate later paid prov
  while(!release)await new Promise(resolve=>setImmediate(resolve));
  abort.abort();release(true);
  assert.equal((await pending).status,503);assert.equal(calls,0);
+});
+
+
+test('expected user header cannot switch verified AI quota ownership',async()=>{
+ let calls=0;const handler=endpoint({authorizeUse:async()=>{calls++;return true;}});
+ const response=await invoke(handler,input,{'content-type':'application/json',origin,'x-vetit-expected-user':'10000000-0000-4000-8000-000000000002'});
+ assert.equal(response.status,401);assert.equal(calls,0);
+});
+test('preview requires consent and independent confirmation; global language and all filters are retained',async()=>{
+ const states=[],applied=[],reads=[];const destination=assistantCatalogueDestination(suggestion,taxonomy);
+ const host=createAssistantPreview({getIdentity:async()=>({userId}),read:async(input,options)=>{reads.push({input,options});return {state:'suggested',destination};},render:s=>states.push(s),onApply:d=>applied.push(d)});
+ await host.submit({...input,consent:false});assert.equal(states.at(-1).phase,'invalid');assert.equal(reads.length,0);
+ await host.submit({...input,language:'zh-Hant-TW'});assert.equal(states.at(-1).phase,'preview');assert.equal(applied.length,0);
+ assert.ok(assistantPreviewLines(destination,taxonomy).includes('Maximum: ₹500'));
+ assert.ok(assistantLanguages.some(l=>l.code==='ta'));assert.ok(assistantLanguages.some(l=>l.code==='ja'));
+ await host.apply();assert.equal(applied.length,1);assert.equal(applied[0].filters.category,'cattle-feed');
+ await host.apply();assert.equal(applied.length,1);host.dispose();
+});
+test('clear, edit, timeout or account switch makes the previous suggestion unactionable',async()=>{
+ let account=userId,finish,started;const states=[],applied=[];
+ const destination=assistantCatalogueDestination(suggestion,taxonomy);
+ const host=createAssistantPreview({getIdentity:async()=>({userId:account}),read:()=>new Promise(resolve=>{finish=resolve;started();}),render:s=>states.push(s),onApply:d=>applied.push(d)});
+ let ready=new Promise(resolve=>{started=resolve;});let pending=host.submit(input);await ready;host.clear();finish({state:'suggested',destination});await pending;
+ assert.equal(states.at(-1).phase,'idle');await host.apply();assert.equal(applied.length,0);
+ ready=new Promise(resolve=>{started=resolve;});pending=host.submit(input);await ready;finish({state:'suggested',destination});await pending;
+ account='10000000-0000-4000-8000-000000000002';await host.apply();assert.equal(states.at(-1).phase,'signin');assert.equal(applied.length,0);
+ host.dispose();
+ const stalled=createAssistantPreview({getIdentity:async()=>({userId}),read:()=>new Promise(()=>{}),render:s=>states.push(s),onApply:d=>applied.push(d),timeoutMs:10});
+ await stalled.submit(input);assert.equal(states.at(-1).phase,'unavailable');stalled.dispose();
 });

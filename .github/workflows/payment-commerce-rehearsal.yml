@@ -14,6 +14,11 @@ on:
       - 'src/pages/api/catalog/assistant.ts'
       - 'tests/catalogue-assistant.test.mjs'
       - 'tests/global-locales.test.mjs'
+      - 'tests/native-catalogue-assistant.test.mjs'
+      - 'src/components/marketplace/CatalogueAssistant.astro'
+      - 'src/pages/products.astro'
+      - 'mobile/src/NativeCatalogueAssistant.tsx'
+      - 'mobile/App.tsx'
       - 'docs/offline/authoritative-inventory.sql'
       - 'docs/offline/authoritative-reservations.sql'
       - 'src/lib/payments/**'
@@ -69,7 +74,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/vetit-pg" --ignore-scripts --no-audit --no-fund --no-save --package-lock=false pg@8.16.3 typescript@6.0.3
           ln -s "$RUNNER_TEMP/vetit-pg/node_modules" node_modules
       - name: Native order component regression
-        run: node --test tests/native-buyer-orders.test.mjs
+        run: node --test tests/native-buyer-orders.test.mjs tests/native-catalogue-assistant.test.mjs
       - name: Fresh loopback PostgreSQL inbox and combined rehearsals
         shell: bash
         run: |

@@ -1,0 +1,65 @@
+---
+import {assistantLanguages} from '../../lib/ai/catalogue-assistant-preview.js';
+import type {CatalogApiResponse} from '../../lib/marketplace/catalog-client.js';
+const {taxonomy}=Astro.props as {taxonomy:CatalogApiResponse['taxonomy']};
+---
+<section class="seller-panel" id="catalogue-assistant" data-taxonomy={JSON.stringify(taxonomy)}>
+ <h2>AI product search (Test)</h2>
+ <form id="assistant-form">
+  <label>Product search <input id="assistant-query" type="text" maxlength="240" required autocomplete="off" /></label>
+  <label>Search language <input id="assistant-language" list="assistant-languages" value="en" maxlength="32" required /></label>
+  <datalist id="assistant-languages">{assistantLanguages.map(({code,label})=><option value={code}>{label}</option>)}</datalist>
+  <p>Choose a language code, including regional or script tags. Search remains within the India catalogue.</p>
+  <label><input id="assistant-consent" type="checkbox" required /> I consent to sending this product search to the AI provider. Do not include names, addresses, contact details or health information.</label>
+  <button type="submit" class="button button-secondary">Suggest filters</button>
+ </form>
+ <p id="assistant-status" role="status" aria-live="polite"></p>
+ <ul id="assistant-preview"></ul>
+ <button id="assistant-apply" type="button" class="button button-primary" hidden>Apply suggested filters</button>
+ <button id="assistant-clear" type="button" class="button button-secondary">Clear AI search</button>
+</section>
+<script>
+ import {createAssistantPreview,assistantMessages,assistantPreviewLines} from '../../lib/ai/catalogue-assistant-preview.js';
+ import {requestCatalogueSuggestion} from '../../lib/ai/catalogue-assistant-client.js';
+ const root=document.getElementById('catalogue-assistant');
+ if(root){
+  const taxonomy=JSON.parse(root.dataset.taxonomy!);
+  const form=document.getElementById('assistant-form') as HTMLFormElement;
+  const query=document.getElementById('assistant-query') as HTMLInputElement;
+  const language=document.getElementById('assistant-language') as HTMLInputElement;
+  const consent=document.getElementById('assistant-consent') as HTMLInputElement;
+  const apply=document.getElementById('assistant-apply') as HTMLButtonElement;
+  const status=document.getElementById('assistant-status')!;
+  const list=document.getElementById('assistant-preview')!;
+  const send=form.querySelector('button')!;
+  const host=createAssistantPreview({
+   getIdentity:async signal=>{
+    const response=await fetch('/api/moderation-session',{credentials:'same-origin',redirect:'error',cache:'no-store',signal});
+    if(!response.ok)throw Object.assign(Error('Session unavailable'),{status:response.status});
+    const body=await response.json();if(body?.apiVersion!==1||body.state!=='available')throw Error('Session unavailable');
+    return {userId:body.userId};
+   },
+   read:(input,{identity,signal})=>requestCatalogueSuggestion(input,{taxonomy,expectedUserId:identity.userId,signal}),
+   render:state=>{
+    status.textContent=assistantMessages[state.phase];send.disabled=state.phase==='loading';apply.hidden=state.phase!=='preview';
+    list.replaceChildren();if(state.destination)for(const line of assistantPreviewLines(state.destination,taxonomy)){const item=document.createElement('li');item.textContent=line;list.append(item);}
+   },
+   onApply:destination=>location.assign(destination.webPath)
+  });
+  const reset=()=>{query.value='';consent.checked=false;host.clear();};
+  form.addEventListener('input',()=>host.clear());
+  form.addEventListener('submit',event=>{event.preventDefault();const input={query:query.value,language:language.value,consent:consent.checked};consent.checked=false;void host.submit(input);});
+  apply.addEventListener('click',()=>void host.apply());
+  document.getElementById('assistant-clear')?.addEventListener('click',reset);
+  window.addEventListener('pagehide',reset);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
+  host.clear();
+ }
+</script>
+<style>
+ #catalogue-assistant{display:grid;gap:12px;margin-block:18px}
+ #assistant-form{display:grid;gap:10px}
+ #assistant-form label{display:grid;gap:5px}
+ #assistant-form label:has(input[type="checkbox"]){display:flex;align-items:flex-start;gap:8px}
+ #assistant-apply[hidden]{display:none!important}
+</style>

@@ -15,6 +15,8 @@ export function createCatalogueAssistantHttpHandler({enabled=false,authenticate,
    const auth=await authenticate(request,cookies);
    if(auth?.state!=='authenticated')return reply(auth?.state==='unavailable'?'unavailable':'unauthorized',auth?.state==='unavailable'?503:401);
    if(typeof auth.user?.id!=='string'||!UUID.test(auth.user.id))return reply('unauthorized',401);
+   const expected=request.headers.get('x-vetit-expected-user');
+   if(expected!==null&&expected!==auth.user.id)return reply('unauthorized',401);
    let input;
    try{input=JSON.parse(await readBoundedBody(request,2048));normalizeAssistantRequest(input);}
    catch(error){return reply('invalid_request',error instanceof RequestTooLargeError?413:400);}

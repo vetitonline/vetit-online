@@ -76,3 +76,37 @@ invalid quota receipts and cancellation. Feature-branch CI also rehearses
 concurrent quota limits and restricted executor access in a separate fresh
 PostgreSQL cluster. Next: explicit opt-in controls with language selection and
 preview on web/native, real model quality and cost acceptance.
+
+## Opt-in customer search controls (22 December 2026)
+
+Added a shared ephemeral preview controller, the web products-page panel and
+the native Shop panel used by both iOS and Android. They accept India and
+international language preferences (including supported region/script tags),
+require explicit consent for each submission, and preview the actual suggested
+keyword, animal, category, INR bounds and sorting. The ordinary catalogue only
+changes after explicit confirmation. The native confirmation applies the
+validated filters to the existing native search; it does not open the website.
+The web panel uses only a locally constructed catalogue path. Model output
+does not add to cart, place orders, make bookings or execute actions.
+
+The controls use existing verified cookie/bearer sessions before and after
+reading the suggestion and before applying it. The optional expected-account
+header is checked against server-verified identity before quota use; it cannot
+select an account. Input edits, account changes, page visibility/background
+and unmount invalidate preview; pending results cannot restore stale preview.
+No raw prompts are persisted. Interface instructions are English; actual
+multilingual model quality and reviewed international UI translation remain
+outstanding.
+
+The controls are default-off: web requires development mode and
+`VETIT_TEST_AI_SEARCH_UI=true`; native requires
+`EXPO_PUBLIC_VETIT_TEST_AI_SEARCH_UI=true` on the existing Test API origin.
+These flags only show controls. The route itself remains **disabled**, so no
+provider calls or actual customer suggestions occur without further approved
+server configuration. Ordinary browsing remains available.
+
+Local: 21 AI/global language tests passed, including explicit preview and
+confirmation, invalidation and expected-account isolation. The CI native
+component test exercises the actual TSX event handlers with synthetic results;
+not an emulator/device or live browser check. No hosted database change,
+credential, paid AI call or deployment.
