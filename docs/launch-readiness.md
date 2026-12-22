@@ -113,3 +113,11 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   rehearsal passed 26 targeted tests with SQLite dialect adaptation; the
   PostgreSQL-only race/privilege rehearsal, sandbox merchant setup and atomic
   settlement/order ledger remain open. No hosted database or production changes.
+
+- 22 December: Disposable Test checkout binding and capture evidence now protect
+  final payable amount, buyer/hold, checkout revision and unique provider
+  identifiers. The existing quote-only customer UI remains disabled for payment.
+  34 payment tests passed in the local rehearsal. Real PostgreSQL concurrency,
+  authoritative checkout reader, final delivery/tax quote, actual Test provider
+  order creation, paid-order/stock transaction, refund handling and device
+  acceptance remain open. No live payments or deployment.

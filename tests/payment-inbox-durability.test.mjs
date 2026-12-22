@@ -21,9 +21,9 @@ const fixture=(eventId='evt_1',amount=150000,account=accountId)=>{
  * Only dialect changes: schema qualification/privileges, BEGIN IMMEDIATE and
  * no row locks, and a controllable stand-in for the DB clock. The adapter's
  * parameterized inserts/selects/updates run against a real on-disk DB. */
-function database(path,initialize=true,clock={value:1000}){
+function database(path,initialize=true,clock={value:1000},extraSchema=''){
  const db=new DatabaseSync(path);db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
- if(initialize)db.exec(schema.replace(/^do \$guard\$.*$/gm,'').replace(/^create schema .*;$/gm,'').replace(/^revoke .*;$/gm,'').replace(/^alter table .* enable row level security;$/gm,'').replaceAll('vetit_payments.',''));
+ if(initialize)db.exec((schema+'\n'+extraSchema).replace(/^do \$guard\$.*$/gm,'').replace(/^create schema .*;$/gm,'').replace(/^revoke .*;$/gm,'').replace(/^alter table .* enable row level security;$/gm,'').replaceAll('vetit_payments.',''));
  let queue=Promise.resolve(),failCommit=false,disconnectAfterCommit=false;
  const pool={async connect(){
   let release;const prior=queue;queue=new Promise(r=>{release=r;});await prior;
@@ -36,6 +36,7 @@ function database(path,initialize=true,clock={value:1000}){
     return {rows:[]};
    }
    if(sql==='rollback'){db.exec('ROLLBACK');return {rows:[]};}
+   if(sql==='select current_database() as database_name')return {rows:[{database_name:clock.databaseName??'vetit_payment_inbox_scratch'}]};
    if(sql.includes('extract(epoch from clock_timestamp())'))return {rows:[{now_ms:clock.value}]};
    const sqlite=sql.replaceAll('vetit_payments.','').replace(/ for update(?: skip locked)?/gi,'');
    const stmt=db.prepare(sqlite),bindings=Object.fromEntries(params.map((v,i)=>['$'+(i+1),v]));
@@ -139,4 +140,100 @@ test('single-job runner records a retry on transient lookup failure, then assess
  assert.deepEqual(await runOnePaymentInboxAssessment({inbox,readOrder:async()=>null}),{state:'assessed',decision:'manual_review'});
  assert.deepEqual(await runOnePaymentInboxAssessment({inbox,readOrder:async()=>null}),{state:'idle'});
  d.close();
+});
+
+const {createTestCheckoutBinding}=await import('../src/lib/payments/payment-checkout-binding.server.js');
+const bindingSchema=readFileSync(new URL('../docs/offline/payment-checkout-bindings.sql',import.meta.url),'utf8');
+const holdAttempt='11111111-1111-1111-1111-111111111111',buyerId='22222222-2222-2222-2222-222222222222';
+const snapshot={state:'payable_reviewed',marketCode:'IN',currency:'INR',holdAttempt,buyerId,holdState:'active',
+ checkoutDigest:'a'.repeat(64),subtotalMinor:140000,deliveryMinor:8000,taxMinor:2000,totalMinor:150000,expiresAtMs:5000};
+const providerOrder={...scope,id:providerOrderId,status:'created',currency:'INR',amountMinor:150000};
+const verifiedPayment={...scope,id:paymentId,orderId:providerOrderId,currency:'INR',amountMinor:150000,amountRefundedMinor:0,status:'captured',captured:true};
+function bindingFixture(t){
+ const path=temp(t),d=database(path,true,{value:1000},bindingSchema),inbox=adapter(d);
+ let current={...snapshot},payment={...verifiedPayment},lookups=0;
+ const opts={...config,pool:d.pool,readLockedCheckout:async(client,key)=>{assert.ok(client.query);return key.holdAttempt===current.holdAttempt&&key.buyerId===current.buyerId?current:null;},
+  lookup:{payment:async id=>{assert.equal(id,paymentId);lookups++;return payment;}}};
+ const ledger=createTestCheckoutBinding(opts);
+ const bind=(overrides={})=>ledger.bind({holdAttempt,buyerId,providerOrder,...overrides});
+ async function assess(){
+  await accept(inbox);const claim=await inbox.claim();
+  const result=await assessRecordedRazorpayEvent({event:claim.event,readOrder:ledger.readOrder,lookup:opts.lookup,nowMs:d.clock.value});
+  await inbox.finish(claim,result);return {digest:claim.event.bodyDigest,result};
+ }
+ t.after(()=>d.close());
+ return {d,path,inbox,ledger,opts,bind,assess,setCheckout:v=>{current={...snapshot,...v};},setPayment:v=>{payment={...verifiedPayment,...v};},lookups:()=>lookups};
+}
+test('binding is Test-only, requires a reviewed payable checkout, checks exact buyer and all final charges',async t=>{
+ const f=bindingFixture(t);
+ for(const opts of [{enabled:false},{environment:'live'},{databaseMode:'production'},{readLockedCheckout:null}])assert.throws(()=>createTestCheckoutBinding({...f.opts,...opts}));
+ for(const changes of [{state:'quote_only'},{deliveryMinor:null},{taxMinor:null},{totalMinor:140000},{holdState:'released'},{expiresAtMs:1000},{checkoutDigest:'not-a-digest'}]){
+  f.setCheckout(changes);await assert.rejects(f.bind());
+ }
+ f.setCheckout({});
+ await assert.rejects(f.bind({buyerId:'33333333-3333-3333-3333-333333333333'}));
+ for(const changes of [{amountMinor:140000},{accountId:'acc_Other'},{environment:'live'},{status:'paid'}])await assert.rejects(f.bind({providerOrder:{...providerOrder,...changes}}));
+ assert.equal(count(f.d.db,'checkout_bindings'),0);
+ assert.equal((await f.bind()).state,'bound');assert.equal((await f.bind()).state,'already_bound');
+ assert.equal(count(f.d.db,'checkout_bindings'),1);
+});
+test('a hold cannot be rebound to another provider order or changed checkout snapshot',async t=>{
+ const f=bindingFixture(t);await f.bind();
+ await assert.rejects(f.bind({providerOrder:{...providerOrder,id:'order_Another'}}));
+ f.setCheckout({checkoutDigest:'b'.repeat(64)});await assert.rejects(f.bind());
+ assert.equal(count(f.d.db,'checkout_bindings'),1);
+ const r=await f.ledger.readOrder({...scope,providerOrderId});assert.equal(r.reservationState,'unavailable');
+ assert.equal(await f.ledger.readOrder({...scope,accountId:'acc_Other',providerOrderId}),null);
+});
+test('durable inbox and binding record one capture evidence row, never an order; duplicate retries converge',async t=>{
+ const f=bindingFixture(t);await f.bind();
+ const {digest,result}=await f.assess();assert.equal(result.decision,'capture_candidate');
+ assert.equal(count(f.d.db,'capture_evidence'),0);
+ const states=await Promise.all([f.ledger.recordCapture(digest),f.ledger.recordCapture(digest)]);
+ assert.deepEqual(states.map(r=>r.state).sort(),['already_recorded','capture_recorded_pending_order']);
+ assert.equal(count(f.d.db,'capture_evidence'),1);
+ assert.equal(f.d.db.prepare('select amount_minor from capture_evidence').get().amount_minor,150000);
+ assert.equal((await f.ledger.readOrder({...scope,providerOrderId})).capturedPaymentId,paymentId);
+ assert.equal(f.d.db.prepare("select count(*) n from sqlite_master where type='table' and name in ('orders','inventory_levels')").get().n,0);
+ assert.ok(f.lookups()>=3);
+});
+test('a candidate does not apply after hold expires, checkout changes, or provider reports a refund',async t=>{
+ const f=bindingFixture(t);await f.bind();const {digest}=await f.assess();
+ f.setCheckout({checkoutDigest:'b'.repeat(64)});assert.equal((await f.ledger.recordCapture(digest)).state,'manual_review');
+ f.setCheckout({});f.setPayment({amountRefundedMinor:1});assert.equal((await f.ledger.recordCapture(digest)).reason,'payment_already_refunded');
+ f.setPayment({amountMinor:149999});assert.equal((await f.ledger.recordCapture(digest)).reason,'provider_mismatch');
+ f.setPayment({});f.d.advance(4000);assert.equal((await f.ledger.recordCapture(digest)).reason,'order_or_reservation_unavailable');
+ assert.equal(count(f.d.db,'capture_evidence'),0);
+});
+test('pending, unknown, or manual-review events cannot become capture evidence',async t=>{
+ const f=bindingFixture(t);await f.bind();await accept(f.inbox);const bodyDigest=f.d.db.prepare("select body_digest from events").get().body_digest;
+ assert.equal((await f.ledger.recordCapture(bodyDigest)).reason,'not_assessed_capture');
+ assert.equal((await f.ledger.recordCapture('0'.repeat(64))).reason,'not_assessed_capture');
+ await f.inbox.finish(await f.inbox.claim(),{decision:'manual_review',reason:'provider_mismatch'});
+ assert.equal((await f.ledger.recordCapture(bodyDigest)).reason,'not_assessed_capture');
+ assert.equal(f.lookups(),0);assert.equal(count(f.d.db,'capture_evidence'),0);
+});
+test('capture evidence rollback and lost commit acknowledgement can be safely retried',async t=>{
+ const f=bindingFixture(t);await f.bind();const {digest}=await f.assess();
+ // Fail the recording transaction, not its preceding read transaction.
+ let action='fail';
+ const ledger=createTestCheckoutBinding({...f.opts,lookup:{payment:async()=>{if(action==='fail')f.d.fail();if(action==='lost')f.d.loseAck();return verifiedPayment;}}});
+ await assert.rejects(ledger.recordCapture(digest));assert.equal(count(f.d.db,'capture_evidence'),0);
+ action='lost';await assert.rejects(ledger.recordCapture(digest));assert.equal(count(f.d.db,'capture_evidence'),1);
+ action='none';assert.equal((await ledger.recordCapture(digest)).state,'already_recorded');
+});
+
+test('even an enabled adapter rejects a pool targeting the wrong database name',async t=>{
+ const f=bindingFixture(t);f.d.clock.databaseName='unexpected_database';
+ await assert.rejects(f.bind());assert.equal(count(f.d.db,'checkout_bindings'),0);
+});
+test('SQL constraints enforce exact binding amount and prevent unbound or duplicate capture identifiers',async t=>{
+ const f=bindingFixture(t);await f.bind();const {digest}=await f.assess();await f.ledger.recordCapture(digest);
+ const insert=f.d.db.prepare('insert into capture_evidence values(?,?,?,?,?,?,?,?)');
+ assert.throws(()=>insert.run('razorpay','test',accountId,'order_Unbound','pay_Other',digest,150000,1000));
+ const other='33333333-3333-3333-3333-333333333333';
+ f.setCheckout({holdAttempt:other});await f.bind({holdAttempt:other,providerOrder:{...providerOrder,id:'order_Other'}});
+ assert.throws(()=>insert.run('razorpay','test',accountId,'order_Other','pay_Other',digest,1,1000));
+ assert.throws(()=>insert.run('razorpay','test',accountId,'order_Other',paymentId,digest,150000,1000));
+ assert.equal(count(f.d.db,'capture_evidence'),1);
 });

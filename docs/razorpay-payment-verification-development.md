@@ -122,3 +122,48 @@ restore. The eventual durable ledger transaction must recheck the candidate
 under lock and bind it to an immutable payment/order/stock attempt. Do not
 acknowledge provider HTTP deliveries before a durable receipt or enable a
 scheduler/route without separate Test review.
+
+## Checkout binding and capture evidence (22 December 2026)
+
+The private disposable fixture `offline/payment-checkout-bindings.sql` extends
+the inbox (apply only after the inbox fixture in the exact scratch database).
+The server-only `payment-checkout-binding.server.js` adapter independently
+checks the database name. A unique hold attempt binds to one scoped Test
+provider order, buyer, checkout snapshot digest, subtotal, delivery, tax,
+final total and hold expiry. Conflicting binding retries fail; a subtotal-only
+quote or missing charges cannot be bound.
+
+The trusted checkout orchestrator must supply an authenticated provider-order
+snapshot, and a reader that obtains the actual authoritative hold and immutable
+reviewed checkout snapshot using the **same database connection**, locking the
+hold and payable/address revision until commit. The checkout digest must cover
+all accepted lines, prices, address revision/snapshot, charge components and
+market; the adapter deliberately does not accept a browser-generated digest.
+No real provider-order reader, payable checkout/delivery-tax calculator or
+authoritative hold reader is wired yet. Current public quote-only checkout
+remains disabled for payment. There is no new API endpoint.
+
+The inbox worker can read binding state. After an assessed capture candidate,
+the adapter independently re-reads the provider payment, then rechecks the
+persisted event, exact binding, current checkout snapshot, hold expiry and
+amount before inserting evidence. Unique scoped provider order/payment IDs
+and foreign keys prevent duplicate or unbound evidence. The provider read
+occurs outside the transaction. A successful commit records
+`capture_recorded_pending_order` only, not a paid/confirmed order; no stock
+consumption, seller fulfilment, refund or settlement occurs. Subsequent
+captures require further reconciliation; refund application is not implemented.
+The existing standalone stock fixture intentionally creates subtotal-only
+synthetic orders and must not be called for these captures.
+
+Local evidence: 34 targeted tests pass (including eight new binding tests);
+the same disposable SQLite transaction rehearsal tests exact checkout totals,
+scope, mismatched/released/expired checkout, pending event rejection, provider
+mismatch/refund, duplicate capture, database identity, unique constraints,
+rollback and lost commit acknowledgement. The checkout reader and authenticated
+provider snapshots are synthetic. Actual PostgreSQL row locks, independent
+connections, privilege/RLS and provider Test integration are still unverified.
+Before a payable checkout can be enabled, implement the transaction-bound
+authoritative reader and final address/charge snapshot, a trusted Test
+provider-order lifecycle, atomic paid-order/stock transition, refunds and
+recovery for captures whose stock hold expires. No hosted database migration,
+production route, real customer payment or production deploy was performed.
