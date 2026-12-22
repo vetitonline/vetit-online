@@ -212,3 +212,52 @@ capture evidence until the original reviewed quote is restored. Fixtures
 use synthetic tariffs, tax treatments, addresses and provider lookups only;
 actual PostgreSQL, charge engine, live sandbox and device validation remain
 open.
+
+## Atomic paid Test order and inventory transaction
+
+`paid-test-order.server.js` and `offline/payment-order-receipts.sql` extend the
+disposable payment inbox rehearsal. The adapter requires the exact
+`vetit_payment_inbox_scratch` database, Test scope, a server-only checkout HMAC
+key and trusted transaction-bound review/catalogue readers. It locks the
+committed capture evidence, checks the provider payment again outside database
+locks, then locks the capture and authoritative hold and recomputes the payable
+checkout from the actual stored hold and reviewed address/charge revision.
+It rejects expired/released/consumed holds, changed checkout, mismatched
+provider amount, already refunded payments and ineligible or changed catalogue
+lines. The catalogue reader must lock owners/listings and eligibility/price
+rows in consistent order using the existing authoritative inventory contract.
+
+Within one transaction the adapter creates a confirmed **synthetic Test**
+order with address and exact totals, decrements reserved and on-hand stock,
+creates immutable order items, records inventory movements and the captured
+payment, creates pending fulfilments per seller, consumes the hold and writes
+a unique order receipt linked to the capture and hold. It checks the effective
+checkout expiry before and after writes. Any failed conditional write or
+commit rolls back all uncommitted changes; an ambiguous successful commit is
+recovered by returning the historical order ID on retry without charging or
+creating another order. The returned receipt is not a live order-status query.
+No provider mutation, refund initiation, settlement, client route or
+background worker is enabled. A provider lookup is a point-in-time observation;
+refunds or external changes concurrent with the order still require subsequent
+reconciliation.
+
+The receipt fixture is guarded and requires the commerce baseline plus
+authoritative hold and payment fixtures **in the same database**. Existing
+`vetit_stock_scratch` order fixture is unchanged: its subtotal-only confirmation
+must not be used for payments. The combined real PostgreSQL setup, actual
+transaction-bound review and catalogue readers, least-privileged role and
+concurrency acceptance are not yet wired. SQLite uses a minimal synthetic
+commerce schema based on the baseline column/status contract, not the actual
+PostgreSQL schema, deferred constraints, row locks or RLS.
+
+Evidence: 48 targeted local tests passed, including six new transaction tests:
+two-seller complete order, duplicate confirmation, no capture, released or
+expired hold, changed address/provider payment/catalogue, second-item stock
+failure rollback, commit failure and lost acknowledgement, Test mode and
+database guard. The tests execute the adapter's individual SQL statements on a
+file-backed SQLite database with dialect adaptation and synthetic trusted
+readers. No hosted Supabase write or real Razorpay call was performed.
+Remaining: persist reviewed charge/address selection under locks, integrate
+authoritative catalogue reader and combined PostgreSQL rehearsal, safe refund
+and cancellation/recovery ledger, Test merchant and physical-device
+acceptance.

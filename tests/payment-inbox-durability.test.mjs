@@ -23,7 +23,7 @@ const fixture=(eventId='evt_1',amount=150000,account=accountId)=>{
  * parameterized inserts/selects/updates run against a real on-disk DB. */
 function database(path,initialize=true,clock={value:1000},extraSchema=''){
  const db=new DatabaseSync(path);db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
- if(initialize)db.exec((schema+'\n'+extraSchema).replace(/^do \$guard\$.*$/gm,'').replace(/^create schema .*;$/gm,'').replace(/^revoke .*;$/gm,'').replace(/^alter table .* enable row level security;$/gm,'').replaceAll('vetit_payments.',''));
+ if(initialize)db.exec((schema+'\n'+extraSchema).replace(/^do \$guard\$.*$/gm,'').replace(/^create schema .*;$/gm,'').replace(/^revoke .*;$/gm,'').replace(/^alter table .* enable row level security;$/gm,'').replaceAll('vetit_payments.','').replaceAll('vetit_stock.','').replaceAll('public.',''));
  let queue=Promise.resolve(),failCommit=false,disconnectAfterCommit=false;
  const pool={async connect(){
   let release;const prior=queue;queue=new Promise(r=>{release=r;});await prior;
@@ -38,7 +38,7 @@ function database(path,initialize=true,clock={value:1000},extraSchema=''){
    if(sql==='rollback'){db.exec('ROLLBACK');return {rows:[]};}
    if(sql==='select current_database() as database_name')return {rows:[{database_name:clock.databaseName??'vetit_payment_inbox_scratch'}]};
    if(sql.includes('extract(epoch from clock_timestamp())'))return {rows:[{now_ms:clock.value}]};
-   const sqlite=sql.replaceAll('vetit_payments.','').replace(/ for update(?: skip locked)?/gi,'');
+   const sqlite=sql.replaceAll('vetit_payments.','').replaceAll('vetit_stock.','').replaceAll('public.','').replace(/ for update(?: skip locked)?/gi,'').replaceAll('clock_timestamp()','CURRENT_TIMESTAMP');
    const stmt=db.prepare(sqlite),bindings=Object.fromEntries(params.map((v,i)=>['$'+(i+1),v]));
    return {rows:params.length?stmt.all(bindings):stmt.all()};
   },release(){release();}};
@@ -270,4 +270,125 @@ test('calculated server checkout binds to an actual inbox candidate and rejects 
  assert.equal(count(f.d.db,'capture_evidence'),0);
  currentQuote=quote;assert.equal((await ledger.recordCapture(claim.event.bodyDigest)).state,'capture_recorded_pending_order');
  assert.equal(count(f.d.db,'capture_evidence'),1);
+});
+
+// Minimal synthetic commerce baseline for the SQLite dialect rehearsal only.
+// Schema columns and status names match the repository's commerce baseline;
+// production policies/functions/constraints are not simulated by this fixture.
+const orderSchema=readFileSync(new URL('../docs/offline/payment-order-receipts.sql',import.meta.url),'utf8');
+const commerceFixture=`
+create table orders(id text primary key,customer_profile_id text not null,market_code text not null,order_status text not null,
+ currency_code text not null,subtotal_minor integer not null,delivery_minor integer not null,tax_minor integer not null,total_minor integer not null,
+ delivery_address_snapshot text not null,check(total_minor=subtotal_minor+delivery_minor+tax_minor));
+create table authoritative_holds(attempt text primary key,buyer text not null,accepted_quote text not null,expires_at text not null,
+ released_at text,consumed_order_id text unique references orders(id),check(released_at is null or consumed_order_id is null));
+create table inventory_levels(id text primary key,business_id text not null,product_variant_id text not null,stock_location text,
+ quantity_on_hand integer not null,quantity_reserved integer not null,updated_at text,
+ check(quantity_on_hand>=0 and quantity_reserved>=0 and quantity_reserved<=quantity_on_hand));
+create table order_items(id text primary key,order_id text not null references orders(id),listing_id text not null,business_id text not null,
+ product_variant_id text not null,title_snapshot text not null,seller_sku_snapshot text not null,quantity integer not null,unit_price_minor integer not null,currency_code text not null);
+create table inventory_movements(id text primary key,inventory_level_id text not null references inventory_levels(id),
+ product_variant_id text not null,actor_profile_id text not null,related_order_item_id text not null references order_items(id),quantity_change integer not null,reason text not null);
+create table payments(id text primary key,order_id text not null references orders(id),customer_profile_id text not null,
+ provider text not null,provider_payment_reference text not null,status text not null,amount_minor integer not null,currency_code text not null,
+ unique(provider,provider_payment_reference));
+create table fulfilments(id text primary key,order_id text not null references orders(id),business_id text not null,status text not null,unique(order_id,business_id));
+`;
+const uid=n=>String(n).padStart(8,'0')+'-0000-0000-0000-000000000000';
+async function paidOrderFixture(t,{capture=true}={}){
+ const {createPaidTestOrder}=await import('../src/lib/payments/paid-test-order.server.js');
+ const {preparePayableChargeRequest,finalizePayableCheckout}=await import('../src/lib/commerce/payable-checkout.server.js');
+ const d=database(temp(t),true,{value:1000},bindingSchema+'\n'+commerceFixture+'\n'+orderSchema),inbox=adapter(d);
+ t.after(()=>d.close());
+ const revision='2026-12-22T10:00:00.123456Z',addressId=uid(1);
+ const input={environment:'test',secret:Buffer.alloc(32,7),buyerId,nowMs:d.clock.value,selection:{id:addressId,revision},
+  hold:{attempt:holdAttempt,buyer:buyerId,expiresAtMs:6000,releasedAt:null,consumedOrderId:null,acceptedQuote:{
+   [uid(10)]:{listing:uid(20),variant:uid(30),seller:uid(40),qty:2,unitPaise:50000},
+   [uid(11)]:{listing:uid(21),variant:uid(31),seller:uid(41),qty:1,unitPaise:40000}}},
+  address:{id:addressId,ownerId:buyerId,updatedAt:revision,countryCode:'IN',recipientName:'Synthetic Buyer',addressLine1:'Synthetic Test Street',
+   city:'Chennai',stateRegion:'Tamil Nadu',postalCode:'600001'}};
+ const request=preparePayableChargeRequest(input);
+ const charges={state:'charges_reviewed',environment:'test',marketCode:'IN',currency:'INR',requestDigest:request.requestDigest,
+  quoteId:'synthetic-charge-1',policyVersion:'test-policy',expiresAtMs:5000,
+  delivery:request.sellerIds.map(sellerId=>({sellerId,serviceable:true,amountBasis:'all_in',amountMinor:4000})),
+  tax:request.lines.map(l=>({inventoryId:l.inventoryId,treatment:'additional',additionalTaxMinor:1000}))};
+ d.db.prepare('insert into authoritative_holds values(?,?,?,?,null,null)').run(holdAttempt,buyerId,JSON.stringify(input.hold.acceptedQuote),new Date(input.hold.expiresAtMs).toISOString());
+ for(const l of request.lines)d.db.prepare('insert into inventory_levels values(?,?,?,null,10,?,null)').run(l.inventoryId,l.sellerId,l.variantId,l.quantity);
+ let current={address:input.address,selection:input.selection,charges},provider={...verifiedPayment},
+  catalogue=request.lines.map(l=>({...l,title:'Synthetic product',sellerSku:'SKU-'+l.inventoryId,eligible:true})),lookupAction=null;
+ const lookup={payment:async id=>{assert.equal(id,paymentId);lookupAction?.();return provider;}};
+ const binding=createTestCheckoutBinding({...config,pool:d.pool,lookup,readLockedCheckout:async()=>finalizePayableCheckout({...input,nowMs:d.clock.value},charges)});
+ await binding.bind({holdAttempt,buyerId,providerOrder});
+ if(capture){
+  await accept(inbox);const claim=await inbox.claim();
+  const result=await assessRecordedRazorpayEvent({event:claim.event,readOrder:binding.readOrder,lookup,nowMs:d.clock.value});
+  assert.equal(result.decision,'capture_candidate');await inbox.finish(claim,result);
+  assert.equal((await binding.recordCapture(claim.event.bodyDigest)).state,'capture_recorded_pending_order');
+ }
+ const opts={...config,pool:d.pool,secret:input.secret,lookup,
+  readLockedReview:async(client,key)=>{assert.ok(client.query);assert.deepEqual(key,{holdAttempt,buyerId});return current;},
+  readLockedCatalogue:async(client,lines)=>{assert.ok(client.query);assert.deepEqual(lines,request.lines);return catalogue;}};
+ return {d,order:createPaidTestOrder(opts),opts,request,charges,input,
+  setProvider:v=>{provider={...verifiedPayment,...v};},setReview:v=>{current={address:input.address,selection:input.selection,charges,...v};},
+  setCatalogue:v=>{catalogue=v;},onLookup:v=>{lookupAction=v;}};
+}
+function noOrder(d){
+ for(const table of ['orders','order_items','payments','fulfilments','inventory_movements','order_receipts'])assert.equal(count(d.db,table),0,table);
+ assert.equal(d.db.prepare('select consumed_order_id from authoritative_holds').get().consumed_order_id,null);
+}
+test('one verified capture yields one complete Test order, stock decrement, ledger and fulfilment per seller',async t=>{
+ const f=await paidOrderFixture(t);
+ const results=await Promise.all([f.order.confirm(providerOrderId),f.order.confirm(providerOrderId)]);
+ assert.deepEqual(results.map(r=>r.state).sort(),['already_confirmed','confirmed_test_order']);
+ assert.equal(results[0].orderId,results[1].orderId);
+ const order=f.d.db.prepare('select * from orders').get();
+ assert.equal(order.id,results[0].orderId);assert.equal(order.order_status,'confirmed');assert.equal(order.total_minor,150000);
+ assert.equal(order.subtotal_minor,140000);assert.equal(order.delivery_minor,8000);assert.equal(order.tax_minor,2000);
+ assert.equal(JSON.parse(order.delivery_address_snapshot).revision,f.input.selection.revision);
+ assert.equal(count(f.d.db,'order_items'),2);assert.equal(count(f.d.db,'inventory_movements'),2);
+ assert.equal(count(f.d.db,'fulfilments'),2);assert.equal(count(f.d.db,'payments'),1);assert.equal(count(f.d.db,'order_receipts'),1);
+ assert.equal(f.d.db.prepare('select amount_minor from payments').get().amount_minor,150000);
+ assert.deepEqual(f.d.db.prepare('select quantity_on_hand,quantity_reserved from inventory_levels order by id').all().map(x=>({...x})),
+  [{quantity_on_hand:8,quantity_reserved:0},{quantity_on_hand:9,quantity_reserved:0}]);
+ assert.equal(f.d.db.prepare('select consumed_order_id from authoritative_holds').get().consumed_order_id,order.id);
+ f.d.advance(10000);assert.equal((await f.order.confirm(providerOrderId)).orderId,order.id);
+});
+test('no recorded payment evidence means no order or stock mutation',async t=>{
+ const f=await paidOrderFixture(t,{capture:false});
+ assert.equal((await f.order.confirm(providerOrderId)).reason,'capture_not_recorded');noOrder(f.d);
+});
+test('expired charge/hold, released hold, changed address or provider refund fail closed',async t=>{
+ const f=await paidOrderFixture(t);
+ f.setProvider({amountRefundedMinor:1});assert.equal((await f.order.confirm(providerOrderId)).reason,'provider_payment_changed');
+ f.setProvider({amountMinor:149999});assert.equal((await f.order.confirm(providerOrderId)).reason,'provider_payment_changed');f.setProvider({});
+ f.setReview({address:{...f.input.address,addressLine1:'Changed Test Street'}});
+ assert.equal((await f.order.confirm(providerOrderId)).reason,'checkout_unavailable');f.setReview({});
+ f.d.db.prepare('update authoritative_holds set released_at=?').run('released');
+ assert.equal((await f.order.confirm(providerOrderId)).reason,'hold_unavailable');
+ f.d.db.exec('update authoritative_holds set released_at=null');
+ f.d.advance(4000);assert.equal((await f.order.confirm(providerOrderId)).reason,'checkout_unavailable');noOrder(f.d);
+});
+test('catalogue change and a second-line stock failure never leave partial order or decrement first line',async t=>{
+ const f=await paidOrderFixture(t);
+ f.setCatalogue([]);assert.equal((await f.order.confirm(providerOrderId)).reason,'catalogue_changed');
+ f.setCatalogue(f.request.lines.map(l=>({...l,title:'Product',sellerSku:'SKU',eligible:true})));
+ f.d.db.prepare('update inventory_levels set quantity_reserved=0 where id=?').run(uid(11));
+ await assert.rejects(f.order.confirm(providerOrderId));noOrder(f.d);
+ assert.deepEqual({...f.d.db.prepare('select quantity_on_hand,quantity_reserved from inventory_levels where id=?').get(uid(10))},{quantity_on_hand:10,quantity_reserved:2});
+ // Rehearsal restores only synthetic stock to exercise transaction retry.
+ f.d.db.prepare('update inventory_levels set quantity_reserved=1 where id=?').run(uid(11));
+ assert.equal((await f.order.confirm(providerOrderId)).state,'confirmed_test_order');
+});
+test('commit failure rolls back all commerce writes; lost acknowledgement returns same order on retry',async t=>{
+ const f=await paidOrderFixture(t);f.onLookup(()=>f.d.fail());
+ await assert.rejects(f.order.confirm(providerOrderId));noOrder(f.d);
+ f.onLookup(()=>f.d.loseAck());await assert.rejects(f.order.confirm(providerOrderId));
+ assert.equal(count(f.d.db,'orders'),1);const orderId=f.d.db.prepare('select id from orders').get().id;
+ f.onLookup(()=>{throw Error('committed retry must not call provider again');});
+ assert.deepEqual(await f.order.confirm(providerOrderId),{state:'already_confirmed',orderId});assert.equal(count(f.d.db,'payments'),1);
+});
+test('order adapter rejects production configuration and wrong database even if enabled',async t=>{
+ const {createPaidTestOrder}=await import('../src/lib/payments/paid-test-order.server.js');const f=await paidOrderFixture(t);
+ for(const opts of [{enabled:false},{environment:'live'},{databaseMode:'production'},{readLockedCatalogue:null}])assert.throws(()=>createPaidTestOrder({...f.opts,...opts}));
+ f.d.clock.databaseName='wrong_database';await assert.rejects(f.order.confirm(providerOrderId));noOrder(f.d);
 });

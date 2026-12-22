@@ -130,3 +130,11 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   policy/engine, locked database reader, atomic stock/order completion,
   sandbox integration and device validation remain open. No customer checkout
   or live payment is enabled.
+
+- 22 December: disposable paid Test order transaction writes exact totals,
+  address, stock decrements, order items, payment record, pending seller
+  fulfilments and a unique capture-to-order receipt atomically. 48 targeted
+  local tests passed with a file-backed SQLite commerce fixture and synthetic
+  provider/readers. Combined PostgreSQL setup, actual locked readers,
+  provider Test lifecycle, refund/cancellation/recovery and device acceptance
+  remain open; no production database or customer checkout changes.
