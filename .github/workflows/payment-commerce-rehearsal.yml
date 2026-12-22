@@ -7,6 +7,13 @@ on:
     paths:
       - '.github/workflows/payment-commerce-rehearsal.yml'
       - 'docs/offline/payment-*'
+      - 'docs/offline/ai-catalogue-quota*'
+      - 'src/lib/ai/**'
+      - 'src/lib/i18n/global-locales.*'
+      - 'src/lib/api/read-bounded-body.ts'
+      - 'src/pages/api/catalog/assistant.ts'
+      - 'tests/catalogue-assistant.test.mjs'
+      - 'tests/global-locales.test.mjs'
       - 'docs/offline/authoritative-inventory.sql'
       - 'docs/offline/authoritative-reservations.sql'
       - 'src/lib/payments/**'
@@ -50,10 +57,11 @@ jobs:
           package-manager-cache: false
       - name: Offline regression and fixture checks
         run: |
-          node --test tests/payment-inbox-durability.test.mjs tests/payable-checkout.test.mjs tests/razorpay-payment-foundation.test.mjs tests/buyer-order-history.test.mjs
+          node --test tests/payment-inbox-durability.test.mjs tests/payable-checkout.test.mjs tests/razorpay-payment-foundation.test.mjs tests/buyer-order-history.test.mjs tests/catalogue-assistant.test.mjs tests/global-locales.test.mjs
           node docs/offline/payment-commerce-rehearsal.mjs --check-fixtures
           node docs/offline/payment-inbox-race.mjs --check-fixture
           node docs/offline/payment-buyer-status-rehearsal.mjs --check-fixtures
+          node docs/offline/ai-catalogue-quota-rehearsal.mjs --check-fixture
       - name: Install isolated PostgreSQL driver and native test compiler
         run: |
           set -euo pipefail
@@ -84,3 +92,4 @@ jobs:
           rehearse docs/offline/payment-inbox-race.mjs
           rehearse docs/offline/payment-commerce-rehearsal.mjs
           rehearse docs/offline/payment-buyer-status-rehearsal.mjs
+          rehearse docs/offline/ai-catalogue-quota-rehearsal.mjs

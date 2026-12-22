@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {INDIAN_LANGUAGE_CODES} from '../src/lib/i18n/locales.js';
 import {normalizeAssistantRequest,normalizeAssistantSuggestion,assistantCatalogueDestination} from '../src/lib/ai/catalogue-assistant.js';
 import {createCatalogueAssistant} from '../src/lib/ai/catalogue-assistant.server.js';
+import {createCatalogueAssistantHttpHandler} from '../src/lib/ai/catalogue-assistant-http.server.js';
+import {requestCatalogueSuggestion} from '../src/lib/ai/catalogue-assistant-client.js';
+import {createPostgresTestCatalogueQuota} from '../src/lib/ai/catalogue-quota-postgres.server.js';
 import {createOpenAICatalogueProvider} from '../src/lib/ai/openai-catalogue-provider.server.js';
 
 const taxonomy={state:'available',animals:[{id:'dog-id',slug:'dogs',label:'Dogs'},{id:'cattle-id',slug:'cattle',label:'Cattle'}],
@@ -98,4 +101,68 @@ test('a stalled quota gate cannot trigger a late paid call after timeout',async(
   allow(true);
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls,0);
+});
+
+
+const userId='10000000-0000-4000-8000-000000000001', origin='http://localhost:4321';
+const auth=async()=>({state:'authenticated',user:{id:userId}});
+function endpoint(options={}){
+ return createCatalogueAssistantHttpHandler({enabled:true,authenticate:auth,readTaxonomy:async()=>taxonomy,authorizeUse:async()=>true,provider:{suggest:async()=>suggestion},...options});
+}
+const invoke=(handler,body=input,headers={'content-type':'application/json',origin})=>handler({request:new Request(origin+'/api/catalog/assistant',{method:'POST',headers,body:JSON.stringify(body)}),cookies:{}});
+test('HTTP disabled, cross-origin, anonymous and missing consent never invoke provider or quota',async()=>{
+ let calls=0;const dependencies={authorizeUse:async()=>{calls++;return true;},provider:{suggest:async()=>{calls++;return suggestion;}}};
+ assert.equal((await invoke(endpoint({...dependencies,enabled:false}))).status,503);
+ assert.equal((await invoke(endpoint(dependencies),input,{'content-type':'application/json',origin:'https://foreign.test'})).status,403);
+ assert.equal((await invoke(endpoint(dependencies),input,{'content-type':'application/json'})).status,403);
+ assert.equal((await invoke(endpoint({...dependencies,authenticate:async()=>({state:'unauthenticated'})}))).status,401);
+ assert.equal((await invoke(endpoint(dependencies),{...input,consent:false})).status,400);
+ assert.equal((await invoke(endpoint(dependencies),{...input,query:'x'.repeat(3000)})).status,413);
+ assert.equal(calls,0);
+});
+test('HTTP binds verified identity only to durable gate and strips all private metadata from provider and response',async()=>{
+ let gate,model;
+ const handler=endpoint({authorizeUse:async args=>{gate=args;return true;},provider:{suggest:async args=>{model=args;return suggestion;}}});
+ const response=await invoke(handler);
+ assert.equal(response.status,200);assert.match(response.headers.get('cache-control'),/no-store/);
+ assert.equal(gate.userId,userId);assert.equal(JSON.stringify(model).includes(userId),false);
+ assert.deepEqual(await response.json(),{apiVersion:1,state:'suggested',suggestion});
+ const denied=await invoke(endpoint({authorizeUse:async()=>false,provider:{suggest:async()=>{throw Error('must not call');}}}));
+ assert.equal(denied.status,503);
+});
+test('web, iOS and Android client request consented preview only through exact API and validate current taxonomy',async()=>{
+ for(const platform of ['web','ios','android']){
+  const handler=endpoint();
+  const fetchImpl=async(url,request)=>{
+   assert.equal(url,origin+'/api/catalog/assistant');
+   assert.equal(request.credentials,platform==='web'?'same-origin':'omit');
+   assert.equal(request.redirect,'error');
+   const headers=new Headers(request.headers);
+   if(platform==='web')headers.set('origin',origin);
+   return handler({request:new Request(url,{...request,headers}),cookies:{}});
+  };
+  const result=await requestCatalogueSuggestion({...input,language:'ja'},{taxonomy,baseUrl:origin,...(platform==='web'?{}:{testApiOrigin:origin,accessToken:'synthetic-token'}),fetchImpl});
+  assert.equal(result.state,'suggested');assert.equal(result.destination.filters.category,'cattle-feed');
+  assert.equal(result.destination.filters.maxPriceRupees,500);
+ }
+ let calls=0;await assert.rejects(()=>requestCatalogueSuggestion(input,{taxonomy,baseUrl:'https://vetit.online',testApiOrigin:'https://vetit.online',accessToken:'token',fetchImpl:async()=>{calls++;}}));assert.equal(calls,0);
+ const bad=await requestCatalogueSuggestion(input,{taxonomy,baseUrl:origin,fetchImpl:async()=>Response.json({apiVersion:1,state:'suggested',suggestion:{...suggestion,category:'invented'}})});
+ assert.equal(bad.state,'unavailable');
+});
+test('quota adapter fails closed for wrong DB, missing receipt, lost acknowledgement or cancellation',async()=>{
+ const signal=new AbortController().signal;
+ let count=0;const pool={query:async()=>{count++;return {rows:[{name:'production',address:'127.0.0.1'}]};}};
+ assert.equal(await createPostgresTestCatalogueQuota({pool,enabled:true,databaseMode:'disposable-test'})({userId,signal}),false);assert.equal(count,1);
+ for(const result of [null,{rows:[{admitted:false}]},{rows:[{admitted:'true'}]},Error('lost acknowledgement')]){
+  let n=0;const db={query:async()=>{if(n++===0)return{rows:[{name:'vetit_payment_inbox_scratch',address:'127.0.0.1'}]};if(result instanceof Error)throw result;return result;}};
+  assert.equal(await createPostgresTestCatalogueQuota({pool:db,enabled:true,databaseMode:'disposable-test'})({userId,signal}),false);
+ }
+});
+test('client disconnect during quota reservation cannot initiate later paid provider call',async()=>{
+ const abort=new AbortController();let release,calls=0;
+ const handler=endpoint({authorizeUse:()=>new Promise(resolve=>{release=resolve;}),provider:{suggest:async()=>{calls++;return suggestion;}}});
+ const pending=handler({request:new Request(origin+'/api/catalog/assistant',{method:'POST',headers:{'content-type':'application/json',origin},body:JSON.stringify(input),signal:abort.signal}),cookies:{}});
+ while(!release)await new Promise(resolve=>setImmediate(resolve));
+ abort.abort();release(true);
+ assert.equal((await pending).status,503);assert.equal(calls,0);
 });
