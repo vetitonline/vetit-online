@@ -61,6 +61,8 @@ export function createPaidTestOrder({pool,enabled=false,databaseMode,environment
    const record=await read(client,params);if(!record)return review('capture_not_recorded');
    if(record.receipt)return receiptResult(record.receipt);
    const {capture,binding}=record;
+   const {rows:refunds}=await client.query(`select request_id from vetit_payments.refund_requests where ${where} limit 1`,params);
+   if(refunds.length)return review('refund_recovery_reserved');
    if(capture.payment_id!==first.capture.payment_id||capture.body_digest!==first.capture.body_digest||
      payment?.provider!=='razorpay'||payment.environment!=='test'||payment.accountId!==accountId||
      payment.id!==capture.payment_id||payment.orderId!==providerOrderId||payment.currency!=='INR'||

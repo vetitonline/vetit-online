@@ -138,3 +138,10 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   provider/readers. Combined PostgreSQL setup, actual locked readers,
   provider Test lifecycle, refund/cancellation/recovery and device acceptance
   remain open; no production database or customer checkout changes.
+
+- 22 December: private Test refund ledger now reserves approved amounts,
+  matches existing provider refund IDs, records partial/full evidence and
+  blocks automatic order confirmation for reserved payment recovery. 55 local
+  targeted tests passed. Refund initiation, controlled cancellation and
+  stock-return workflow, late/unmatched event recovery, actual PostgreSQL and
+  provider Test acceptance remain outstanding. Production unchanged.

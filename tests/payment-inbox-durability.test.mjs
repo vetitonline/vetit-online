@@ -276,6 +276,7 @@ test('calculated server checkout binds to an actual inbox candidate and rejects 
 // Schema columns and status names match the repository's commerce baseline;
 // production policies/functions/constraints are not simulated by this fixture.
 const orderSchema=readFileSync(new URL('../docs/offline/payment-order-receipts.sql',import.meta.url),'utf8');
+const refundSchema=readFileSync(new URL('../docs/offline/payment-refund-ledger.sql',import.meta.url),'utf8');
 const commerceFixture=`
 create table orders(id text primary key,customer_profile_id text not null,market_code text not null,order_status text not null,
  currency_code text not null,subtotal_minor integer not null,delivery_minor integer not null,tax_minor integer not null,total_minor integer not null,
@@ -291,14 +292,14 @@ create table inventory_movements(id text primary key,inventory_level_id text not
  product_variant_id text not null,actor_profile_id text not null,related_order_item_id text not null references order_items(id),quantity_change integer not null,reason text not null);
 create table payments(id text primary key,order_id text not null references orders(id),customer_profile_id text not null,
  provider text not null,provider_payment_reference text not null,status text not null,amount_minor integer not null,currency_code text not null,
- unique(provider,provider_payment_reference));
+ updated_at text,unique(provider,provider_payment_reference));
 create table fulfilments(id text primary key,order_id text not null references orders(id),business_id text not null,status text not null,unique(order_id,business_id));
 `;
 const uid=n=>String(n).padStart(8,'0')+'-0000-0000-0000-000000000000';
 async function paidOrderFixture(t,{capture=true}={}){
  const {createPaidTestOrder}=await import('../src/lib/payments/paid-test-order.server.js');
  const {preparePayableChargeRequest,finalizePayableCheckout}=await import('../src/lib/commerce/payable-checkout.server.js');
- const d=database(temp(t),true,{value:1000},bindingSchema+'\n'+commerceFixture+'\n'+orderSchema),inbox=adapter(d);
+ const d=database(temp(t),true,{value:1000},bindingSchema+'\n'+commerceFixture+'\n'+orderSchema+'\n'+refundSchema),inbox=adapter(d);
  t.after(()=>d.close());
  const revision='2026-12-22T10:00:00.123456Z',addressId=uid(1);
  const input={environment:'test',secret:Buffer.alloc(32,7),buyerId,nowMs:d.clock.value,selection:{id:addressId,revision},
@@ -328,7 +329,7 @@ async function paidOrderFixture(t,{capture=true}={}){
  const opts={...config,pool:d.pool,secret:input.secret,lookup,
   readLockedReview:async(client,key)=>{assert.ok(client.query);assert.deepEqual(key,{holdAttempt,buyerId});return current;},
   readLockedCatalogue:async(client,lines)=>{assert.ok(client.query);assert.deepEqual(lines,request.lines);return catalogue;}};
- return {d,order:createPaidTestOrder(opts),opts,request,charges,input,
+ return {d,inbox,order:createPaidTestOrder(opts),opts,request,charges,input,
   setProvider:v=>{provider={...verifiedPayment,...v};},setReview:v=>{current={address:input.address,selection:input.selection,charges,...v};},
   setCatalogue:v=>{catalogue=v;},onLookup:v=>{lookupAction=v;}};
 }
@@ -391,4 +392,122 @@ test('order adapter rejects production configuration and wrong database even if 
  const {createPaidTestOrder}=await import('../src/lib/payments/paid-test-order.server.js');const f=await paidOrderFixture(t);
  for(const opts of [{enabled:false},{environment:'live'},{databaseMode:'production'},{readLockedCatalogue:null}])assert.throws(()=>createPaidTestOrder({...f.opts,...opts}));
  f.d.clock.databaseName='wrong_database';await assert.rejects(f.order.confirm(providerOrderId));noOrder(f.d);
+});
+
+const {createTestRefundLedger}=await import('../src/lib/payments/test-refund-ledger.server.js');
+function refundDelivery(refundId,amount,eventId='evt_'+refundId,status='processed'){
+ const rawBody=Buffer.from(JSON.stringify({entity:'event',account_id:accountId,event:'refund.'+status,created_at:1797840000,
+  payload:{refund:{entity:{entity:'refund',id:refundId,payment_id:paymentId,amount,currency:'INR',status:status==='created'?'pending':status}}}}));
+ return {rawBody,eventId,signature:createHmac('sha256',secret).update(rawBody).digest('hex')};
+}
+async function refundFixture(t,{confirmed=true,capture=true}={}){
+ const f=await paidOrderFixture(t,{capture});
+ if(confirmed)assert.equal((await f.order.confirm(providerOrderId)).state,'confirmed_test_order');
+ let payment={...verifiedPayment},refunds=new Map(),action=null;
+ const lookup={payment:async id=>{assert.equal(id,paymentId);action?.();return payment;},
+  refund:async (pay,id)=>{assert.equal(pay,paymentId);return refunds.get(id);}};
+ const opts={...config,pool:f.d.pool,lookup},ledger=createTestRefundLedger(opts);
+ const reserve=(requestId,amountMinor,reason=confirmed?'return_approved':'payment_recovery')=>ledger.reserve({providerOrderId,requestId,amountMinor,reason});
+ const setRefund=(id,amountMinor,changes={})=>refunds.set(id,{...scope,id,paymentId,currency:'INR',amountMinor,status:'processed',...changes});
+ async function assess(id,amount,eventId,status='processed'){
+  await accept(f.inbox,refundDelivery(id,amount,eventId,status));const claim=await f.inbox.claim();
+  const result=await assessRecordedRazorpayEvent({event:claim.event,readRefund:ledger.readRefund,lookup,nowMs:f.d.clock.value});
+  await f.inbox.finish(claim,result);return {digest:claim.event.bodyDigest,result};
+ }
+ async function bind(requestId,refundId,amount){
+  setRefund(refundId,amount);return ledger.bindProviderRefund({requestId,providerRefundId:refundId});
+ }
+ return {...f,ledger,opts,reserve,setRefund,assess,bind,setRefundPayment:v=>{payment={...verifiedPayment,...v};},onRefundPayment:v=>{action=v;}};
+}
+test('refund budget reserves pending amounts and rejects over-allocation or conflicting request replay',async t=>{
+ const f=await refundFixture(t);
+ assert.equal((await f.reserve(uid(70),100000)).state,'reserved');
+ assert.equal((await f.reserve(uid(70),100000)).state,'already_reserved');
+ await assert.rejects(f.reserve(uid(70),99999));
+ const states=await Promise.all([f.reserve(uid(71),50000),f.reserve(uid(72),50000)]);
+ assert.deepEqual(states.map(x=>x.state).sort(),['manual_review','reserved']);
+ assert.equal(count(f.d.db,'refund_requests'),2);
+ assert.equal(f.d.db.prepare('select sum(amount_minor) n from refund_requests').get().n,150000);
+ assert.equal((await f.reserve(uid(73),1)).reason,'refund_budget_unavailable');
+});
+test('unknown, mismatched or reused provider refund ID cannot attach to another request',async t=>{
+ const f=await refundFixture(t);
+ await f.reserve(uid(70),50000);await f.reserve(uid(71),50000);
+ f.setRefund('rfnd_One',49999);
+ assert.equal((await f.ledger.bindProviderRefund({requestId:uid(70),providerRefundId:'rfnd_One'})).reason,'provider_refund_mismatch');
+ f.setRefund('rfnd_One',50000,{accountId:'acc_Other'});
+ assert.equal((await f.ledger.bindProviderRefund({requestId:uid(70),providerRefundId:'rfnd_One'})).reason,'provider_refund_mismatch');
+ assert.equal((await f.bind(uid(70),'rfnd_One',50000)).state,'bound');
+ assert.equal((await f.bind(uid(70),'rfnd_One',50000)).state,'already_bound');
+ assert.equal((await f.bind(uid(71),'rfnd_One',50000)).reason,'refund_identifier_conflict');
+ assert.equal((await f.bind(uid(99),'rfnd_Unknown',50000)).reason,'unknown_refund_request');
+ assert.equal(await f.ledger.readRefund({...scope,accountId:'acc_Other',paymentId,providerRefundId:'rfnd_One'}),null);
+});
+test('partial then full refund ledger applies verified events once, leaves order and stock unchanged',async t=>{
+ const f=await refundFixture(t);
+ await f.reserve(uid(70),50000);await f.reserve(uid(71),100000);
+ await f.bind(uid(70),'rfnd_One',50000);await f.bind(uid(71),'rfnd_Two',100000);
+ const first=await f.assess('rfnd_One',50000);
+ assert.equal(first.result.decision,'refund_candidate');f.setRefundPayment({amountRefundedMinor:50000});
+ const a=await f.ledger.recordRefund(first.digest);
+ assert.deepEqual(a,{state:'partial_refund_recorded',refundedMinor:50000,reconciliationRequired:false});
+ assert.equal((await f.ledger.recordRefund(first.digest)).state,'already_recorded');
+ assert.equal(f.d.db.prepare('select status from payments').get().status,'captured');
+ const second=await f.assess('rfnd_Two',100000);
+ assert.equal(second.result.decision,'refund_candidate');f.setRefundPayment({amountRefundedMinor:150000,status:'refunded'});
+ const results=await Promise.all([f.ledger.recordRefund(second.digest),f.ledger.recordRefund(second.digest)]);
+ assert.deepEqual(results.map(r=>r.state).sort(),['already_recorded','full_refund_recorded']);
+ assert.equal(f.d.db.prepare('select status from payments').get().status,'refunded');
+ assert.equal(f.d.db.prepare('select order_status from orders').get().order_status,'confirmed');
+ assert.deepEqual(f.d.db.prepare('select status from fulfilments order by id').all().map(x=>x.status),['pending','pending']);
+ assert.deepEqual(f.d.db.prepare('select quantity_on_hand from inventory_levels order by id').all().map(r=>r.quantity_on_hand),[8,9]);
+ assert.equal(count(f.d.db,'inventory_movements'),2);
+});
+test('unknown/non-processed events or insufficient provider aggregate stay unrecorded',async t=>{
+ const f=await refundFixture(t);
+ const unknown=await f.assess('rfnd_Unknown',10000);
+ assert.equal(unknown.result.reason,'unknown_refund');
+ assert.equal((await f.ledger.recordRefund(unknown.digest)).reason,'not_assessed_refund');
+ await f.reserve(uid(70),50000);await f.bind(uid(70),'rfnd_One',50000);
+ const created=await f.assess('rfnd_One',50000,'evt_created','created');
+ assert.equal(created.result.decision,'observe_only');assert.equal((await f.ledger.recordRefund(created.digest)).reason,'not_assessed_refund');
+ const processed=await f.assess('rfnd_One',50000,'evt_processed');
+ f.setRefundPayment({amountRefundedMinor:49999});
+ assert.equal((await f.ledger.recordRefund(processed.digest)).reason,'provider_refund_total_mismatch');
+ f.setRefundPayment({amountRefundedMinor:50000});f.setRefund('rfnd_One',50000,{status:'failed'});
+ assert.equal((await f.ledger.recordRefund(processed.digest)).reason,'provider_mismatch');
+ assert.equal(f.d.db.prepare('select state from refund_requests').get().state,'pending');
+ f.setRefund('rfnd_One',50000);f.setRefundPayment({amountRefundedMinor:80000});
+ assert.equal((await f.ledger.recordRefund(processed.digest)).reconciliationRequired,true);
+ assert.equal(f.d.db.prepare('select provider_refunded_minor from refund_requests').get().provider_refunded_minor,80000);
+});
+test('full payment recovery reservation blocks order confirmation and records refund without inventing stock return',async t=>{
+ const f=await refundFixture(t,{confirmed:false});
+ assert.equal((await f.reserve(uid(70),50000)).reason,'refund_reason_or_order_state');
+ assert.equal((await f.reserve(uid(70),150000,'customer_cancellation')).reason,'refund_reason_or_order_state');
+ assert.equal((await f.reserve(uid(70),150000)).state,'reserved');
+ assert.equal((await f.order.confirm(providerOrderId)).reason,'refund_recovery_reserved');
+ await f.bind(uid(70),'rfnd_Recovery',150000);
+ const event=await f.assess('rfnd_Recovery',150000);f.setRefundPayment({amountRefundedMinor:150000,status:'refunded'});
+ assert.equal((await f.ledger.recordRefund(event.digest)).state,'full_refund_recorded');
+ noOrder(f.d);
+ assert.deepEqual(f.d.db.prepare('select quantity_reserved from inventory_levels order by id').all().map(x=>x.quantity_reserved),[2,1]);
+ assert.equal((await f.order.confirm(providerOrderId)).reason,'refund_recovery_reserved');
+});
+test('full refund ledger and payment row rollback together; retry after lost acknowledgement is idempotent',async t=>{
+ const f=await refundFixture(t);await f.reserve(uid(70),150000);await f.bind(uid(70),'rfnd_Full',150000);
+ const event=await f.assess('rfnd_Full',150000);f.setRefundPayment({amountRefundedMinor:150000,status:'refunded'});
+ f.onRefundPayment(()=>f.d.fail());await assert.rejects(f.ledger.recordRefund(event.digest));
+ assert.equal(f.d.db.prepare('select state from refund_requests').get().state,'pending');
+ assert.equal(f.d.db.prepare('select status from payments').get().status,'captured');
+ f.onRefundPayment(()=>f.d.loseAck());await assert.rejects(f.ledger.recordRefund(event.digest));
+ assert.equal(f.d.db.prepare('select state from refund_requests').get().state,'processed');
+ assert.equal(f.d.db.prepare('select status from payments').get().status,'refunded');
+ f.onRefundPayment(null);assert.equal((await f.ledger.recordRefund(event.digest)).state,'already_recorded');
+});
+test('refund adapter rejects live/wrong database and requires durable capture evidence',async t=>{
+ const f=await refundFixture(t,{confirmed:false,capture:false});
+ for(const changes of [{enabled:false},{environment:'live'},{databaseMode:'production'},{lookup:null}])assert.throws(()=>createTestRefundLedger({...f.opts,...changes}));
+ assert.equal((await f.reserve(uid(70),150000)).reason,'capture_not_recorded');
+ f.d.clock.databaseName='incorrect';await assert.rejects(f.reserve(uid(70),150000));assert.equal(count(f.d.db,'refund_requests'),0);
 });

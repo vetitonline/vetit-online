@@ -261,3 +261,49 @@ Remaining: persist reviewed charge/address selection under locks, integrate
 authoritative catalogue reader and combined PostgreSQL rehearsal, safe refund
 and cancellation/recovery ledger, Test merchant and physical-device
 acceptance.
+
+## Test refund reservation and reconciliation ledger
+
+The guarded `offline/payment-refund-ledger.sql` fixture (apply after
+payment-order-receipts) and `test-refund-ledger.server.js` provide an internal
+Test-only ledger. The upstream authorized refund workflow must supply a unique
+approved request UUID, reason and amount; this adapter is not an authorization
+or customer cancellation policy. It locks the original committed capture
+evidence before reserving the amount, counts both pending and processed refunds
+against the captured total, and rejects a conflicting replay or cumulative
+over-allocation. A captured but unplaced order can reserve only full payment
+recovery; the paid-order adapter now checks the refund reservation under the
+same capture lock and cannot confirm an order while recovery is reserved.
+The paid-order rehearsal now requires the refund ledger fixture.
+
+An existing Test provider refund ID is attached only after independent GET
+lookup agrees with payment, amount, currency and account. No external refund
+request is sent. The durable worker can read the bound refund for its signed
+processed-event assessment. Applying the candidate rechecks the provider refund
+and cumulative payment refund amount using independent GETs, then locks and
+validates the persisted event, capture, exact request and remaining budget.
+One unique provider refund ID is recorded once; both pre-commit failure and
+lost commit acknowledgement are safely retried. A historical provider aggregate
+greater than locally reconciled total is persisted as evidence and flagged for
+reconciliation; it is not treated as authorization to refund another amount.
+
+Partial refunds are represented in the private ledger because the current
+commerce payment status enum lacks a partial-refund value. Only the full,
+reconciled refund of a confirmed order atomically updates its Test payment
+status to refunded. Recovery of an unplaced capture has no commerce payment
+row and does not manufacture one. Refund evidence never automatically cancels
+orders, changes fulfilment, releases reserved stock, restores inventory or
+executes seller settlement. Those operations need separate, authorized
+state/return workflows. Failed/ambiguous provider initiation, reservation
+release, events assessed before the provider ID was bound, unknown external
+refunds and captures received after expiry still require controlled recovery;
+do not automatically repeat a provider mutation. Actual approved operation
+policies, provider refund lifecycle, locked readers and PostgreSQL concurrency
+are pending. No hosted writes, real payments or live refunds occurred.
+
+Evidence: 55 targeted tests pass, seven new refund cases including amount
+reservation concurrency (serialized SQLite rehearsal), duplicate request/ID,
+partial/full evidence, unknown events, provider aggregate discrepancy,
+recovery versus order confirmation, stock preservation and ambiguous commit.
+These use a synthetic file-backed SQLite schema and local provider fixtures;
+not a PostgreSQL or Razorpay sandbox integration test.
