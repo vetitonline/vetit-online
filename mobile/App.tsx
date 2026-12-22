@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { resolveMobileApiBase } from '../src/lib/supabase/test-endpoints.js';
 import type {ModerationWorkspaceProps} from './src/ModerationWorkspace';
 import type {NativeModerationProps} from './src/NativeModeration';
+import {NativeLanguagePreference} from './src/NativeLanguagePreference';
+import {useDeviceLanguage} from './src/use-device-language';
 import {NativeAccount,type AccountScreen} from './src/NativeAccount';
 import {useNativeTestAuth} from './src/use-native-test-auth';
 import {NativeCheckoutReview} from './src/NativeCheckoutReview';
@@ -99,7 +101,9 @@ function ProductDetail({ product, onBack, onAdd, onCategory }: { product: Featur
 export default function App({moderation,nativeModeration: injectedNativeSession}: {moderation?:ModerationWorkspaceProps;nativeModeration?:NativeModerationProps} = {}) {
   const nativeTestAuth = useNativeTestAuth(API_BASE_URL, Boolean(moderation || injectedNativeSession));
   const nativeModeration = injectedNativeSession ?? nativeTestAuth;
-  const [language, setLanguage] = useState<'en'|'hi'>('en');
+  const preference=useDeviceLanguage();
+  const language=preference.state.contentLanguage;
+  const [showLanguageSettings,setShowLanguageSettings]=useState(false);
   const copy = workspaceCopy(language);
   const [cartMessage, setCartMessage] = useState('');
   const [tab, setTab] = useState<Tab>('home');
@@ -342,7 +346,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const renderShop = () => <>
     <Text style={styles.pageTitle}>Marketplace</Text>
     <Text style={styles.muted}>Find products for pets, livestock and the farm.</Text>
-    {process.env.EXPO_PUBLIC_VETIT_TEST_AI_SEARCH_UI==='true'&&nativeModeration&&taxonomy&&catalog.data?.state==='available'&&<NativeCatalogueAssistant session={nativeModeration.session} taxonomy={taxonomy} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language} onApply={applyAssistantFilters}/>}
+    {process.env.EXPO_PUBLIC_VETIT_TEST_AI_SEARCH_UI==='true'&&nativeModeration&&taxonomy&&catalog.data?.state==='available'&&<NativeCatalogueAssistant session={nativeModeration.session} taxonomy={taxonomy} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={preference.state.requestedLanguage} onApply={applyAssistantFilters}/>}
     <TextInput value={query} onChangeText={(value) => { setQuery(value); setPage(1); }} placeholder="Search products" placeholderTextColor={colors.muted} style={styles.input} returnKeyType="search" accessibilityLabel="Search products" />
     <Pressable accessibilityRole="button" onPress={()=>{setCursorMode(current=>!current);setSort('newest');setPage(1);setCursorPosition({scope:cursorScope});}}><Text style={styles.inlineLink}>{windowMode?'Use numbered pages':'Browse latest arrivals'}</Text></Pressable>
     {windowMode&&<Text style={styles.note}>Newest first, without page numbers. Products can change while you browse.</Text>}
@@ -445,9 +449,10 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   return <SafeAreaProvider initialMetrics={initialWindowMetrics}>
   <SafeAreaView edges={['top','left','right']} style={styles.app}>
     <StatusBar barStyle="dark-content" />
-    <View style={styles.topBar}><View style={styles.topLogoSlot}><Image source={require('../Vetit-online-transparent.png')} style={styles.topLogo} resizeMode="contain" /></View><Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Switch English or Hindi" onPress={() => setLanguage(current => current === 'en' ? 'hi' : 'en')}><Text style={styles.inlineLink}>{language === 'en' ? 'हिन्दी' : 'English'}</Text></Pressable><Pressable style={styles.headerAction} accessibilityRole="button" onPress={() => { setDetailKey(null); setTab('cart'); }}><Text style={styles.cartBadge}>{copy.cart} · {cartCount}</Text></Pressable></View>
+    <View style={styles.topBar}><View style={styles.topLogoSlot}><Image source={require('../Vetit-online-transparent.png')} style={styles.topLogo} resizeMode="contain" /></View><Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Choose language preference" onPress={() => setShowLanguageSettings(current=>!current)}><Text style={styles.inlineLink}>Language</Text></Pressable><Pressable style={styles.headerAction} accessibilityRole="button" onPress={() => { setDetailKey(null); setTab('cart'); }}><Text style={styles.cartBadge}>{copy.cart} · {cartCount}</Text></Pressable></View>
     <ScrollView contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
       {webHandoff&&<View style={styles.emptyBox} accessibilityLiveRegion="polite"><Text style={styles.emptyTitle}>{webHandoff.failed?'Website could not be opened':'Opening Vetit Online…'}</Text><Text style={styles.muted}>{webHandoff.secureRequired?'Account pages require a secure HTTPS Test website.':webHandoff.failed?'Check that a browser is available, then retry. Your catalogue filters and local preview cart are unchanged. Browser sign-in is separate from the app.':'Your browser may ask you to sign in separately.'}</Text>{webHandoff.failed&&<>{!webHandoff.secureRequired&&<Pressable accessibilityRole="button" onPress={()=>void openWeb(webHandoff.path)}><Text style={styles.inlineLink}>Retry opening website</Text></Pressable>}<Pressable accessibilityRole="button" onPress={()=>setWebHandoff(null)}><Text style={styles.inlineLink}>Stay in app</Text></Pressable></>}</View>}
+      {showLanguageSettings&&<NativeLanguagePreference state={preference.state} onChoose={preference.choose} onClose={()=>setShowLanguageSettings(false)}/>}
       {!!cartMessage && <Text style={styles.note} accessibilityLiveRegion="polite">{cartMessage}</Text>}
       {detailKey ? detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} onBack={() => setDetailKey(null)} onAdd={variantId => addToCart(selectedProduct,variantId)} onCategory={() => browseProductCategory(selectedProduct)} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
         : tab === 'home' ? renderHome() : tab === 'shop' ? renderShop() : tab === 'cart' ? renderCart() : tab === 'services' ? renderServices()

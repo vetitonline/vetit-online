@@ -1,5 +1,6 @@
 ---
 import '../../styles.css';
+import LanguagePreference from '../components/LanguagePreference.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import { authenticateApiRequest } from '../lib/supabase/api-auth';
 
@@ -32,6 +33,7 @@ const business = [
       <h1>Your Vetit account</h1>
       {unavailable ? <p role="status">Account access is temporarily unavailable. <a href="/account">Try again</a></p>
         : signedIn ? <p>Signed in</p> : <a class="button button-primary" href={signIn}>Sign in</a>}
+      <LanguagePreference/>
       {[{ title: 'Customer', rows: customer }, { title: 'Business', rows: business },
         { title: 'Staff', rows: [{ label: 'Staff access', href: '/admin/login', icon: '⚿' }] }].map(({title, rows}) => (
         <nav aria-label={title} class="account-group">

@@ -29,6 +29,7 @@ export function NativeCatalogueAssistant({session,taxonomy,apiBaseUrl,testApiOri
   const lifecycle=AppState.addEventListener('change',value=>{if(value!=='active')clear();});
   return()=>{mounted=false;unsubscribe();lifecycle.remove();controller.dispose();if(host.current===controller)host.current=null;};
  },[session,taxonomy,apiBaseUrl,testApiOrigin,onApply]);
+ useEffect(()=>{setLanguage(language);setConsent(false);host.current?.clear();},[language]);
  const edit=()=>host.current?.clear();
  const button=(label:string,action:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} style={{minHeight:48,padding:10,justifyContent:'center',borderWidth:1,borderRadius:8,borderColor:'#6339a8',opacity:disabled ? .5 : 1}} onPress={action}><Text style={{color:'#452779'}}>{label}</Text></Pressable>;
  const choices=assistantLanguages.filter(row=>(row.code+' '+row.label).toLowerCase().includes(languageFilter.toLowerCase())).slice(0,12);

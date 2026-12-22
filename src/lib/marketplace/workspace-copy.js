@@ -26,7 +26,15 @@ const statuses = {
 export function orderStatusLabel(status, language = 'en') { const hindi=resolveIndianLocale(language).language==='hi';return statuses[status]?.[hindi ? 1 : 0] ?? (hindi ? 'स्थिति उपलब्ध नहीं है' : 'Status unavailable'); }
 export function formatWorkspaceMoney(minor, currency = 'INR', language = 'en') {
   if (!Number.isSafeInteger(minor) || minor < 0 || !/^[A-Z]{3}$/.test(currency)) return '—';
-  return new Intl.NumberFormat(resolveIndianLocale(language).locale, { style: 'currency', currency, maximumFractionDigits: 2 }).format(minor / 100);
+  try{
+    const locale=resolveIndianLocale(language).locale;
+    const formatter=new Intl.NumberFormat(locale,{style:'currency',currency});
+    const digits=formatter.resolvedOptions().maximumFractionDigits;
+    const scale=10n**BigInt(digits),amount=BigInt(minor);
+    const whole=Number(amount/scale),fraction=(amount%scale).toString().padStart(digits,'0');
+    const digitFormatter=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:0});
+    return formatter.formatToParts(whole).map(part=>part.type==='fraction'?Array.from(fraction,d=>digitFormatter.format(Number(d))).join(''):part.value).join('');
+  }catch{return '—';}
 }
 
 

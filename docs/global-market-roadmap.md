@@ -44,3 +44,34 @@ and Android share marketplace contracts and language rules.
 This checkpoint adds language preference/formatting foundations and broadens
 AI language input. It does not change existing India-only deployment, payments,
 catalogue data, language menus, production or mobile builds.
+
+## Device language preference and currency formatting (22 December 2026)
+
+The web Account page and the native header now expose a device-local language
+preference using the shared registry of 107 language codes, with support for
+registered script/region tags. The native picker can search language names
+or codes. Browser storage and existing native SecureStore store only the
+normalized language tag, never an account, address or market. Native writes
+are serialized and a delayed restore cannot overwrite a newer selection;
+unavailable storage is explicitly session-only. Preferences do not sync
+between devices or accounts yet.
+
+The native app passes only the existing available English/Hindi interface
+copy downstream; other languages are retained as the requested preference
+and explicitly fall back to English. The web order view uses the preference
+when no explicit page language was supplied. The web and native AI product
+search panels use the preferred search language on entry, independently of
+interface copy. Legal, safety-critical and untranslated text has not been
+automatically translated. The marketplace remains India/INR only. AI and
+payment activation flags remain off.
+
+The shared order/cart money formatter now uses each saved currency's
+Intl minor-unit precision, not a hard-coded two-decimal scale. Integer
+division preserves exact safe-integer amounts, including zero-decimal JPY
+and three-decimal KWD; this does not enable any new currency or market.
+Actual device Intl formatting and RTL acceptance remain future release gates.
+
+Local: ten global-locale tests pass, including preference persistence and
+fallback, delayed restore, serialized writes, storage failure and exact
+minor-unit handling. The branch CI exercises the native picker component.
+No hosted schema or data change, production deploy or actual provider call.

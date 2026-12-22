@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {GLOBAL_LANGUAGE_CODES,normalizeGlobalLanguageTag,resolveMarketLocale} from '../src/lib/i18n/global-locales.js';
 import {INDIAN_LANGUAGE_CODES,resolveIndianLocale} from '../src/lib/i18n/locales.js';
+import {languagePreference,createLanguagePreference,readBrowserLanguage,saveBrowserLanguage,languageOptions,LANGUAGE_PREFERENCE_KEY} from '../src/lib/i18n/language-preference.js';
+import {formatWorkspaceMoney} from '../src/lib/marketplace/workspace-copy.js';
 import {normalizeAssistantRequest} from '../src/lib/ai/catalogue-assistant.js';
 
 test('global registry keeps every India language and permits major future-market languages',()=>{
@@ -50,4 +52,40 @@ test('global language tags are bounded, normalize regional variants, and reject 
   }
   assert.throws(()=>resolveMarketLocale('en',{marketCode:'bad'}));
   assert.throws(()=>resolveMarketLocale('es',{reviewedLanguages:['es'],defaultLanguage:'en'}));
+});
+
+
+test('worldwide requested preference remains independent of reviewed interface copy and market',()=>{
+ assert.equal(languageOptions.length,GLOBAL_LANGUAGE_CODES.length);
+ for(const code of GLOBAL_LANGUAGE_CODES){const p=languagePreference(code);assert.equal(p.requestedLanguage,code);assert.equal(p.contentLanguage,code==='hi'?'hi':'en');}
+ assert.deepEqual(languagePreference('ar-SA'),{requestedLanguage:'ar-sa',contentLanguage:'en',fallback:true,requestedDirection:'rtl'});
+ assert.equal(languagePreference('hi-IN').contentLanguage,'hi');
+ assert.equal(languagePreference('zh-Hant-TW').requestedLanguage,'zh-hant-tw');
+});
+test('browser preference validates storage and preserves selected script, without account or market fields',()=>{
+ let value;const storage={getItem:key=>{assert.equal(key,LANGUAGE_PREFERENCE_KEY);return value;},setItem:(key,tag)=>{assert.equal(key,LANGUAGE_PREFERENCE_KEY);value=tag;}};
+ assert.equal(saveBrowserLanguage('pt-BR',storage),true);assert.equal(readBrowserLanguage(storage).requestedLanguage,'pt-br');
+ assert.equal(saveBrowserLanguage('<script>',storage),false);assert.equal(value,'pt-br');
+ const denied={getItem(){throw Error();},setItem(){throw Error();}};
+ assert.equal(readBrowserLanguage(denied).requestedLanguage,'en');assert.equal(saveBrowserLanguage('hi',denied),false);
+});
+test('native preference late restore cannot override user choice and writes are ordered',async()=>{
+ let restore,first;const states=[],writes=[];
+ const host=createLanguagePreference({storage:{getItem:()=>new Promise(r=>{restore=r;}),setItem:async(key,value)=>{writes.push(value);if(value==='ta')await new Promise(r=>{first=r;});}},render:s=>states.push(s)});
+ const loading=host.restore();const one=host.choose('ta'),two=host.choose('ja-JP');restore('hi');await loading;
+ assert.equal(states.at(-1).requestedLanguage,'ja-jp');assert.equal(states.at(-1).persistence,'saving');
+ while(!first)await new Promise(r=>setImmediate(r));first();await Promise.all([one,two]);
+ assert.deepEqual(writes,['ta','ja-jp']);assert.equal(states.at(-1).persistence,'saved');assert.equal(states.at(-1).requestedLanguage,'ja-jp');host.dispose();
+});
+test('native storage errors preserve session preference without claiming persistence',async()=>{
+ const states=[];const host=createLanguagePreference({storage:{getItem:async()=>{throw Error();},setItem:async()=>{throw Error();}},render:s=>states.push(s)});
+ await host.restore();assert.equal(states.at(-1).persistence,'session_only');assert.equal(await host.choose('bn'),false);assert.equal(states.at(-1).requestedLanguage,'bn');assert.equal(states.at(-1).contentLanguage,'en');assert.equal(states.at(-1).persistence,'session_only');host.dispose();
+});
+test('saved currency minor units render exactly for zero, two and three decimal currencies',()=>{
+ const fmt=(value,currency)=>formatWorkspaceMoney(value,currency,'en');
+ assert.match(fmt(12550,'INR'),/125\.50/);
+ assert.match(fmt(123,'JPY'),/123$/);assert.doesNotMatch(fmt(123,'JPY'),/\./);
+ assert.match(fmt(1234,'KWD'),/1\.234/);
+ assert.match(fmt(Number.MAX_SAFE_INTEGER,'INR'),/\.91$/);
+ assert.equal(fmt(-1,'INR'),'—');assert.equal(fmt(1.5,'INR'),'—');
 });

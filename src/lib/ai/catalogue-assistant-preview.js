@@ -1,11 +1,7 @@
 import {normalizeAssistantRequest} from './catalogue-assistant.js';
-import {GLOBAL_LANGUAGE_CODES} from '../i18n/global-locales.js';
 const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const blank=phase=>({phase,destination:null});
-export const assistantLanguages=GLOBAL_LANGUAGE_CODES.map(code=>{
- let label=code;try{label=new Intl.DisplayNames(['en'],{type:'language'}).of(code)||code;}catch{}
- return {code,label};
-});
+export {languageOptions as assistantLanguages} from '../i18n/language-preference.js';
 export function assistantPreviewLines(destination,taxonomy){
  const f=destination.filters;
  const animal=taxonomy.animals.find(row=>row.slug===f.animal)?.label;

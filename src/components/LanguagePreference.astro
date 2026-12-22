@@ -1,0 +1,34 @@
+---
+import {languageOptions} from '../lib/i18n/language-preference.js';
+---
+<section class="seller-panel" id="language-preferences">
+ <h2>Preferred language</h2>
+ <p>Saved on this device only. Your marketplace and currency remain India and INR. English and Hindi are available on supported screens; other translations are not yet available.</p>
+ <form id="language-preference-form">
+  <label>Language <input id="language-preference-input" list="language-preference-options" maxlength="32" required value="en" /></label>
+  <datalist id="language-preference-options">{languageOptions.map(option=><option value={option.code}>{option.label}</option>)}</datalist>
+  <button type="submit" class="button button-secondary">Save language preference</button>
+ </form>
+ <p id="language-preference-status" role="status" aria-live="polite"></p>
+</section>
+<script>
+ import {readBrowserLanguage,saveBrowserLanguage,languagePreference} from '../lib/i18n/language-preference.js';
+ import {normalizeGlobalLanguageTag} from '../lib/i18n/global-locales.js';
+ const form=document.getElementById('language-preference-form');
+ const input=document.getElementById('language-preference-input') as HTMLInputElement;
+ const message=document.getElementById('language-preference-status')!;
+ const current=readBrowserLanguage();
+ function describe(value:string){const p=languagePreference(value);return p.fallback?'English is used until this language has reviewed interface translations.':p.contentLanguage==='hi'?'Hindi is used on supported screens.':'English is used on supported screens.';}
+ input.value=current.requestedLanguage;message.textContent=describe(input.value);
+ form?.addEventListener('submit',event=>{
+  event.preventDefault();const tag=normalizeGlobalLanguageTag(input.value);
+  if(!tag){message.textContent='Choose a supported language code.';return;}
+  input.value=tag;const saved=saveBrowserLanguage(tag);
+  message.textContent=saved?'Preference saved. '+describe(tag):'Preference could not be saved. Device storage is unavailable.';
+ });
+</script>
+<style>
+ #language-preferences{margin-block:1.5rem;display:grid;gap:8px}
+ #language-preference-form{display:grid;gap:8px}
+ #language-preference-form label{display:grid;gap:4px}
+</style>

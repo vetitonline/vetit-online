@@ -20,6 +20,7 @@ const {taxonomy}=Astro.props as {taxonomy:CatalogApiResponse['taxonomy']};
 </section>
 <script>
  import {createAssistantPreview,assistantMessages,assistantPreviewLines} from '../../lib/ai/catalogue-assistant-preview.js';
+ import {readBrowserLanguage} from '../../lib/i18n/language-preference.js';
  import {requestCatalogueSuggestion} from '../../lib/ai/catalogue-assistant-client.js';
  const root=document.getElementById('catalogue-assistant');
  if(root){
@@ -27,6 +28,7 @@ const {taxonomy}=Astro.props as {taxonomy:CatalogApiResponse['taxonomy']};
   const form=document.getElementById('assistant-form') as HTMLFormElement;
   const query=document.getElementById('assistant-query') as HTMLInputElement;
   const language=document.getElementById('assistant-language') as HTMLInputElement;
+  language.value=readBrowserLanguage().requestedLanguage;
   const consent=document.getElementById('assistant-consent') as HTMLInputElement;
   const apply=document.getElementById('assistant-apply') as HTMLButtonElement;
   const status=document.getElementById('assistant-status')!;

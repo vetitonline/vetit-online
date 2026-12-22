@@ -5,6 +5,7 @@ import SiteHeader from '../components/SiteHeader.astro';
 <!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Orders | Vetit Online</title></head>
 <body><div class="page-shell"><SiteHeader/><main class="product-showcase order-workspace">
   <label>Language / भाषा <select id="orders-language"><option value="en">English</option><option value="hi">हिन्दी</option></select></label>
+  <p id="orders-language-note" hidden></p>
   <h1 id="orders-title">Your orders</h1><p id="orders-intro"></p>
   <noscript>Order history needs JavaScript. / ऑर्डर देखने के लिए JavaScript सक्षम करें।</noscript>
   <p id="orders-status" role="status" aria-live="polite"></p>
@@ -18,10 +19,15 @@ import SiteHeader from '../components/SiteHeader.astro';
   import { createWebBuyerOrders } from '../lib/buyer/order-workspace.js';
   import type { OrderWorkspaceState } from '../lib/buyer/order-workspace.js';
   import { workspaceCopy, orderStatusLabel, formatWorkspaceMoney, recordedPaymentCopy } from '../lib/marketplace/workspace-copy.js';
-  import {resolveIndianLocale} from '../lib/i18n/locales.js';
+  import {languagePreference,readBrowserLanguage} from '../lib/i18n/language-preference.js';
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(`orders-${id}`) as T;
   const language = get<HTMLSelectElement>('language');
-  language.value = resolveIndianLocale(new URLSearchParams(location.search).get('lang')).language;
+  const explicitLanguage=new URLSearchParams(location.search).get('lang');
+  const preferred=explicitLanguage===null?readBrowserLanguage():languagePreference(explicitLanguage);
+  language.value=preferred.contentLanguage;
+  const languageNote=get('language-note');
+  if(preferred.fallback){languageNote.textContent='Your preferred language is not yet translated here. English is shown.';languageNote.hidden=false;}
+  language.addEventListener('change',()=>{languageNote.hidden=true;});
   const id = new URLSearchParams(location.search).get('orderId') || undefined;
   let snapshot: OrderWorkspaceState;
   const money = (amount: number, currency: string) => formatWorkspaceMoney(amount, currency, language.value);

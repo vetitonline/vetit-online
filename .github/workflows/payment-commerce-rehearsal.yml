@@ -10,6 +10,13 @@ on:
       - 'docs/offline/ai-catalogue-quota*'
       - 'src/lib/ai/**'
       - 'src/lib/i18n/global-locales.*'
+      - 'src/lib/i18n/language-preference.*'
+      - 'src/components/LanguagePreference.astro'
+      - 'src/pages/account.astro'
+      - 'mobile/src/NativeLanguagePreference.tsx'
+      - 'mobile/src/use-device-language.ts'
+      - 'tests/native-language-preference.test.mjs'
+      - 'tests/marketplace-pages.test.mjs'
       - 'src/lib/api/read-bounded-body.ts'
       - 'src/pages/api/catalog/assistant.ts'
       - 'tests/catalogue-assistant.test.mjs'
@@ -74,7 +81,9 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/vetit-pg" --ignore-scripts --no-audit --no-fund --no-save --package-lock=false pg@8.16.3 typescript@6.0.3
           ln -s "$RUNNER_TEMP/vetit-pg/node_modules" node_modules
       - name: Native order component regression
-        run: node --test tests/native-buyer-orders.test.mjs tests/native-catalogue-assistant.test.mjs
+        run: node --test tests/native-buyer-orders.test.mjs tests/native-catalogue-assistant.test.mjs tests/native-language-preference.test.mjs
+      - name: Web order-page script regression
+        run: node --test --test-name-pattern='actual order' tests/marketplace-pages.test.mjs
       - name: Fresh loopback PostgreSQL inbox and combined rehearsals
         shell: bash
         run: |
