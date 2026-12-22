@@ -1,0 +1,12 @@
+import type {NativeModerationSession} from './moderation-session.js';
+import type {AppointmentPolicy} from '../../src/lib/services/appointment-lifecycle.js';
+type Window={id:string;status:string;startsAt:string;endsAt:string};
+type Money={priceMinor:number;currency:string};
+export type CustomerBooking=Window & Money & {serviceId:string;slotId:string|null;revision:number;policy:AppointmentPolicy|null};
+export type CustomerWaitlist=Window & {serviceId:string};
+export type CustomerOffer=Window & Money & {entryId:string;slotId:string;bookingId:string|null;expiresAt:string;policy:AppointmentPolicy};
+export type CustomerAppointmentData={bookings:CustomerBooking[];waitlist:CustomerWaitlist[];offers:CustomerOffer[];truncated:boolean};
+export type CustomerAction='cancel'|'leaveWaitlist'|'acceptOffer'|'declineOffer';
+export type CustomerAppointmentState={phase:'idle'|'signin'|'loading'|'saving'|'ready'|'changed'|'error'|'uncertain'|'review';data:CustomerAppointmentData|null;review:{action:CustomerAction;row:CustomerBooking|CustomerWaitlist|CustomerOffer}|null;verified:boolean};
+export function customerAppointmentActions(kind:'bookings'|'waitlist'|'offers',row:CustomerBooking|CustomerWaitlist|CustomerOffer,now?:number):CustomerAction[];
+export function createCustomerAppointments(options:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;render:(state:CustomerAppointmentState)=>void}):{load():Promise<void>;prepare(action:CustomerAction,id:string):boolean;confirm():Promise<void>;cancel():void;clear():void;dispose():void};

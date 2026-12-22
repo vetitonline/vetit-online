@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createCustomerAppointments,customerAppointmentActions} from '../mobile/src/customer-appointments.js';
+import {INITIAL_APPOINTMENT_POLICY} from '../src/lib/services/appointment-lifecycle.js';
+import {mountNativeComponent,drainNativeTasks} from './native-component-harness.mjs';
+const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const actor=id(1),booking=id(2),slot=id(3),service=id(4),entry=id(5),offer=id(6),origin='https://test.example.invalid';
+const starts='2099-01-03T10:00:00Z',ends='2099-01-03T10:30:00Z',expiry='2099-01-02T10:00:00Z';
+const row={id:booking,customer_profile_id:actor,service_listing_id:service,appointment_slot_id:slot,status:'requested',lifecycle_revision:1,lifecycle_policy_snapshot:INITIAL_APPOINTMENT_POLICY,requested_start:starts,requested_end:ends,price_minor:10000,currency_code:'INR'};
+const wait={id:entry,customer_profile_id:actor,service_listing_id:service,status:'waiting',starts_at:starts,ends_at:ends};
+const offered={id:offer,entry_id:entry,slot_id:slot,booking_id:null,customer_profile_id:actor,status:'offered',policy_snapshot:INITIAL_APPOINTMENT_POLICY,starts_at:starts,ends_at:ends,expires_at:expiry,price_minor:10000,currency_code:'INR'};
+for(const platform of ['ios','android'])test(`Customer appointment cancellation is reviewed then verified in app on ${platform}`,async()=>{
+ let value={bookings:[row],waitlist:[wait],offers:[offered],truncated:false},writes=0;
+ const session={snapshot:()=>({userId:actor}),getSession:async()=>({userId:actor,accessToken:'synthetic'}),subscribe:()=>()=>{}};
+ const modules={'./customer-appointments.js':{customerAppointmentActions,createCustomerAppointments:options=>createCustomerAppointments({...options,read:async()=>value,send:async cmd=>{writes++;assert.equal(cmd.expectedRevision,1);value={...value,bookings:[{...row,status:'cancelled',lifecycle_revision:2}]};return{bookingId:booking,status:'cancelled'};}})}};
+ const ui=mountNativeComponent('NativeCustomerAppointments.tsx','NativeCustomerAppointments',{session,apiBaseUrl:origin,testApiOrigin:origin,language:'ta'},modules,{Platform:{OS:platform}});
+ const settle=async()=>{for(let i=0;i<3;i++)await drainNativeTasks();ui.render();};
+ await settle();assert.match(ui.text(),/Waiting-list offers/);assert.ok(ui.button('Accept offer'));assert.ok(ui.button('Leave waiting list'));
+ ui.button('Cancel appointment').props.onPress();ui.render();assert.match(ui.text(),/Review this change/);assert.match(ui.text(),/Refunds require review/);assert.equal(writes,0);
+ ui.button('Keep unchanged').props.onPress();ui.render();assert.equal(writes,0);
+ ui.button('Cancel appointment').props.onPress();ui.render();ui.button('Confirm appointment change').props.onPress();await settle();
+ assert.equal(writes,1);assert.match(ui.text(),/Change verified in refreshed records/);assert.match(ui.text(),/Cancelled/);assert.equal(ui.button('Cancel appointment'),undefined);assert.deepEqual(ui.openedLinks,[]);
+ ui.appState('background');assert.doesNotMatch(ui.text(),/Waiting-list offers/);assert.match(ui.text(),/Sign in/);ui.unmount();
+});

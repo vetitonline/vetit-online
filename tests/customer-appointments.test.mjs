@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createCustomerAppointments,projectCustomerAppointments,customerAppointmentActions} from '../mobile/src/customer-appointments.js';
+import {INITIAL_APPOINTMENT_POLICY} from '../src/lib/services/appointment-lifecycle.js';
+const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const owner=id(1),other=id(2),booking=id(3),entry=id(4),offer=id(5),slot=id(6),service=id(7),acceptedBooking=id(8);
+const starts='2030-01-03T10:00:00Z',ends='2030-01-03T10:30:00Z',expiry='2030-01-02T10:00:00Z',now=()=>Date.parse('2030-01-01T10:00:00Z');
+const policy={...INITIAL_APPOINTMENT_POLICY,marketCode:'IN'};
+const row={id:booking,customer_profile_id:owner,service_listing_id:service,appointment_slot_id:id(9),status:'requested',lifecycle_revision:1,lifecycle_policy_snapshot:policy,requested_start:starts,requested_end:ends,price_minor:25000,currency_code:'INR',private:'never'};
+const w={id:entry,customer_profile_id:owner,service_listing_id:service,status:'waiting',starts_at:starts,ends_at:ends};
+const o={id:offer,customer_profile_id:owner,entry_id:entry,slot_id:slot,booking_id:null,status:'offered',policy_snapshot:policy,starts_at:starts,ends_at:ends,expires_at:expiry,price_minor:25000,currency_code:'INR'};
+const data=()=>({bookings:[{...row}],waitlist:[{...w}],offers:[{...o}],truncated:false,notifications:[{private:'never'}]});
+function session(){let identity=owner;const listeners=new Set();return{snapshot:()=>({userId:identity}),getSession:async()=>({userId:identity,accessToken:'synthetic-token'}),subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},change:id=>{identity=id;for(const fn of listeners)fn(id?{userId:id}:null);}};}
+const origin='https://test.example.invalid',tick=()=>new Promise(r=>setImmediate(r));
+function setup(options={}){
+ const s=options.session??session(),states=[];
+ const controller=createCustomerAppointments({session:s,apiBaseUrl:origin,testApiOrigin:origin,now,render:v=>states.push(v),read:async()=>data(),send:async()=>{throw Error('Unexpected write');},...options});
+ return {controller,s,states};
+}
+test('customer projection rejects all wrong-owner rows, duplicate identifiers and malformed timing; strips private details',()=>{
+ const result=projectCustomerAppointments(data(),owner);
+ assert.equal(result.bookings[0].priceMinor,25000);assert.equal(result.offers[0].id,offer);assert.doesNotMatch(JSON.stringify(result),/private|customer_profile_id|never/);
+ for(const key of ['bookings','waitlist','offers']){
+  const bad=data();bad[key][0].customer_profile_id=other;assert.throws(()=>projectCustomerAppointments(bad,owner));
+  const dup=data();dup[key].push(dup[key][0]);assert.throws(()=>projectCustomerAppointments(dup,owner));
+ }
+ const bad=data();bad.offers[0].ends_at='2030-01-03T09:00:00Z';assert.throws(()=>projectCustomerAppointments(bad,owner));
+});
+test('cancellation respects saved policy and notice, historical records are not actionable, expired offers cannot be accepted',()=>{
+ const view=projectCustomerAppointments(data(),owner);
+ assert.deepEqual(customerAppointmentActions('bookings',view.bookings[0],now()),['cancel']);
+ assert.deepEqual(customerAppointmentActions('bookings',{...view.bookings[0],policy:null},now()),[]);
+ assert.deepEqual(customerAppointmentActions('bookings',view.bookings[0],Date.parse(starts)-1000),[]);
+ assert.deepEqual(customerAppointmentActions('offers',view.offers[0],Date.parse(expiry)),[]);
+ assert.deepEqual(customerAppointmentActions('waitlist',view.waitlist[0],now()),['leaveWaitlist']);
+});
+test('cancellation requires explicit review, same customer/revision, fresh cancelled readback and no duplicate dispatch',async()=>{
+ let value=data(),writes=0,finish;
+ const f=setup({read:async opts=>{assert.equal(opts.expectedUserId,owner);return value;},send:async(cmd,opts)=>{
+  writes++;assert.equal(opts.expectedUserId,owner);assert.deepEqual(cmd,{action:'cancel',bookingId:booking,expectedRevision:1,providerCancellation:false});
+  await new Promise(r=>{finish=r;});value={...value,bookings:[{...row,status:'cancelled',lifecycle_revision:2}]};return {bookingId:booking,status:'cancelled'};
+ }});
+ await f.controller.load();assert.equal(f.controller.prepare('cancel',other),false);assert.equal(f.controller.prepare('cancel',booking),true);assert.equal(writes,0);
+ f.controller.cancel();await f.controller.confirm();assert.equal(writes,0);
+ f.controller.prepare('cancel',booking);const pending=f.controller.confirm();await tick();assert.equal(f.controller.confirm(),pending);assert.equal(writes,1);finish();await pending;
+ assert.equal(f.states.at(-1).verified,true);assert.equal(f.states.at(-1).data.bookings[0].status,'cancelled');assert.equal(f.controller.prepare('cancel',booking),false);f.controller.dispose();
+});
+test('stale revision or eligibility before dispatch blocks cancellation and expired offer',async()=>{
+ let value=data(),writes=0,clock=now();
+ const f=setup({now:()=>clock,read:async()=>value,send:async()=>{writes++;}});
+ await f.controller.load();f.controller.prepare('cancel',booking);value={...value,bookings:[{...row,lifecycle_revision:2}]};await f.controller.confirm();assert.equal(f.states.at(-1).phase,'changed');
+ await f.controller.load();f.controller.prepare('acceptOffer',offer);clock=Date.parse(expiry);await f.controller.confirm();assert.equal(f.states.at(-1).phase,'changed');assert.equal(writes,0);f.controller.dispose();
+});
+test('waitlist leave and decline only report success after exact state readback',async()=>{
+ for(const [act,key,target,final] of [['leaveWaitlist','waitlist',entry,'left'],['declineOffer','offers',offer,'declined']]){
+  let value=data(),writes=0;
+  const f=setup({read:async()=>value,send:async command=>{writes++;assert.equal(command.action,act);value={...value,[key]:value[key].map(r=>({...r,status:final}))};return{status:final};}});
+  await f.controller.load();f.controller.prepare(act,target);await f.controller.confirm();assert.equal(f.states.at(-1).verified,true);assert.equal(writes,1);f.controller.dispose();
+ }
+});
+test('offer acceptance requires exact linked booking with agreed slot, time and price, not receipt alone',async()=>{
+ for(const bad of [false,true]){
+  let value=data(),writes=0;
+  const f=setup({read:async()=>value,send:async cmd=>{assert.deepEqual(cmd,{action:'acceptOffer',offerId:offer});writes++;
+   value={...value,offers:[{...o,status:'accepted',booking_id:acceptedBooking}],bookings:[...value.bookings,{...row,id:acceptedBooking,appointment_slot_id:slot,price_minor:bad?999:25000}]};
+   return{bookingId:acceptedBooking};
+  }});
+  await f.controller.load();f.controller.prepare('acceptOffer',offer);await f.controller.confirm();assert.equal(f.states.at(-1).phase,bad?'uncertain':'ready');assert.equal(f.states.at(-1).verified,!bad);
+  if(bad)assert.equal(f.controller.prepare('cancel',booking),false);assert.equal(writes,1);f.controller.dispose();
+ }
+});
+test('lost cancellation receipt reconciles without repeat; unchanged readback stays uncertain',async()=>{
+ let value=data(),writes=0;const f=setup({read:async()=>value,send:async()=>{writes++;throw Error('Lost acknowledgement');}});
+ await f.controller.load();f.controller.prepare('cancel',booking);await f.controller.confirm();assert.equal(f.states.at(-1).phase,'uncertain');
+ await f.controller.load();assert.equal(f.states.at(-1).phase,'uncertain');assert.equal(f.controller.prepare('cancel',booking),false);
+ value={...value,bookings:[{...row,status:'cancelled',lifecycle_revision:2}]};await f.controller.load();assert.equal(f.states.at(-1).verified,true);assert.equal(writes,1);f.controller.dispose();
+});
+test('account switch or background clears a pending response and prevents old-account records restoring',async()=>{
+ for(const mode of ['switch','background']){
+  let finish;const f=setup({read:()=>new Promise(r=>{finish=r;})});const pending=f.controller.load();await tick();
+  if(mode==='switch')f.s.change(other);else f.controller.clear();finish(data());await pending;
+  assert.equal(f.states.at(-1).phase,'signin');assert.equal(f.states.at(-1).data,null);f.controller.dispose();
+ }
+});
+test('deadline during pre-dispatch auth/read prevents late writes',async()=>{
+ let calls=0,finish,writes=0;const f=setup({timeoutMs:20,read:async()=>{if(++calls===2)return new Promise(r=>{finish=r;});return data();},send:async()=>{writes++;}});
+ await f.controller.load();f.controller.prepare('cancel',booking);await f.controller.confirm();assert.equal(f.states.at(-1).phase,'error');finish(data());await tick();assert.equal(writes,0);f.controller.dispose();
+});
