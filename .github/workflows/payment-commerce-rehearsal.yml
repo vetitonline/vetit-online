@@ -66,6 +66,9 @@ on:
       - 'tests/native-account.test.mjs'
       - 'mobile/src/customer-appointments.*'
       - 'mobile/src/NativeCustomerAppointments.tsx'
+      - 'src/lib/services/appointment-client.*'
+      - 'src/lib/services/appointment-slots.*'
+      - 'tests/appointment-client.test.mjs'
       - 'tests/customer-appointments.test.mjs'
       - 'tests/native-customer-appointments.test.mjs'
 
@@ -95,7 +98,7 @@ jobs:
         run: |
           node --test tests/payment-inbox-durability.test.mjs tests/payable-checkout.test.mjs tests/razorpay-payment-foundation.test.mjs tests/buyer-order-history.test.mjs tests/catalogue-assistant.test.mjs tests/global-locales.test.mjs
           node --test tests/seller-operations.test.mjs tests/seller-operations-native.test.mjs tests/seller-fulfilment-actions.test.mjs
-          node --test tests/appointment-notifications.test.mjs tests/customer-appointments.test.mjs
+          node --test tests/appointment-notifications.test.mjs tests/customer-appointments.test.mjs tests/appointment-client.test.mjs
           node docs/offline/payment-commerce-rehearsal.mjs --check-fixtures
           node docs/offline/payment-inbox-race.mjs --check-fixture
           node docs/offline/payment-buyer-status-rehearsal.mjs --check-fixtures

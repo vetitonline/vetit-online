@@ -22,3 +22,22 @@ for(const platform of ['ios','android'])test(`Customer appointment cancellation 
  assert.equal(writes,1);assert.match(ui.text(),/Change verified in refreshed records/);assert.match(ui.text(),/Cancelled/);assert.equal(ui.button('Cancel appointment'),undefined);assert.deepEqual(ui.openedLinks,[]);
  ui.appState('background');assert.doesNotMatch(ui.text(),/Waiting-list offers/);assert.match(ui.text(),/Sign in/);ui.unmount();
 });
+
+for(const platform of ['ios','android'])test(`Native replacement appointment selection and confirmation stays in app on ${platform}`,async()=>{
+ const replacement=id(7),nextStart='2099-01-04T10:00:00Z',nextEnd='2099-01-04T10:30:00Z';
+ let value={bookings:[row],waitlist:[],offers:[],truncated:false},writes=0;
+ const session={snapshot:()=>({userId:actor}),getSession:async()=>({userId:actor,accessToken:'synthetic'}),subscribe:()=>()=>{}};
+ const modules={'./customer-appointments.js':{customerAppointmentActions,createCustomerAppointments:options=>createCustomerAppointments({...options,read:async()=>value,readSlots:async()=>({state:'available',serviceListingId:service,slots:[{id:replacement,startsAt:nextStart,endsAt:nextEnd}],truncated:false}),send:async cmd=>{
+  writes++;assert.deepEqual(cmd,{action:'reschedule',bookingId:booking,slotId:replacement,expectedRevision:1});
+  value={...value,bookings:[{...row,appointment_slot_id:replacement,requested_start:nextStart,requested_end:nextEnd,lifecycle_revision:2}]};return{bookingId:booking};
+ }})}};
+ const ui=mountNativeComponent('NativeCustomerAppointments.tsx','NativeCustomerAppointments',{session,apiBaseUrl:origin,testApiOrigin:origin,language:'en'},modules,{Platform:{OS:platform}});
+ const settle=async()=>{for(let i=0;i<4;i++)await drainNativeTasks();ui.render();};
+ const time=v=>new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(v));
+ await settle();ui.button('Reschedule appointment').props.onPress();await settle();
+ assert.match(ui.text(),/Choose a replacement time/);assert.match(ui.text(),/not reserved/);assert.equal(writes,0);
+ ui.button(`Replacement appointment: ${time(nextStart)} – ${time(nextEnd)} · IST`).props.onPress();ui.render();
+ assert.match(ui.text(),/Your agreed service price and saved terms stay unchanged/);assert.equal(writes,0);
+ ui.button('Confirm appointment change').props.onPress();await settle();
+ assert.equal(writes,1);assert.match(ui.text(),/Change verified in refreshed records/);assert.ok(ui.text().includes(time(nextStart)));assert.deepEqual(ui.openedLinks,[]);ui.unmount();
+});

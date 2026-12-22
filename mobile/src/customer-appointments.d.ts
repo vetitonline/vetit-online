@@ -6,7 +6,8 @@ export type CustomerBooking=Window & Money & {serviceId:string;slotId:string|nul
 export type CustomerWaitlist=Window & {serviceId:string};
 export type CustomerOffer=Window & Money & {entryId:string;slotId:string;bookingId:string|null;expiresAt:string;policy:AppointmentPolicy};
 export type CustomerAppointmentData={bookings:CustomerBooking[];waitlist:CustomerWaitlist[];offers:CustomerOffer[];truncated:boolean};
-export type CustomerAction='cancel'|'leaveWaitlist'|'acceptOffer'|'declineOffer';
-export type CustomerAppointmentState={phase:'idle'|'signin'|'loading'|'saving'|'ready'|'changed'|'error'|'uncertain'|'review';data:CustomerAppointmentData|null;review:{action:CustomerAction;row:CustomerBooking|CustomerWaitlist|CustomerOffer}|null;verified:boolean};
+export type CustomerAction='cancel'|'reschedule'|'leaveWaitlist'|'acceptOffer'|'declineOffer';
+export type ReplacementSlot={id:string;startsAt:string;endsAt:string};
+export type CustomerAppointmentState={phase:'idle'|'signin'|'loading'|'saving'|'ready'|'changed'|'error'|'uncertain'|'review'|'slots';data:CustomerAppointmentData|null;review:{action:CustomerAction;row:CustomerBooking|CustomerWaitlist|CustomerOffer;replacement?:ReplacementSlot}|null;verified:boolean;alternatives:{booking:CustomerBooking;slots:ReplacementSlot[];truncated:boolean}|null};
 export function customerAppointmentActions(kind:'bookings'|'waitlist'|'offers',row:CustomerBooking|CustomerWaitlist|CustomerOffer,now?:number):CustomerAction[];
-export function createCustomerAppointments(options:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;render:(state:CustomerAppointmentState)=>void}):{load():Promise<void>;prepare(action:CustomerAction,id:string):boolean;confirm():Promise<void>;cancel():void;clear():void;dispose():void};
+export function createCustomerAppointments(options:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;render:(state:CustomerAppointmentState)=>void}):{load():Promise<void>;prepare(action:CustomerAction,id:string):boolean;loadSlots(id:string):Promise<void>;prepareReplacement(id:string):boolean;confirm():Promise<void>;cancel():void;clear():void;dispose():void};

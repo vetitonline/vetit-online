@@ -28,7 +28,7 @@ test('customer projection rejects all wrong-owner rows, duplicate identifiers an
 });
 test('cancellation respects saved policy and notice, historical records are not actionable, expired offers cannot be accepted',()=>{
  const view=projectCustomerAppointments(data(),owner);
- assert.deepEqual(customerAppointmentActions('bookings',view.bookings[0],now()),['cancel']);
+ assert.deepEqual(customerAppointmentActions('bookings',view.bookings[0],now()),['cancel','reschedule']);
  assert.deepEqual(customerAppointmentActions('bookings',{...view.bookings[0],policy:null},now()),[]);
  assert.deepEqual(customerAppointmentActions('bookings',view.bookings[0],Date.parse(starts)-1000),[]);
  assert.deepEqual(customerAppointmentActions('offers',view.offers[0],Date.parse(expiry)),[]);
@@ -85,4 +85,69 @@ test('account switch or background clears a pending response and prevents old-ac
 test('deadline during pre-dispatch auth/read prevents late writes',async()=>{
  let calls=0,finish,writes=0;const f=setup({timeoutMs:20,read:async()=>{if(++calls===2)return new Promise(r=>{finish=r;});return data();},send:async()=>{writes++;}});
  await f.controller.load();f.controller.prepare('cancel',booking);await f.controller.confirm();assert.equal(f.states.at(-1).phase,'error');finish(data());await tick();assert.equal(writes,0);f.controller.dispose();
+});
+
+const replacement=id(10),newStart='2030-01-04T10:00:00Z',newEnd='2030-01-04T10:30:00Z';
+const availability=()=>({state:'available',serviceListingId:service,slots:[{id:replacement,startsAt:newStart,endsAt:newEnd},{id:row.appointment_slot_id,startsAt:starts,endsAt:ends}],truncated:false});
+const moved=()=>({...row,appointment_slot_id:replacement,requested_start:newStart,requested_end:newEnd,lifecycle_revision:2});
+test('rescheduling shows only returned replacement slots, requires review, retains terms and verifies exact changed booking',async()=>{
+ let value=data(),writes=0,slotReads=0,finish;
+ const f=setup({read:async()=>value,readSlots:async opts=>{slotReads++;assert.equal(opts.serviceListingId,service);assert.equal(opts.accessToken,undefined);return availability();},send:async(cmd,opts)=>{
+  writes++;assert.equal(opts.expectedUserId,owner);assert.deepEqual(cmd,{action:'reschedule',bookingId:booking,slotId:replacement,expectedRevision:1});
+  await new Promise(r=>{finish=r;});value={...value,bookings:[moved()]};return{bookingId:booking};
+ }});
+ await f.controller.load();assert.equal(f.controller.prepare('reschedule',booking),false);await f.controller.loadSlots(booking);
+ assert.equal(f.states.at(-1).phase,'slots');assert.deepEqual(f.states.at(-1).alternatives.slots.map(x=>x.id),[replacement]);
+ assert.equal(f.controller.prepareReplacement(other),false);assert.equal(f.controller.prepareReplacement(replacement),true);assert.equal(writes,0);
+ f.controller.cancel();assert.equal(writes,0);await f.controller.loadSlots(booking);f.controller.prepareReplacement(replacement);
+ const pending=f.controller.confirm();await tick();assert.equal(f.controller.confirm(),pending);assert.equal(writes,1);finish();await pending;
+ const final=f.states.at(-1);assert.equal(final.verified,true);assert.equal(final.data.bookings[0].slotId,replacement);assert.equal(final.data.bookings[0].priceMinor,row.price_minor);assert.equal(slotReads,3);f.controller.dispose();
+});
+test('reschedule respects saved policy independently of cancellation and requires notice plus current slot',()=>{
+ const b=projectCustomerAppointments(data(),owner).bookings[0];
+ assert.deepEqual(customerAppointmentActions('bookings',{...b,policy:{...b.policy,allowCustomerCancellation:false}},now()),['reschedule']);
+ assert.deepEqual(customerAppointmentActions('bookings',{...b,policy:{...b.policy,allowReschedule:false}},now()),['cancel']);
+ assert.deepEqual(customerAppointmentActions('bookings',{...b,slotId:null},now()),['cancel']);
+ assert.deepEqual(customerAppointmentActions('bookings',b,Date.parse(starts)-1000),[]);
+});
+test('stale replacement, wrong service, revision change and notice expiry refuse dispatch',async()=>{
+ for(const mode of ['taken','changed-time','wrong-service','revision','notice']){
+  let value=data(),reads=0,writes=0,clock=now();const f=setup({now:()=>clock,read:async()=>value,readSlots:async()=>{
+   const result=availability();if(++reads===1)return result;
+   if(mode==='taken')return{...result,state:'empty',slots:[]};
+   if(mode==='changed-time')result.slots[0].endsAt='2030-01-04T11:00:00Z';
+   if(mode==='wrong-service')result.serviceListingId=other;
+   return result;
+  },send:async()=>{writes++;}});
+  await f.controller.load();await f.controller.loadSlots(booking);f.controller.prepareReplacement(replacement);
+  if(mode==='revision')value={...value,bookings:[{...row,lifecycle_revision:2}]};
+  if(mode==='notice')clock=Date.parse(starts)-1000;
+  await f.controller.confirm();assert.ok(['changed','error'].includes(f.states.at(-1).phase),mode);assert.equal(writes,0,mode);f.controller.dispose();
+ }
+});
+test('wrong slot, revision, price, saved terms or interval cannot confirm a reschedule; lost receipt reconciles without replay',async()=>{
+ for(const mode of ['slot','revision','price','terms','interval','lost']){
+  let value=data(),writes=0;
+  const f=setup({read:async()=>value,readSlots:async()=>availability(),send:async()=>{
+   writes++;const next=moved();
+   if(mode==='slot')next.appointment_slot_id=id(11);
+   if(mode==='revision')next.lifecycle_revision=1;
+   if(mode==='price')next.price_minor=999;
+   if(mode==='terms')next.lifecycle_policy_snapshot={...policy,allowReschedule:false};
+   if(mode==='interval')next.requested_end='2030-01-04T11:00:00Z';
+   value={...value,bookings:[next]};if(mode==='lost')throw Error('Lost receipt');
+   return{bookingId:booking};
+  }});
+  await f.controller.load();await f.controller.loadSlots(booking);f.controller.prepareReplacement(replacement);await f.controller.confirm();
+  assert.equal(f.states.at(-1).phase,'uncertain',mode);assert.equal(f.controller.prepare('cancel',booking),false);
+  await f.controller.load();assert.equal(f.states.at(-1).verified,mode==='lost',mode);assert.equal(writes,1);f.controller.dispose();
+ }
+});
+test('late public slot read does not restore a cleared or changed customer account',async()=>{
+ for(const mode of ['switch','background']){
+  let finish;const f=setup({readSlots:()=>new Promise(r=>{finish=r;})});
+  await f.controller.load();const pending=f.controller.loadSlots(booking);await tick();
+  if(mode==='switch')f.s.change(other);else f.controller.clear();finish(availability());await pending;
+  assert.equal(f.states.at(-1).phase,'signin');assert.equal(f.states.at(-1).alternatives,null);assert.equal(f.states.at(-1).data,null);f.controller.dispose();
+ }
 });
