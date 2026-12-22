@@ -8,6 +8,7 @@ import {NativeAccount,type AccountScreen} from './src/NativeAccount';
 import {useNativeTestAuth} from './src/use-native-test-auth';
 import {NativeCheckoutReview} from './src/NativeCheckoutReview';
 import {NativeSavedCart} from './src/NativeSavedCart';
+import {NativeServiceBooking} from './src/NativeServiceBooking';
 import {ProductPhoto} from './src/ProductPhoto';
 import {NativeCatalogueAssistant} from './src/NativeCatalogueAssistant';
 import {ShopSelectionMenu} from './src/ShopSelectionMenu';
@@ -147,6 +148,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const [appliedServiceLocation, setAppliedServiceLocation] = useState({city:'',locality:'',postalCode:''});
   const [serviceReload, setServiceReload] = useState(0);
   const [serviceResults, setServiceResults] = useState<ServiceLoadState>({ loading: false, data: null, error: null });
+  const [bookingService,setBookingService]=useState<string|null>(null);
   const [availability, setAvailability] = useState<Record<string, AvailabilityState>>({});
   const [cart, setCart] = useState<CartLine[]>([]);
   const [catalog, setCatalog] = useState<LoadState>({ loading: true, data: null, error: null });
@@ -230,6 +232,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     return () => controller.abort();
   }, [detailKey, detailReload]);
 
+  useEffect(()=>{setBookingService(null);},[tab,appliedServiceLocation,serviceCategory,serviceReload]);
   useEffect(() => {
     if (tab !== 'services') return;
     const controller = new AbortController();
@@ -426,6 +429,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
       <View style={styles.emptyBox}><Text style={styles.emptyTitle}>No matching services</Text><Text style={styles.muted}>Try another city or postcode. Only published provider listings are shown.</Text></View> :
       <View style={styles.serviceList}>{serviceResults.data?.services.map((service) => {
         const times = availability[service.id]?.result;
+        const nativeBookingAllowed=!!nativeModeration&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(service.id);
         return <View key={service.id} style={styles.serviceCard}>
         <Text style={styles.eyebrow}>{service.categoryName}</Text><Text style={styles.productTitle}>{service.title}</Text>
         <Text style={styles.sellerName}>{service.providerName}</Text>
@@ -439,10 +443,14 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
           <Text style={styles.muted} accessibilityLiveRegion="polite">{formatAppointmentAvailability(times, value => appointmentTime(value, language))}</Text>
           {times.slots.slice(1, 4).map(slot => <Text key={slot.id} style={styles.muted}>{appointmentTime(slot.startsAt, language)}</Text>)}
         </>}
+        {nativeBookingAllowed&&<Pressable onPress={()=>setBookingService(service.id)} style={styles.primaryButton} accessibilityRole="button"><Text style={styles.primaryButtonText}>Book appointment in app</Text></Pressable>}
+        {nativeModeration&&nativeBookingAllowed&&bookingService===service.id&&!serviceResults.loading&&<NativeServiceBooking key={service.id} session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} serviceListingId={service.id} language={language}
+          onSignIn={()=>{setBookingService(null);setAccountScreen('profile');setTab('account');}}
+          onManage={()=>{setBookingService(null);setAccountScreen('appointments');setTab('account');}} onClose={()=>setBookingService(null)}/>}
         <Pressable onPress={() => openWeb(`/appointments?service=${encodeURIComponent(service.id)}`)} style={styles.secondaryButton} accessibilityRole="button"><Text style={styles.secondaryButtonText}>Appointments and waiting list online</Text></Pressable>
         <Pressable onPress={() => openWeb(`/providers/${encodeURIComponent(service.providerSlug || service.businessId)}`)} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>View provider</Text></Pressable>
       </View>; })}</View>}
-    <Text style={styles.note}>Availability can be checked here. Booking, changes and waiting-list offers use your signed-in web account and require appointment management to be enabled.</Text>
+    <Text style={styles.note}>Check availability and request appointments using your signed-in account. Appointment management requires the enabled Test service; online access remains available.</Text>
     <Pressable onPress={() => openWeb('/services')} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Use device location online</Text></Pressable>
   </>;
 

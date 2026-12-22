@@ -70,6 +70,10 @@ on:
       - 'src/lib/services/appointment-slots.*'
       - 'tests/appointment-client.test.mjs'
       - 'tests/customer-appointments.test.mjs'
+      - 'mobile/src/service-booking.*'
+      - 'mobile/src/NativeServiceBooking.tsx'
+      - 'tests/service-booking.test.mjs'
+      - 'tests/native-service-booking.test.mjs'
       - 'tests/native-customer-appointments.test.mjs'
 
 permissions:
@@ -98,7 +102,7 @@ jobs:
         run: |
           node --test tests/payment-inbox-durability.test.mjs tests/payable-checkout.test.mjs tests/razorpay-payment-foundation.test.mjs tests/buyer-order-history.test.mjs tests/catalogue-assistant.test.mjs tests/global-locales.test.mjs
           node --test tests/seller-operations.test.mjs tests/seller-operations-native.test.mjs tests/seller-fulfilment-actions.test.mjs
-          node --test tests/appointment-notifications.test.mjs tests/customer-appointments.test.mjs tests/appointment-client.test.mjs
+          node --test tests/appointment-notifications.test.mjs tests/customer-appointments.test.mjs tests/appointment-client.test.mjs tests/service-booking.test.mjs
           node docs/offline/payment-commerce-rehearsal.mjs --check-fixtures
           node docs/offline/payment-inbox-race.mjs --check-fixture
           node docs/offline/payment-buyer-status-rehearsal.mjs --check-fixtures
@@ -110,7 +114,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/vetit-pg" --ignore-scripts --no-audit --no-fund --no-save --package-lock=false pg@8.16.3 typescript@6.0.3
           ln -s "$RUNNER_TEMP/vetit-pg/node_modules" node_modules
       - name: Native order component regression
-        run: node --test tests/native-buyer-orders.test.mjs tests/native-catalogue-assistant.test.mjs tests/native-language-preference.test.mjs tests/native-appointment-notifications.test.mjs tests/native-customer-appointments.test.mjs tests/native-account.test.mjs
+        run: node --test tests/native-buyer-orders.test.mjs tests/native-catalogue-assistant.test.mjs tests/native-language-preference.test.mjs tests/native-appointment-notifications.test.mjs tests/native-customer-appointments.test.mjs tests/native-service-booking.test.mjs tests/native-account.test.mjs
       - name: Web order-page script regression
         run: node --test --test-name-pattern='actual order' tests/marketplace-pages.test.mjs
       - name: Fresh loopback PostgreSQL inbox and combined rehearsals
