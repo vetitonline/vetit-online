@@ -66,6 +66,11 @@ export function createTestRefundLedger({pool,enabled=false,databaseMode,environm
    // An unplaced captured checkout can only reserve full payment recovery.
    // A recovery reservation permanently blocks automatic order confirmation.
    if(!s.receipt?(reason!=='payment_recovery'||amountMinor!==s.total):reason==='payment_recovery')return review('refund_reason_or_order_state');
+   const {rows:[cancel]}=await client.query(`select * from vetit_payments.cancellation_requests where ${where} and provider_order_id=$4`,[...params,providerOrderId]);
+   if(reason==='customer_cancellation'){
+    if(!cancel||cancel.state!=='awaiting_refund'||cancel.request_id!==requestId||cancel.order_id!==s.receipt?.order_id||amountMinor!==s.total)
+     return review('approved_cancellation_required');
+   }else if(cancel)return review('approved_cancellation_required');
    if(amountMinor>s.total-s.reserved)return review('refund_budget_unavailable');
    const inserted=await client.query(`insert into vetit_payments.refund_requests(provider,environment,account_id,request_id,provider_order_id,amount_minor,reason,state,reserved_at_ms)
     values($1,$2,$3,$4,$5,$6,$7,'reserved',$8) on conflict do nothing returning request_id`,

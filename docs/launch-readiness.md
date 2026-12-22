@@ -145,3 +145,10 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   targeted tests passed. Refund initiation, controlled cancellation and
   stock-return workflow, late/unmatched event recovery, actual PostgreSQL and
   provider Test acceptance remain outstanding. Production unchanged.
+
+- Controlled unshipped Test cancellation now stops pending fulfilments
+  atomically before full cancellation refund reservation and restores only
+  original on-hand stock after verified full refund evidence. 61 targeted
+  local tests passed. Packed/shipped/returned items require manual review;
+  physical return inspection, staff authorization, combined PostgreSQL and
+  provider/device acceptance remain open. No production changes.

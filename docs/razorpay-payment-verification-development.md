@@ -307,3 +307,48 @@ partial/full evidence, unknown events, provider aggregate discrepancy,
 recovery versus order confirmation, stock preservation and ambiguous commit.
 These use a synthetic file-backed SQLite schema and local provider fixtures;
 not a PostgreSQL or Razorpay sandbox integration test.
+
+## Controlled unshipped Test cancellation
+
+The new `offline/payment-cancellation-ledger.sql` fixture applies after the
+refund ledger, and `test-cancellation.server.js` requires the exact disposable
+payment database. The upstream authorized staff workflow must supply the
+approved request UUID and actor profile. This is not a production cancellation
+policy or an authentication endpoint.
+
+Cancellation is deliberately two-stage. Under the same capture lock used by
+refund and order confirmation, the adapter locks all seller fulfilments before
+the order (matching the existing seller shipment lock order), verifies the
+captured payment, original consumed hold and exact order/item/negative
+inventory movement snapshots. It allows only a confirmed order with all
+fulfilments pending and no shipment metadata or prior refund reservation.
+All fulfilments and the order are cancelled atomically, with fulfilment audit
+events and an awaiting-refund receipt. A paid order is therefore stopped from
+shipping **before** the cancellation refund is reserved. Inventory is not yet
+restored. The refund ledger now requires the same frozen cancellation request
+UUID and full original payment amount for a cancellation refund; incompatible
+refund reasons cannot use that budget. The combined rehearsal must include
+the cancellation fixture even when testing other refund requests.
+
+After full independently reconciled refund evidence and the matching Test
+payment status, the second transaction rechecks the cancelled unshipped
+fulfilments, consumed hold, original order lines and exact negative inventory
+movements. It restores the original seller/variant/default-location on-hand
+stock only, preserving any unrelated reservations; positive audit movements
+and the completion receipt commit together. Any failure rolls back all
+restoration, and retries return the existing receipt. Packed, shipped,
+delivered, previously cancelled, partially refunded or otherwise inconsistent
+orders are intentionally routed to manual review. No physical return,
+inspection, carrier reversal, tax credit, refund initiation, seller settlement,
+customer-facing request or automatic recovery is implemented. Pending
+cancellations with uncertain provider outcomes must remain blocked until
+reconciled. No live payment or hosted database changes.
+
+Evidence: 61 targeted tests pass, including six new cases covering the two
+stages, refund budget binding, concurrent duplicate requests in the SQLite
+rehearsal, packed/shipped rejection, mismatched movements, preservation of
+unrelated reserved stock, second-line rollback and ambiguous commits. The
+synthetic SQLite fixture does not prove PostgreSQL row locks, actual seller
+shipment race safety, RLS, staff authorization or true provider sandbox
+acceptance. Those remain release gates along with product return inspection
+and approved market-specific policies.

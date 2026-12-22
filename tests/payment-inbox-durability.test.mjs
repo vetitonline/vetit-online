@@ -277,10 +277,11 @@ test('calculated server checkout binds to an actual inbox candidate and rejects 
 // production policies/functions/constraints are not simulated by this fixture.
 const orderSchema=readFileSync(new URL('../docs/offline/payment-order-receipts.sql',import.meta.url),'utf8');
 const refundSchema=readFileSync(new URL('../docs/offline/payment-refund-ledger.sql',import.meta.url),'utf8');
+const cancelSchema=readFileSync(new URL('../docs/offline/payment-cancellation-ledger.sql',import.meta.url),'utf8');
 const commerceFixture=`
 create table orders(id text primary key,customer_profile_id text not null,market_code text not null,order_status text not null,
  currency_code text not null,subtotal_minor integer not null,delivery_minor integer not null,tax_minor integer not null,total_minor integer not null,
- delivery_address_snapshot text not null,check(total_minor=subtotal_minor+delivery_minor+tax_minor));
+ delivery_address_snapshot text not null,updated_at text,check(total_minor=subtotal_minor+delivery_minor+tax_minor));
 create table authoritative_holds(attempt text primary key,buyer text not null,accepted_quote text not null,expires_at text not null,
  released_at text,consumed_order_id text unique references orders(id),check(released_at is null or consumed_order_id is null));
 create table inventory_levels(id text primary key,business_id text not null,product_variant_id text not null,stock_location text,
@@ -293,13 +294,14 @@ create table inventory_movements(id text primary key,inventory_level_id text not
 create table payments(id text primary key,order_id text not null references orders(id),customer_profile_id text not null,
  provider text not null,provider_payment_reference text not null,status text not null,amount_minor integer not null,currency_code text not null,
  updated_at text,unique(provider,provider_payment_reference));
-create table fulfilments(id text primary key,order_id text not null references orders(id),business_id text not null,status text not null,unique(order_id,business_id));
+create table fulfilments(id text primary key,order_id text not null references orders(id),business_id text not null,status text not null,carrier text,tracking_reference text,shipped_at text,delivered_at text,updated_at text,unique(order_id,business_id));
+create table fulfilment_events(id text primary key,fulfilment_id text not null references fulfilments(id),actor_profile_id text not null,previous_status text not null,new_status text not null);
 `;
 const uid=n=>String(n).padStart(8,'0')+'-0000-0000-0000-000000000000';
 async function paidOrderFixture(t,{capture=true}={}){
  const {createPaidTestOrder}=await import('../src/lib/payments/paid-test-order.server.js');
  const {preparePayableChargeRequest,finalizePayableCheckout}=await import('../src/lib/commerce/payable-checkout.server.js');
- const d=database(temp(t),true,{value:1000},bindingSchema+'\n'+commerceFixture+'\n'+orderSchema+'\n'+refundSchema),inbox=adapter(d);
+ const d=database(temp(t),true,{value:1000},bindingSchema+'\n'+commerceFixture+'\n'+orderSchema+'\n'+refundSchema+'\n'+cancelSchema),inbox=adapter(d);
  t.after(()=>d.close());
  const revision='2026-12-22T10:00:00.123456Z',addressId=uid(1);
  const input={environment:'test',secret:Buffer.alloc(32,7),buyerId,nowMs:d.clock.value,selection:{id:addressId,revision},
@@ -510,4 +512,97 @@ test('refund adapter rejects live/wrong database and requires durable capture ev
  for(const changes of [{enabled:false},{environment:'live'},{databaseMode:'production'},{lookup:null}])assert.throws(()=>createTestRefundLedger({...f.opts,...changes}));
  assert.equal((await f.reserve(uid(70),150000)).reason,'capture_not_recorded');
  f.d.clock.databaseName='incorrect';await assert.rejects(f.reserve(uid(70),150000));assert.equal(count(f.d.db,'refund_requests'),0);
+});
+
+const {createTestCancellation}=await import('../src/lib/payments/test-cancellation.server.js');
+async function cancellationFixture(t){
+ const f=await refundFixture(t);
+ const opts={...config,pool:f.d.pool},cancel=createTestCancellation(opts);
+ const requestId=uid(80),actorId=uid(90);
+ const freeze=(changes={})=>cancel.freeze({providerOrderId,requestId,actorId,...changes});
+ const restore=(changes={})=>cancel.restore({providerOrderId,requestId,...changes});
+ async function refund(){
+  assert.equal((await f.reserve(requestId,150000,'customer_cancellation')).state,'reserved');
+  await f.bind(requestId,'rfnd_Cancel',150000);
+  const event=await f.assess('rfnd_Cancel',150000);
+  f.setRefundPayment({amountRefundedMinor:150000,status:'refunded'});
+  assert.equal((await f.ledger.recordRefund(event.digest)).state,'full_refund_recorded');
+ }
+ return {...f,cancel,opts,requestId,actorId,freeze,restore,refund};
+}
+const stockState=d=>d.db.prepare('select quantity_on_hand,quantity_reserved from inventory_levels order by id').all().map(r=>({...r}));
+test('approved unshipped cancellation freezes all sellers and waits for verified full refund before restoring stock exactly once',async t=>{
+ const f=await cancellationFixture(t);
+ assert.equal((await f.reserve(f.requestId,150000,'customer_cancellation')).reason,'approved_cancellation_required');
+ assert.equal((await f.restore()).reason,'no_approved_cancellation');
+ const states=await Promise.all([f.freeze(),f.freeze()]);
+ assert.deepEqual(states.map(r=>r.state).sort(),['already_frozen','cancelled_awaiting_refund']);
+ assert.equal(f.d.db.prepare('select order_status from orders').get().order_status,'cancelled');
+ assert.equal(f.d.db.prepare('select status from payments').get().status,'captured');
+ assert.deepEqual(f.d.db.prepare('select status from fulfilments').all().map(x=>x.status),['cancelled','cancelled']);
+ assert.equal(count(f.d.db,'fulfilment_events'),2);assert.equal(count(f.d.db,'inventory_movements'),2);
+ assert.equal((await f.restore()).reason,'full_cancellation_refund_required');
+ assert.equal((await f.reserve(uid(81),150000,'customer_cancellation')).reason,'approved_cancellation_required');
+ assert.equal((await f.reserve(f.requestId,100000,'customer_cancellation')).reason,'approved_cancellation_required');
+ assert.equal((await f.reserve(uid(81),150000,'return_approved')).reason,'approved_cancellation_required');
+ assert.deepEqual(stockState(f.d),[{quantity_on_hand:8,quantity_reserved:0},{quantity_on_hand:9,quantity_reserved:0}]);
+ await f.refund();
+ const restored=await Promise.all([f.restore(),f.restore()]);
+ assert.deepEqual(restored.map(r=>r.state).sort(),['already_restored','cancelled_refunded_stock_restored']);
+ assert.deepEqual(stockState(f.d),[{quantity_on_hand:10,quantity_reserved:0},{quantity_on_hand:10,quantity_reserved:0}]);
+ assert.equal(count(f.d.db,'inventory_movements'),4);assert.equal(count(f.d.db,'orders'),1);
+ assert.equal(f.d.db.prepare('select status from payments').get().status,'refunded');
+ assert.equal(f.d.db.prepare('select state from cancellation_requests').get().state,'restored');
+ assert.equal((await f.freeze()).state,'already_restored');
+});
+test('any packed, shipped, delivered or previously cancelled seller fulfilment requires manual handling',async t=>{
+ const f=await cancellationFixture(t);
+ for(const status of ['packed','shipped','delivered','cancelled']){
+  f.d.db.prepare('update fulfilments set status=? where business_id=?').run(status,uid(41));
+  assert.equal((await f.freeze()).reason,'not_unshipped_cancellable');
+  assert.equal(count(f.d.db,'cancellation_requests'),0);
+ }
+ f.d.db.prepare("update fulfilments set status='pending',tracking_reference='existing' where business_id=?").run(uid(41));
+ assert.equal((await f.freeze()).reason,'not_unshipped_cancellable');
+ assert.equal(f.d.db.prepare('select order_status from orders').get().order_status,'confirmed');
+ assert.equal(count(f.d.db,'fulfilment_events'),0);assert.equal(count(f.d.db,'inventory_movements'),2);
+});
+test('unmatched original inventory movement, missing fulfilment or existing refund prevents freeze',async t=>{
+ const f=await cancellationFixture(t);
+ const movement=f.d.db.prepare('select id,quantity_change from inventory_movements order by inventory_level_id').get();
+ f.d.db.prepare('update inventory_movements set quantity_change=-99 where id=?').run(movement.id);
+ assert.equal((await f.freeze()).reason,'order_stock_mismatch');
+ f.d.db.prepare('update inventory_movements set quantity_change=? where id=?').run(movement.quantity_change,movement.id);
+ f.d.db.prepare('delete from fulfilments where business_id=?').run(uid(41));
+ assert.equal((await f.freeze()).reason,'order_stock_mismatch');
+ await f.reserve(uid(81),1000,'price_adjustment');
+ assert.equal((await f.freeze()).reason,'not_unshipped_cancellable');
+ assert.equal(count(f.d.db,'cancellation_requests'),0);
+});
+test('restoration failure on second seller rolls back first seller and does not release unrelated stock reservations',async t=>{
+ const f=await cancellationFixture(t);await f.freeze();await f.refund();
+ f.d.db.prepare('update inventory_levels set quantity_on_hand=10000000 where id=?').run(uid(11));
+ f.d.db.prepare('update inventory_levels set quantity_reserved=3 where id=?').run(uid(10));
+ await assert.rejects(f.restore());
+ assert.deepEqual(stockState(f.d),[{quantity_on_hand:8,quantity_reserved:3},{quantity_on_hand:10000000,quantity_reserved:0}]);
+ assert.equal(count(f.d.db,'inventory_movements'),2);assert.equal(f.d.db.prepare('select state from cancellation_requests').get().state,'awaiting_refund');
+ f.d.db.prepare('update inventory_levels set quantity_on_hand=9 where id=?').run(uid(11));
+ assert.equal((await f.restore()).state,'cancelled_refunded_stock_restored');
+ assert.deepEqual(stockState(f.d),[{quantity_on_hand:10,quantity_reserved:3},{quantity_on_hand:10,quantity_reserved:0}]);
+});
+test('ambiguous commits cannot create another cancellation, refund or stock movement',async t=>{
+ const f=await cancellationFixture(t);f.d.fail();await assert.rejects(f.freeze());
+ assert.equal(f.d.db.prepare('select order_status from orders').get().order_status,'confirmed');assert.equal(count(f.d.db,'fulfilment_events'),0);
+ f.d.loseAck();await assert.rejects(f.freeze());assert.equal((await f.freeze()).state,'already_frozen');
+ await assert.rejects(f.freeze({requestId:uid(81)}));
+ await assert.rejects(f.freeze({actorId:uid(91)}));
+ await f.refund();
+ f.d.loseAck();await assert.rejects(f.restore());assert.equal((await f.restore()).state,'already_restored');
+ await assert.rejects(f.restore({requestId:uid(81)}));
+ assert.equal(count(f.d.db,'inventory_movements'),4);assert.equal(count(f.d.db,'fulfilment_events'),2);
+});
+test('cancellation refuses live and wrong database configuration',async t=>{
+ const f=await cancellationFixture(t);
+ for(const opts of [{enabled:false},{environment:'live'},{databaseMode:'production'}])assert.throws(()=>createTestCancellation({...f.opts,...opts}));
+ f.d.clock.databaseName='not_scratch';await assert.rejects(f.freeze());assert.equal(count(f.d.db,'cancellation_requests'),0);
 });
