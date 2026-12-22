@@ -95,7 +95,7 @@ async function run(){
  const stock=async sku=>row('select quantity_on_hand,quantity_reserved from public.inventory_levels where id=$1',[sku]);
  let locker,waiting=[];
  try{
-  const identity=await row("select current_database() name,inet_server_addr()::text address,current_setting('server_version_num')::int version");
+  const identity=await row("select current_database() name,host(inet_server_addr()) address,current_setting('server_version_num')::int version");
   assert.equal(identity.name,'vetit_payment_inbox_scratch');assert.equal(identity.address,'127.0.0.1');assert.ok(identity.version>=150000,'PostgreSQL 15+ required');
   const existing=await row("select count(*)::int n from pg_namespace where nspname in ('vetit_stock','vetit_payments')");
   const tables=await row("select count(*)::int n from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p','v','m','f','S')");

@@ -27,7 +27,7 @@ async function run(){
  const accept=(eventId,amount)=>acceptRazorpayTestEvent({configuration:{environment:'test',accountId,secret},delivery:delivery(eventId,amount),inbox});
  let locker;
  try{
-  const {rows:[identity]}=await pool.query('select current_database() as name, inet_server_addr()::text as address');
+  const {rows:[identity]}=await pool.query('select current_database() as name, host(inet_server_addr()) as address');
   assert.equal(identity.name,'vetit_payment_inbox_scratch');assert.equal(identity.address,'127.0.0.1');
   const {rows:[existing]}=await pool.query("select to_regnamespace('vetit_payments') as existing");
   if(existing.existing!==null)throw Error('Fresh disposable scratch database required; no reset performed');
