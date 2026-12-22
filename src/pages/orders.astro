@@ -17,7 +17,7 @@ import SiteHeader from '../components/SiteHeader.astro';
 <script>
   import { createWebBuyerOrders } from '../lib/buyer/order-workspace.js';
   import type { OrderWorkspaceState } from '../lib/buyer/order-workspace.js';
-  import { workspaceCopy, orderStatusLabel, formatWorkspaceMoney } from '../lib/marketplace/workspace-copy.js';
+  import { workspaceCopy, orderStatusLabel, formatWorkspaceMoney, recordedPaymentCopy } from '../lib/marketplace/workspace-copy.js';
   import {resolveIndianLocale} from '../lib/i18n/locales.js';
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(`orders-${id}`) as T;
   const language = get<HTMLSelectElement>('language');
@@ -50,6 +50,8 @@ import SiteHeader from '../components/SiteHeader.astro';
     const { order, items, fulfilments, truncated } = state.detail;
     paragraph(content, `${order.id} · ${orderStatusLabel(order.order_status,language.value)}`, 'h2');
     for (const [label,amount] of [[copy.subtotal,order.subtotal_minor],[copy.delivery,order.delivery_minor],[copy.tax,order.tax_minor],[copy.total,order.total_minor]] as const) paragraph(content, `${label}: ${money(amount,order.currency_code)}`);
+    const payment=recordedPaymentCopy(state.detail.payment,language.value);
+    if(payment){paragraph(content,payment.title,'h2');paragraph(content,payment.status);paragraph(content,payment.note);}
     paragraph(content,copy.items,'h2');
     if (!items.length) paragraph(content,copy.noItems);
     items.forEach(item => { const card = paragraph(content,'','article'); card.className = 'seller-panel'; paragraph(card,item.title_snapshot,'h3'); paragraph(card,`${copy.qty}: ${item.quantity} × ${money(item.unit_price_minor,item.currency_code)} = ${money(item.quantity * item.unit_price_minor,item.currency_code)}`); });

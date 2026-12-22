@@ -28,3 +28,17 @@ export function formatWorkspaceMoney(minor, currency = 'INR', language = 'en') {
   if (!Number.isSafeInteger(minor) || minor < 0 || !/^[A-Z]{3}$/.test(currency)) return '—';
   return new Intl.NumberFormat(resolveIndianLocale(language).locale, { style: 'currency', currency, maximumFractionDigits: 2 }).format(minor / 100);
 }
+
+
+// UI language follows the existing reviewed-copy/English fallback registry.
+const paymentCopy={
+ en:{title:'Recorded payment status',unavailable:'Payment status is unavailable.',not_recorded:'No payment status was returned.',review_required:'Payment records need review.',pending:'Pending',authorized:'Authorised',captured:'Captured',failed:'Failed',refunded:'Refunded',cancelled:'Cancelled',note:'Saved status only, not a live payment check. Partial refunds are not shown.'},
+ hi:{title:'दर्ज भुगतान स्थिति',unavailable:'भुगतान स्थिति उपलब्ध नहीं है।',not_recorded:'भुगतान की स्थिति नहीं मिली।',review_required:'भुगतान रिकॉर्ड की समीक्षा आवश्यक है।',pending:'लंबित',authorized:'अधिकृत',captured:'भुगतान प्राप्त हुआ',failed:'विफल',refunded:'रिफंड हुआ',cancelled:'रद्द',note:'यह केवल सहेजी गई स्थिति है, लाइव भुगतान जाँच नहीं। आंशिक रिफंड नहीं दिखाए गए हैं।'}
+};
+export function recordedPaymentCopy(payment,language='en'){
+ const copy=paymentCopy[resolveIndianLocale(language,Object.keys(paymentCopy)).language];
+ if(!payment)return null;
+ const key=payment.state==='recorded'?payment.status:payment.state;
+ const status=Object.hasOwn(copy,key)&&!['title','note'].includes(key)?copy[key]:copy.unavailable;
+ return {title:copy.title,status,note:copy.note};
+}

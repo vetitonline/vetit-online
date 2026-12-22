@@ -75,3 +75,44 @@ acceptance. Payment rows are still excluded: the reviewed baseline has no
 customer SELECT grant/policy for that table. Do not infer paid/refunded status
 from client-side callbacks or bypass RLS. A reviewed owner-scoped payment
 projection and actual provider Test integration remain prerequisites.
+
+## Recorded payment status proposal (22 December 2026)
+
+The read-only order detail now accepts an optional recorded payment projection.
+The authenticated order must be found first; no projection is requested for a
+list, foreign/missing order or unauthorized user. A read error or malformed
+status leaves the legitimate order detail intact and shows status unavailable.
+The shared client validates the matching order ID and projects only the state
+and approved status. Web and native detail screens display the same separate,
+read-only payment label; this is existing English/Hindi copy with English
+fallback for untranslated languages, not global translation coverage. It does
+not imply payment activation, live provider confirmation or partial-refund
+visibility. No provider references, raw ledger fields or credentials are sent.
+
+Default OFF: the Astro route only opts in under `import.meta.env.DEV` and an
+explicit server-only `VETIT_TEST_ORDER_PAYMENT_STATUS=true`; existing config
+independently rejects all non-Test Supabase projects. No settings changed.
+The underlying RPC is a **disposable-only proposal**, not a hosted migration:
+`offline/payment-buyer-status.sql` uses a dedicated NOLOGIN, NOBYPASSRLS
+non-table-owner role, narrow column SELECT grants, ownership predicates and
+RLS, fixed search path and authenticated-only function execution. Multiple
+payment attempts, an amount/currency mismatch or a dual booking/order parent
+require review; no visible records means no status was returned, not proof
+that no money was taken. The result contains no payment provider identifiers.
+It reads only locally recorded state; actual verified provider reconciliation,
+partial refunds and recovery are separate.
+
+`offline/payment-buyer-status-rehearsal.mjs` applies the proposal to a fresh
+loopback PostgreSQL cluster with a minimal normalized schema, synthetic
+authenticated identities and RLS. It exercises foreign/missing identity,
+ambiguous/invalid payment evidence, anonymous RPC denial, direct payment
+table denial to customers, provider/address column denial to the function
+role, no write privileges, role membership and RLS. The simulated identity
+function is only a fixture; actual hosted JWT, role grants, RLS and PostgREST
+function execution still require approved Test validation. No hosted schema,
+data, secrets, provider requests or production deployment are involved.
+
+Local: 22 order-history tests pass (five additional projection checks).
+The feature-branch CI adds a separate fresh PostgreSQL rehearsal and native
+component regression. Neither Test nor production payment activation is
+authorized by this checkpoint.

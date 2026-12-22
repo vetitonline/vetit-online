@@ -47,3 +47,16 @@ export function normalizeOrderFulfilment(row){
     ||!['shipped_at','delivered_at'].every(key=>row[key]===null||timestamp(row[key])))throw new BuyerOrderError('Fulfilment response is invalid.',503);
   return pick(row,['id','business_id','status','carrier','tracking_reference','shipped_at','delivered_at']);
 }
+
+
+// Payment is a recorded observation, not proof of funding or an instruction
+// to retry checkout. Do not project raw provider references or extra fields.
+export function normalizeRecordedPaymentStatus(value,expectedOrderId){
+  const unavailable={state:'unavailable'};
+  if(!object(value)||value.state==='unavailable')return unavailable;
+  try{if(orderId(value.orderId)!==orderId(expectedOrderId))return unavailable;}catch{return unavailable;}
+  if(['not_recorded','review_required'].includes(value.state))return {state:value.state,orderId:orderId(expectedOrderId)};
+  if(value.state==='recorded'&&['pending','authorized','captured','failed','refunded','cancelled'].includes(value.status))
+    return {state:'recorded',orderId:orderId(expectedOrderId),status:value.status};
+  return unavailable;
+}

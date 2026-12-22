@@ -3,7 +3,7 @@ import {AppState,Pressable,Text,View} from 'react-native';
 import {createNativeBuyerOrders} from './buyer-orders.js';
 import type {NativeModerationSession} from './moderation-session.js';
 import type {OrderWorkspaceState} from '../../src/lib/buyer/order-workspace.js';
-import {workspaceCopy,orderStatusLabel,formatWorkspaceMoney} from '../../src/lib/marketplace/workspace-copy.js';
+import {workspaceCopy,orderStatusLabel,formatWorkspaceMoney,recordedPaymentCopy} from '../../src/lib/marketplace/workspace-copy.js';
 export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en'}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string}){
  const copy=workspaceCopy(language);
  const date=(value:string)=>new Date(value).toLocaleString(language==='hi'?'hi-IN':'en-IN');
@@ -11,6 +11,7 @@ export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en
  const sourceKey=apiBaseUrl+'|'+testApiOrigin;
  const [saved,setState]=useState({source:session,sourceKey,value:blank});
  const state=saved.source===session&&saved.sourceKey===sourceKey?saved.value:blank;
+ const payment=recordedPaymentCopy(state.detail?.payment,language);
  const host=useRef<ReturnType<typeof createNativeBuyerOrders>|null>(null);
  useEffect(()=>{let active=true;const controller=createNativeBuyerOrders({session,apiBaseUrl,testApiOrigin,render:value=>{if(active)setState({source:session,sourceKey,value});}});host.current=controller;void controller.load();
   const listener=AppState.addEventListener('change',value=>{if(value==='active')void controller.load();else controller.clear();});
@@ -29,6 +30,7 @@ export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en
    <Text>{copy.delivery}: {formatWorkspaceMoney(state.detail.order.delivery_minor,state.detail.order.currency_code,language)}</Text>
    <Text>{copy.tax}: {formatWorkspaceMoney(state.detail.order.tax_minor,state.detail.order.currency_code,language)}</Text>
    <Text>{copy.total}: {formatWorkspaceMoney(state.detail.order.total_minor,state.detail.order.currency_code,language)}</Text>
+   {payment&&<View><Text accessibilityRole="header">{payment.title}</Text><Text>{payment.status}</Text><Text>{payment.note}</Text></View>}
    <Text>{copy.items}</Text>{state.detail.items.length?state.detail.items.map(item=><Text key={item.id}>{item.title_snapshot} · {copy.qty}: {item.quantity} × {formatWorkspaceMoney(item.unit_price_minor,item.currency_code,language)} = {formatWorkspaceMoney(item.quantity*item.unit_price_minor,item.currency_code,language)}</Text>):<Text>{copy.noItems}</Text>}
    <Text>{copy.tracking}</Text>{state.detail.fulfilments.length?state.detail.fulfilments.map(item=><View key={item.id}><Text>{orderStatusLabel(item.status,language)}</Text>{item.shipped_at&&<Text>{copy.shipped}: {date(item.shipped_at)}</Text>}
     {item.delivered_at&&<Text>{copy.delivered}: {date(item.delivered_at)}</Text>}

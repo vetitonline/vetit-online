@@ -31,3 +31,11 @@ test('actual native order component supports details, language fallback and back
  await drainNativeTasks();ui.render();assert.match(ui.text(),/Your orders/);ui.button('View order').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Synthetic pet food/);assert.match(ui.text(),/No fulfilment updates/);
  ui.appState('background');assert.ok(!ui.text().includes('Synthetic pet food'));assert.match(ui.text(),/Sign in/);ui.unmount();
 });
+
+test('native order detail shows recorded payment separately from order state and clears on background',async()=>{
+ const s=session(),read=async input=>input.orderId?{order,payment:{state:'recorded',orderId:id,status:'authorized'},items:[],fulfilments:[],truncated:false}:history;
+ const ui=mountNativeComponent('NativeBuyerOrders.tsx','NativeBuyerOrders',{...options,session:s,language:'en'},{'./buyer-orders.js':{createNativeBuyerOrders:input=>createNativeBuyerOrders({...input,read})}});
+ await drainNativeTasks();ui.render();ui.button('View order').props.onPress();await drainNativeTasks();ui.render();
+ assert.match(ui.text(),/Recorded payment status/);assert.match(ui.text(),/Authorised/);assert.match(ui.text(),/not a live payment check/);assert.ok(!ui.text().includes('Captured'));
+ ui.appState('background');assert.ok(!ui.text().includes('Authorised'));ui.unmount();
+});

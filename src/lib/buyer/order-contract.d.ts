@@ -8,3 +8,6 @@ export function normalizeOrderHistoryQuery(params:URLSearchParams):{orderId:stri
 export function normalizeOrderSummary(value:unknown):OrderSummary;
 export function normalizeOrderItem(value:unknown,currency:string):OrderItem;
 export function normalizeOrderFulfilment(value:unknown):OrderFulfilment;
+
+export type RecordedPaymentStatus={state:'unavailable'}|{state:'not_recorded'|'review_required';orderId:string}|{state:'recorded';orderId:string;status:'pending'|'authorized'|'captured'|'failed'|'refunded'|'cancelled'};
+export function normalizeRecordedPaymentStatus(value:unknown,expectedOrderId:string):RecordedPaymentStatus;

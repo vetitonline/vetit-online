@@ -1,18 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createBuyerOrderHistoryHandler} from '../src/lib/buyer/order-history.js';
-import {BuyerOrderError,encodeOrderCursor,normalizeOrderHistoryQuery} from '../src/lib/buyer/order-contract.js';
+import {createBuyerOrderHistoryHandler,readRecordedPaymentStatus} from '../src/lib/buyer/order-history.js';
+import {BuyerOrderError,encodeOrderCursor,normalizeOrderHistoryQuery,normalizeRecordedPaymentStatus} from '../src/lib/buyer/order-contract.js';
 import {requestBuyerOrders} from '../src/lib/buyer/orders-client.js';
 import {createOrderWorkspace,createWebBuyerOrders} from '../src/lib/buyer/order-workspace.js';
+import {recordedPaymentCopy} from '../src/lib/marketplace/workspace-copy.js';
 import {createNativeBuyerOrders} from '../mobile/src/buyer-orders.js';
 const id='10000000-0000-4000-8000-000000000001',other='10000000-0000-4000-8000-000000000002';
 const order={id,market_code:'IN',order_status:'confirmed',currency_code:'INR',subtotal_minor:10000,delivery_minor:100,tax_minor:1800,total_minor:11900,created_at:'2026-10-15T12:00:00.123456+00:00'};
 const item={id,listing_id:id,business_id:other,product_variant_id:null,title_snapshot:'Original title',quantity:2,unit_price_minor:5000,currency_code:'INR'};
 const fulfilment={id,business_id:other,status:'shipped',carrier:'Local carrier',tracking_reference:'TEST_ONLY',shipped_at:'2026-10-15T12:00:00Z',delivered_at:null};
-function setup(results=[],state='authenticated'){
+function setup(results=[],state='authenticated',paymentReader,rpcResult){
   const calls=[];let authCalls=0;
   const supabase={from(table){const record={table,steps:[]};calls.push(record);const result=results.shift();const query={then(resolve,reject){return Promise.resolve(result).then(resolve,reject);}};for(const method of ['select','eq','order','limit','or','maybeSingle'])query[method]=(...args)=>{record.steps.push([method,...args]);return query;};return query;}};
-  const handler=createBuyerOrderHistoryHandler({authenticate:async()=>{authCalls++;return{state,supabase,user:{id:other}};}});
+  supabase.rpc=async(name,args)=>{calls.push({table:name,args});if(rpcResult instanceof Error)throw rpcResult;return rpcResult;};
+  const handler=createBuyerOrderHistoryHandler({authenticate:async()=>{authCalls++;return{state,supabase,user:{id:other}};},readPaymentStatus:paymentReader});
   return{calls,get authCalls(){return authCalls;},async read(search='',headers={}){const url=new URL('http://localhost/api/buyer/orders'+search);return handler({request:new Request(url,{headers}),cookies:{},url});}};
 }
 test('authentication gates all queries, including malformed input',async()=>{
@@ -190,5 +192,55 @@ test('both native clients bind verified identity to the server request',async()=
         return handler.read(new URL(url).search,request.headers);
       }})});
     try{await host.load();assert.equal(states.at(-1).phase,'empty');}finally{host.dispose();}
+  }
+});
+
+
+const detailRows=()=>[{data:order,error:null},{data:[item],error:null},{data:[fulfilment],error:null}];
+test('optional payment projection is off by default and cannot run before ownership',async()=>{
+  const disabled=setup(detailRows());assert.equal((await (await disabled.read('?orderId='+id)).json()).payment,undefined);assert.equal(disabled.calls.length,3);
+  for(const [data,state,code] of [[null,'authenticated',404],[order,'unauthenticated',401],[{...order,id:other},'authenticated',503]]){
+    const s=setup([{data,error:null}],state,readRecordedPaymentStatus);
+    assert.equal((await s.read('?orderId='+id)).status,code);
+    assert.ok(!s.calls.some(call=>call.table==='vetit_buyer_payment_status'));
+  }
+  const list=setup([{data:[order],error:null}],'authenticated',readRecordedPaymentStatus);
+  await list.read();assert.equal(list.calls.length,1);
+});
+test('actual handler and shared client expose only the owned recorded payment state',async()=>{
+  const s=setup(detailRows(),'authenticated',readRecordedPaymentStatus,{data:{state:'recorded',orderId:id,status:'captured',providerReference:'PRIVATE',amount_minor:11900},error:null});
+  const result=await requestBuyerOrders({baseUrl:'http://localhost',orderId:id,fetchImpl:async(url,request)=>s.read(new URL(url).search,request.headers)});
+  assert.deepEqual(result.payment,{state:'recorded',orderId:id,status:'captured'});
+  assert.deepEqual(s.calls.at(-1),{table:'vetit_buyer_payment_status',args:{p_order_id:id}});
+  assert.equal(JSON.stringify(result).includes('PRIVATE'),false);
+});
+test('missing RPC, foreign or malformed records do not block legitimate order detail or imply successful payment',async()=>{
+  for(const result of [new Error('private SQL'),{error:{message:'SQL'}},{data:{state:'not_found'}},{data:{state:'recorded',orderId:other,status:'captured'}},{data:{state:'recorded',orderId:id,status:'paid'}},null]){
+    const s=setup(detailRows(),'authenticated',readRecordedPaymentStatus,result);
+    const response=await s.read('?orderId='+id),body=await response.json();
+    assert.equal(response.status,200);assert.deepEqual(body.payment,{state:'unavailable'});
+    assert.equal(JSON.stringify(body).includes('private SQL'),false);
+  }
+});
+test('recorded payment copy distinguishes authorised, captured, ambiguous and absent states without inferring full or partial refund',()=>{
+  for(const language of ['en','hi','ja','ta']){
+    assert.equal(recordedPaymentCopy(undefined,language),null);
+    const states=['pending','authorized','captured','failed','refunded','cancelled'].map(status=>recordedPaymentCopy({state:'recorded',orderId:id,status},language).status);
+    assert.equal(new Set(states).size,6);
+    assert.notEqual(recordedPaymentCopy({state:'review_required',orderId:id},language).status,states[2]);
+    assert.notEqual(recordedPaymentCopy({state:'not_recorded',orderId:id},language).status,states[2]);
+  }
+  assert.match(recordedPaymentCopy({state:'recorded',orderId:id,status:'captured'},'ja').note,/not a live payment check/);
+  assert.deepEqual(normalizeRecordedPaymentStatus({state:'recorded',orderId:other,status:'captured'},id),{state:'unavailable'});
+});
+test('web and both native order workspaces receive the same conservative payment projection',async()=>{
+  const baseUrl='http://localhost:4321';
+  for(const platform of ['web','ios','android']){
+    const states=[],session={snapshot:()=>({userId:other}),getSession:async()=>({userId:other,accessToken:'synthetic-token'}),subscribe:()=>()=>{}};
+    const handler=setup(detailRows(),'authenticated',readRecordedPaymentStatus,{data:{state:'review_required',orderId:id},error:null});
+    const render=s=>states.push(s);
+    const read=options=>requestBuyerOrders({...options,baseUrl,fetchImpl:async(url,request)=>handler.read(new URL(url).search,request.headers)});
+    const host=platform==='web'?createWebBuyerOrders({getIdentity:async()=>({userId:other}),read,render}):createNativeBuyerOrders({session,apiBaseUrl:baseUrl,testApiOrigin:baseUrl,read,render});
+    try{await host.load({orderId:id});assert.deepEqual(states.at(-1).detail.payment,{state:'review_required',orderId:id});host.clear();assert.equal(states.at(-1).detail,null);}finally{host.dispose();}
   }
 });

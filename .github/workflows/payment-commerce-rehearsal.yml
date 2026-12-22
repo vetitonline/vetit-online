@@ -21,6 +21,10 @@ on:
       - 'src/lib/buyer/orders-client.js'
       - 'mobile/src/buyer-orders.js'
       - 'src/pages/orders.astro'
+      - 'src/pages/api/buyer/orders.ts'
+      - 'src/lib/marketplace/workspace-copy.*'
+      - 'mobile/src/NativeBuyerOrders.tsx'
+      - 'tests/native-buyer-orders.test.mjs'
 
 permissions:
   contents: read
@@ -49,12 +53,15 @@ jobs:
           node --test tests/payment-inbox-durability.test.mjs tests/payable-checkout.test.mjs tests/razorpay-payment-foundation.test.mjs tests/buyer-order-history.test.mjs
           node docs/offline/payment-commerce-rehearsal.mjs --check-fixtures
           node docs/offline/payment-inbox-race.mjs --check-fixture
-      - name: Install isolated PostgreSQL test driver
+          node docs/offline/payment-buyer-status-rehearsal.mjs --check-fixtures
+      - name: Install isolated PostgreSQL driver and native test compiler
         run: |
           set -euo pipefail
           test ! -e node_modules
-          npm install --prefix "$RUNNER_TEMP/vetit-pg" --ignore-scripts --no-audit --no-fund --no-save --package-lock=false pg@8.16.3
+          npm install --prefix "$RUNNER_TEMP/vetit-pg" --ignore-scripts --no-audit --no-fund --no-save --package-lock=false pg@8.16.3 typescript@6.0.3
           ln -s "$RUNNER_TEMP/vetit-pg/node_modules" node_modules
+      - name: Native order component regression
+        run: node --test tests/native-buyer-orders.test.mjs
       - name: Fresh loopback PostgreSQL inbox and combined rehearsals
         shell: bash
         run: |
@@ -76,3 +83,4 @@ jobs:
           )
           rehearse docs/offline/payment-inbox-race.mjs
           rehearse docs/offline/payment-commerce-rehearsal.mjs
+          rehearse docs/offline/payment-buyer-status-rehearsal.mjs

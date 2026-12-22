@@ -1,4 +1,4 @@
-import {BuyerOrderError,orderId,normalizeOrderHistoryQuery,normalizeOrderSummary,normalizeOrderItem,normalizeOrderFulfilment} from './order-contract.js';
+import {BuyerOrderError,orderId,normalizeOrderHistoryQuery,normalizeOrderSummary,normalizeOrderItem,normalizeOrderFulfilment,normalizeRecordedPaymentStatus} from './order-contract.js';
 export {BuyerOrderError} from './order-contract.js';
 export async function requestBuyerOrders({baseUrl,orderId:detail,limit,cursor,accessToken,expectedUserId,signal,fetchImpl=fetch}={}){
   let url;try{url=new URL(baseUrl||globalThis.location?.origin);if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw Error();}catch{throw new BuyerOrderError('Order API origin is invalid.');}
@@ -14,7 +14,7 @@ export async function requestBuyerOrders({baseUrl,orderId:detail,limit,cursor,ac
     const body=await response.json();if(!body||body.apiVersion!==1||body.state!=='available')throw Error();
     if(detail!==undefined){
       const order=normalizeOrderSummary(body.order);if(order.id!==orderId(detail)||!Array.isArray(body.items)||!Array.isArray(body.fulfilments)||body.items.length>100||body.fulfilments.length>100||typeof body.truncated!=='boolean')throw Error();
-      return{apiVersion:1,state:'available',order,items:body.items.map(row=>normalizeOrderItem(row,order.currency_code)),fulfilments:body.fulfilments.map(normalizeOrderFulfilment),truncated:body.truncated};
+      return{apiVersion:1,state:'available',order,...(body.payment===undefined?{}:{payment:normalizeRecordedPaymentStatus(body.payment,order.id)}),items:body.items.map(row=>normalizeOrderItem(row,order.currency_code)),fulfilments:body.fulfilments.map(normalizeOrderFulfilment),truncated:body.truncated};
     }
     if(!Array.isArray(body.orders)||body.orders.length>(limit??20)||!(body.nextCursor===null||typeof body.nextCursor==='string'))throw Error();
     if(body.nextCursor!==null)normalizeOrderHistoryQuery(new URLSearchParams({cursor:body.nextCursor}));
