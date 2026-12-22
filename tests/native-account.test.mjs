@@ -3,7 +3,7 @@ import test from 'node:test';
 import {drainNativeTasks, mountNativeComponent} from './native-component-harness.mjs';
 
 const modules = Object.fromEntries(
- ['NativeSignIn','NativeModeration','ModerationWorkspace','NativeBuyerOrders','NativeAddressBook','NativeAppointments','NativeSellerCatalogue','NativeSellerOperations']
+ ['NativeSignIn','NativeModeration','ModerationWorkspace','NativeBuyerOrders','NativeAddressBook','NativeAppointments','NativeAppointmentNotifications','NativeSellerCatalogue','NativeSellerOperations']
   .map(name => [`./${name}`, {[name]: name}]),
 );
 
@@ -47,6 +47,8 @@ for (const platform of ['ios','android']) {
   f.press('Orders');assert.ok(f.find('NativeBuyerOrders'));
   f.ui.button('‹ Back to account').props.onPress();f.ui.render();
   f.press('Appointments');assert.equal(f.find('NativeAppointments').props.audience,'customer');
+  f.ui.button('‹ Back to account').props.onPress();f.ui.render();
+  f.press('Notifications');assert.ok(f.find('NativeAppointmentNotifications'));
   f.ui.button('‹ Back to account').props.onPress();f.ui.render();
   f.press('Provider schedule');assert.equal(f.find('NativeAppointments').props.audience,'provider');
   assert.deepEqual(f.opened,[]);f.ui.unmount();

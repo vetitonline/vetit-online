@@ -14,6 +14,11 @@ export function appointmentId(value) {
   if (typeof value !== 'string' || !UUID.test(value)) throw new AppointmentLifecycleError('Appointment identifier is invalid.');
   return value.toLowerCase();
 }
+/** Expected identity is a consistency guard, not an authorization source. */
+export function appointmentActorMatches(request,verifiedUserId){
+ const expected=request.headers.get('x-vetit-expected-user');
+ return expected===null||expected===verifiedUserId;
+}
 /** Validate a future provider-local display/scheduling timezone without adding it to current RPC commands. */
 export function normalizeProviderTimezone(value = DEFAULT_PROVIDER_TIMEZONE) {
   if (typeof value !== 'string' || value.length > 64 || /[\u0000-\u001f\u007f\s]/.test(value)) {

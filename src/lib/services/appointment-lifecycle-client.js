@@ -1,4 +1,5 @@
 import { AppointmentLifecycleError, appointmentId, normalizeAppointmentCommand, normalizeAppointmentPolicy } from './appointment-lifecycle.js';
+import {normalizeAppointmentNotifications} from './appointment-notifications.js';
 export { AppointmentLifecycleError } from './appointment-lifecycle.js';
 function endpoint(baseUrl) {
   const origin = baseUrl || globalThis.location?.origin;
@@ -28,14 +29,14 @@ async function request(url, options, fetchImpl) {
   }
   return body.data;
 }
-function headers(accessToken) {
+function headers(accessToken,expectedUserId) {
   if (accessToken !== undefined && (typeof accessToken !== 'string' || !accessToken || accessToken.length > 8192 || /\s/.test(accessToken))) throw new AppointmentLifecycleError('Access token is invalid.');
-  return { accept: 'application/json', ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}) };
+  return { accept: 'application/json', ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}), ...(expectedUserId===undefined?{}:{'x-vetit-expected-user':appointmentId(expectedUserId)}) };
 }
-export function getAppointmentDashboard({ baseUrl, businessId, accessToken, signal, fetchImpl = fetch } = {}) {
+export function getAppointmentDashboard({ baseUrl, businessId, accessToken, expectedUserId, signal, fetchImpl = fetch } = {}) {
   const url = endpoint(baseUrl);
   if (businessId) url.searchParams.set('businessId', appointmentId(businessId));
-  return request(url, { method: 'GET', headers: headers(accessToken), credentials: accessToken ? 'omit' : 'same-origin', redirect: 'error', signal, cache: 'no-store' }, fetchImpl).then(data => {
+  return request(url, { method: 'GET', headers: headers(accessToken,expectedUserId), credentials: accessToken ? 'omit' : 'same-origin', redirect: 'error', signal, cache: 'no-store' }, fetchImpl).then(data => {
     const lists = ['bookings','events','waitlist','offers','notifications','providerBusinesses','services','slots','policies','payments','refunds'];
     if (!lists.every(key => Array.isArray(data[key]) && data[key].every(value => value !== null && typeof value === 'object' && !Array.isArray(value))) || typeof data.truncated !== 'boolean') {
       throw new AppointmentLifecycleError('Appointment dashboard returned an unsupported response.');
@@ -53,7 +54,14 @@ export function getAppointmentPolicy(serviceListingId, { baseUrl, signal, fetchI
     return { title: data.title, priceMinor: data.priceMinor, currencyCode: data.currencyCode, policy: normalizeAppointmentPolicy(data.policy) };
   });
 }
-export function sendAppointmentCommand(input, { baseUrl, accessToken, signal, fetchImpl = fetch } = {}) {
+export function sendAppointmentCommand(input, { baseUrl, accessToken, expectedUserId, signal, fetchImpl = fetch } = {}) {
   const command = normalizeAppointmentCommand(input);
-  return request(endpoint(baseUrl), { method: 'POST', headers: { ...headers(accessToken), 'content-type': 'application/json' }, credentials: accessToken ? 'omit' : 'same-origin', redirect: 'error', cache:'no-store', body: JSON.stringify(command), signal }, fetchImpl);
+  return request(endpoint(baseUrl), { method: 'POST', headers: { ...headers(accessToken,expectedUserId), 'content-type': 'application/json' }, credentials: accessToken ? 'omit' : 'same-origin', redirect: 'error', cache:'no-store', body: JSON.stringify(command), signal }, fetchImpl);
+}
+
+/** Dedicated minimized inbox projection. Never accepts another account's token context silently. */
+export function getAppointmentNotifications({baseUrl,accessToken,expectedUserId,signal,fetchImpl=fetch}={}){
+ const expected=appointmentId(expectedUserId);
+ const url=endpoint(baseUrl);url.searchParams.set('view','notifications');
+ return request(url,{method:'GET',headers:headers(accessToken,expected),credentials:accessToken?'omit':'same-origin',redirect:'error',signal,cache:'no-store'},fetchImpl).then(data=>normalizeAppointmentNotifications(data));
 }

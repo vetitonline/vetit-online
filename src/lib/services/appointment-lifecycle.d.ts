@@ -9,6 +9,7 @@ export const INITIAL_APPOINTMENT_POLICY: Readonly<AppointmentPolicy>;
 export const DEFAULT_PROVIDER_TIMEZONE: 'Asia/Kolkata';
 export type AppointmentCommand = { action: string; [key: string]: unknown };
 export function appointmentId(value: unknown): string;
+export function appointmentActorMatches(request:Request,verifiedUserId:string):boolean;
 export function normalizeProviderTimezone(value?: unknown): string;
 /** Launch supports one concurrent booking per named resource; pooled capacity is not represented. */
 export function normalizeAppointmentResourceKey(value?: unknown): string;

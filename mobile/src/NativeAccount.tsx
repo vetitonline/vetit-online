@@ -6,6 +6,7 @@ import {ModerationWorkspace, type ModerationWorkspaceProps} from './ModerationWo
 import {NativeBuyerOrders} from './NativeBuyerOrders';
 import {NativeAddressBook} from './NativeAddressBook';
 import {NativeAppointments} from './NativeAppointments';
+import {NativeAppointmentNotifications} from './NativeAppointmentNotifications';
 import {NativeSellerCatalogue} from './NativeSellerCatalogue';
 import {NativeSellerOperations} from './NativeSellerOperations';
 import type {NativeIdentity} from './moderation-session.js';
@@ -123,7 +124,8 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
       {nativeProps ? <NativeAppointments {...nativeProps} audience="customer" /> : native && signInRow()}
       {openRow(hi ? 'अपॉइंटमेंट ऑनलाइन प्रबंधित करें' : 'Manage appointments online', '/appointments')}
     </>}
-    {visibleScreen === 'notifications' && openRow(hi ? 'अपॉइंटमेंट सूचनाएँ ऑनलाइन देखें' : 'View appointment notifications online', '/appointments#appointment-notifications')}
+    {visibleScreen === 'notifications' && (nativeProps ? <NativeAppointmentNotifications key={identity?.userId} {...nativeProps} />
+      : native ? signInRow() : openRow(hi ? 'अपॉइंटमेंट सूचनाएँ ऑनलाइन देखें' : 'View appointment notifications online', '/appointments#appointment-notifications'))}
     {visibleScreen === 'seller' && <>
       {!nativeProps && native && signInRow()}
       {!nativeProps && openRow(hi ? 'विक्रेता डैशबोर्ड ऑनलाइन' : 'Open seller dashboard online', '/seller')}

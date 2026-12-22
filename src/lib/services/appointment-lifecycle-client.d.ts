@@ -14,7 +14,8 @@ export type AppointmentDashboard = {
   refunds: Array<{ booking_id: string; status: string; refund_minor: number; proposed_retained_minor: number; charge_status: string; action: string }>;
   truncated: boolean;
 };
-type Options = { baseUrl?: string; businessId?: string; accessToken?: string; signal?: AbortSignal; fetchImpl?: typeof fetch };
+type Options = { baseUrl?: string; businessId?: string; accessToken?: string; expectedUserId?: string; signal?: AbortSignal; fetchImpl?: typeof fetch };
 export function getAppointmentDashboard(options?: Options): Promise<AppointmentDashboard>;
 export function getAppointmentPolicy(serviceListingId: string, options?: Options): Promise<{ policy: AppointmentPolicy; title: string; priceMinor: number; currencyCode: string }>;
 export function sendAppointmentCommand(input: AppointmentCommand, options?: Options): Promise<{ bookingId?: string; entryId?: string; slotId?: string; status?: string }>;
+export function getAppointmentNotifications(options:Options & {expectedUserId:string}):Promise<import("./appointment-notifications.js").AppointmentNotificationInbox>;
