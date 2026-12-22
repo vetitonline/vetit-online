@@ -53,3 +53,25 @@ India-first architecture is unchanged; saved market/currency identifiers are pre
 ## Recommended next batch
 
 After adequate memory/commit headroom is available, perform normal recovery of the preserved D: cluster and only the corrected appointment slot/inventory/worker SQL checks sequentially. Then run focused real-backend order-history ownership/pagination tests with synthetic data and a targeted web/mobile type check before adding UI links. No Windows setting, dependency installation, Supabase access, scheduler activation, commit, push, merge or deployment is authorised by this report.
+
+## Verified-account consistency (22 December 2026)
+
+The shared GET handler now checks an optional expected-user header against the
+server-authenticated identity before any order query. The header cannot select
+another customer's orders; actual ownership and RLS remain authoritative.
+Existing clients that omit the header retain the prior API contract.
+
+The web workspace verifies the cookie identity before and after every order
+read (including pagination), binds the expected principal to the request,
+hides previous records while verifying, and discards results on session
+change or failed identity verification. Backgrounding and back/forward cache
+navigation clear private data before a fresh load. Both native clients bind
+their existing verified bearer identity to the same server-side guard.
+No account ID is added to rendered order data. Seventeen focused tests passed
+locally, including five new cases for cross-account pagination, request races,
+background clearing, identity failures and both native request paths.
+These are synthetic contract/controller tests, not browser/device or hosted RLS
+acceptance. Payment rows are still excluded: the reviewed baseline has no
+customer SELECT grant/policy for that table. Do not infer paid/refunded status
+from client-side callbacks or bypass RLS. A reviewed owner-scoped payment
+projection and actual provider Test integration remain prerequisites.

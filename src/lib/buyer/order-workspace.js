@@ -1,4 +1,4 @@
-import { requestBuyerOrders } from './orders-client.js';
+import { requestBuyerOrders, BuyerOrderError } from './orders-client.js';
 
 /** Request cancellation and stale-result protection shared by order UI adapters. */
 export function createOrderWorkspace({ read = requestBuyerOrders, render }) {
@@ -41,4 +41,43 @@ export function createOrderWorkspace({ read = requestBuyerOrders, render }) {
     }
   }
   return { load, dispose() { disposed = true; revision++; active?.abort(); } };
+}
+
+
+// Browser cookies can change between list pages or during a request. Bind
+// each read to a verified principal, not a browser-provided customer scope.
+export function createWebBuyerOrders({getIdentity,read=requestBuyerOrders,render}){
+  let principal=null,epoch=0,disposed=false,workspace;
+  const denied=()=>new BuyerOrderError('Session changed or unavailable.',401);
+  const blank=()=>({phase:'idle',mode:'list',orders:[],detail:null,nextCursor:null});
+  function make(){return createOrderWorkspace({render:state=>{
+    // No previously loaded orders are visible while the cookie identity is uncertain.
+    render(['loading','error'].includes(state.phase)?{...state,orders:[],detail:null}:state);
+  },read:async options=>{
+    const generation=epoch;
+    const current=()=>!disposed&&generation===epoch&&!options.signal?.aborted;
+    async function identity(){
+      try{
+        const user=await getIdentity(options.signal);
+        if(!current()||typeof user?.userId!=='string'||!/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(user.userId))throw denied();
+        return user.userId.toLowerCase();
+      }catch{throw denied();}
+    }
+    try{
+      const before=await identity();
+      if(principal!==null&&principal!==before)throw denied();
+      principal=before;
+      let result;
+      try{result=await read({...options,expectedUserId:before});}
+      catch(error){if(await identity()!==before)throw denied();throw error;}
+      if(await identity()!==before)throw denied();
+      return result;
+    }catch(error){if(current()&&error?.status===401)principal=null;throw error;}
+  }});}
+  workspace=make();
+  return{
+    load:options=>disposed?Promise.resolve():workspace.load(options),
+    clear(){if(disposed)return;epoch++;principal=null;workspace.dispose();workspace=make();render(blank());},
+    dispose(){disposed=true;epoch++;principal=null;workspace.dispose();}
+  };
 }

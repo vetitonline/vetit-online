@@ -7,3 +7,9 @@ export function createOrderWorkspace(options: {
   read?: (options: {orderId?: string; limit?: number; cursor?: string; signal?: AbortSignal}) => Promise<OrderHistory | OrderDetail>;
   render: (state: OrderWorkspaceState) => void;
 }): {load(options?: {orderId?: string; more?: boolean}): Promise<void>; dispose(): void};
+
+export function createWebBuyerOrders(options:{
+  getIdentity:(signal?:AbortSignal)=>Promise<{userId:string}>;
+  read?:(options:{orderId?:string;limit?:number;cursor?:string;signal?:AbortSignal;expectedUserId:string})=>Promise<OrderHistory|OrderDetail>;
+  render:(state:OrderWorkspaceState)=>void;
+}):{load(options?:{orderId?:string;more?:boolean}):Promise<void>;clear():void;dispose():void};

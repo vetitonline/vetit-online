@@ -1,13 +1,14 @@
 import {BuyerOrderError,orderId,normalizeOrderHistoryQuery,normalizeOrderSummary,normalizeOrderItem,normalizeOrderFulfilment} from './order-contract.js';
 export {BuyerOrderError} from './order-contract.js';
-export async function requestBuyerOrders({baseUrl,orderId:detail,limit,cursor,accessToken,signal,fetchImpl=fetch}={}){
+export async function requestBuyerOrders({baseUrl,orderId:detail,limit,cursor,accessToken,expectedUserId,signal,fetchImpl=fetch}={}){
   let url;try{url=new URL(baseUrl||globalThis.location?.origin);if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw Error();}catch{throw new BuyerOrderError('Order API origin is invalid.');}
   url=new URL('/api/buyer/orders',url);
   if(detail!==undefined)url.searchParams.set('orderId',orderId(detail));
   if(limit!==undefined)url.searchParams.set('limit',String(limit));if(cursor!==undefined)url.searchParams.set('cursor',cursor);
   normalizeOrderHistoryQuery(url.searchParams);
   if(accessToken!==undefined&&(typeof accessToken!=='string'||!accessToken||accessToken.length>8192||/\s/.test(accessToken)))throw new BuyerOrderError('Access token is invalid.');
-  let response;try{response=await fetchImpl(url.toString(),{method:'GET',credentials:accessToken?'omit':'same-origin',redirect:'error',cache:'no-store',signal,headers:{accept:'application/json',...(accessToken?{authorization:`Bearer ${accessToken}`}:{})}});}catch{throw new BuyerOrderError('Order history could not be reached.',0);}
+  if(expectedUserId!==undefined)expectedUserId=orderId(expectedUserId);
+  let response;try{response=await fetchImpl(url.toString(),{method:'GET',credentials:accessToken?'omit':'same-origin',redirect:'error',cache:'no-store',signal,headers:{accept:'application/json',...(expectedUserId?{'x-vetit-expected-user':expectedUserId}:{}),...(accessToken?{authorization:`Bearer ${accessToken}`}:{})}});}catch{throw new BuyerOrderError('Order history could not be reached.',0);}
   if(!response.ok)throw new BuyerOrderError(response.status===401?'Sign in to view your orders.':response.status===404?'Order not found.':'Order history is temporarily unavailable.',response.status);
   try{
     const body=await response.json();if(!body||body.apiVersion!==1||body.state!=='available')throw Error();

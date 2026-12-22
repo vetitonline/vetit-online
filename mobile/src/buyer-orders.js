@@ -16,7 +16,7 @@ export function createNativeBuyerOrders({session,apiBaseUrl,testApiOrigin,render
   let timer;
   try{
    const result=await Promise.race([
-    Promise.resolve().then(()=>read({...options,baseUrl,accessToken:auth.accessToken,signal:controller.signal})),
+    Promise.resolve().then(()=>read({...options,baseUrl,accessToken:auth.accessToken,expectedUserId:auth.userId,signal:controller.signal})),
     new Promise((_,reject)=>{timer=setTimeout(()=>{cancel();reject(new BuyerOrderError('Order history timed out.',503));},5000);}),
    ]);
    if(disposed||generation!==epoch||controller.signal.aborted)throw new BuyerOrderError('Session changed.',401);

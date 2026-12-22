@@ -7,6 +7,9 @@ export function createBuyerOrderHistoryHandler({authenticate}){
     try{
       const auth=await authenticate(request,cookies);
       if(auth.state!=='authenticated')return json({state:auth.state==='unavailable'?'unavailable':'unauthorized'},auth.state==='unavailable'?503:401);
+      // The expected identity is only a consistency guard, never an authorization scope.
+      const expected=request.headers.get('x-vetit-expected-user');
+      if(expected!==null&&expected!==auth.user.id)return json({state:'unauthorized'},401);
       const input=normalizeOrderHistoryQuery(url.searchParams);
       let query=auth.supabase.from('orders').select(fields).eq('customer_profile_id',auth.user.id);
       if(input.orderId){

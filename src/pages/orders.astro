@@ -15,7 +15,7 @@ import SiteHeader from '../components/SiteHeader.astro';
   <button class="button button-primary" id="orders-more" type="button" hidden>Load more</button>
 </main></div>
 <script>
-  import { createOrderWorkspace } from '../lib/buyer/order-workspace.js';
+  import { createWebBuyerOrders } from '../lib/buyer/order-workspace.js';
   import type { OrderWorkspaceState } from '../lib/buyer/order-workspace.js';
   import { workspaceCopy, orderStatusLabel, formatWorkspaceMoney } from '../lib/marketplace/workspace-copy.js';
   import {resolveIndianLocale} from '../lib/i18n/locales.js';
@@ -63,12 +63,21 @@ import SiteHeader from '../components/SiteHeader.astro';
     });
     if(truncated) paragraph(content,copy.partial);
   }
-  const workspace = createOrderWorkspace({render});
+  const workspace = createWebBuyerOrders({render,getIdentity:async signal=>{
+    const response=await fetch('/api/moderation-session',{credentials:'same-origin',redirect:'error',cache:'no-store',signal});
+    if(response.redirected||!response.ok)throw Error('Session unavailable.');
+    const body=await response.json();
+    if(body?.apiVersion!==1||body.state!=='available'||typeof body.userId!=='string')throw Error('Session unavailable.');
+    return {userId:body.userId};
+  }});
   get('retry').addEventListener('click', () => void workspace.load({orderId:id, more: !id && Boolean(snapshot.nextCursor)}));
   get('more').addEventListener('click', () => void workspace.load({more:true}));
   language.addEventListener('change', () => { const url = new URL(location.href); url.searchParams.set('lang',language.value); history.replaceState(null,'',url); render(snapshot); });
-  window.addEventListener('pagehide', () => workspace.dispose(), {once:true});
-  void workspace.load({orderId:id});
+  // Clear private data before backgrounding or entering the back/forward cache.
+  window.addEventListener('pagehide', () => workspace.clear());
+  window.addEventListener('pageshow', event => { if(event.persisted&&!document.hidden)void workspace.load({orderId:id}); });
+  document.addEventListener('visibilitychange', () => { if(document.hidden)workspace.clear();else void workspace.load({orderId:id}); });
+  if(!document.hidden)void workspace.load({orderId:id});else workspace.clear();
 </script>
 <style>.order-workspace { max-width: 1000px; } [hidden] {display:none!important;} #orders-content article {margin-block:16px; overflow-wrap:anywhere;} button {margin:12px 12px 12px 0;}</style>
 </body></html>

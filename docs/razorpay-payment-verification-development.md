@@ -448,3 +448,21 @@ are absent in the current execution environment, so the **real combined
 PostgreSQL run was not executed**. No production or hosted Test database
 was changed. To reduce launch risk, run this combined rehearsal and actual
 provider/device acceptance before enabling the customer checkout.
+
+## Feature-branch PostgreSQL CI evidence (22 December 2026)
+
+GitHub Actions run [51058032555](https://github.com/vetitonline/vetit-online/actions/runs/51058032555)
+at commit `28a24d0587ae405fc6e0c1cbc15afd83f7abf350` passed all 68 targeted
+regression tests and the combined real PostgreSQL 16 rehearsal. The runner
+created a fresh loopback cluster, confirmed independent order-session row
+locking, cancellation, refund, and inspected return, then stopped PostgreSQL.
+The first run exposed the server's inet CIDR text representation; using
+`host(inet_server_addr())` preserves the strict IPv4 loopback guard.
+This supersedes the earlier combined-run-not-executed note, not the hosted
+privilege, provider Test or physical device release gates.
+
+The branch-only workflow now also runs the independent inbox race harness in
+its own fresh loopback cluster before the combined rehearsal; neither database
+is reused or reset. The same job includes the shared buyer order-history
+contract tests. No hosted database, credentials, provider network or payment
+activation is involved.

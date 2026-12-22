@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createBuyerOrderHistoryHandler} from '../src/lib/buyer/order-history.js';
 import {BuyerOrderError,encodeOrderCursor,normalizeOrderHistoryQuery} from '../src/lib/buyer/order-contract.js';
 import {requestBuyerOrders} from '../src/lib/buyer/orders-client.js';
-import {createOrderWorkspace} from '../src/lib/buyer/order-workspace.js';
+import {createOrderWorkspace,createWebBuyerOrders} from '../src/lib/buyer/order-workspace.js';
 import {createNativeBuyerOrders} from '../mobile/src/buyer-orders.js';
 const id='10000000-0000-4000-8000-000000000001',other='10000000-0000-4000-8000-000000000002';
 const order={id,market_code:'IN',order_status:'confirmed',currency_code:'INR',subtotal_minor:10000,delivery_minor:100,tax_minor:1800,total_minor:11900,created_at:'2026-10-15T12:00:00.123456+00:00'};
@@ -13,7 +13,7 @@ function setup(results=[],state='authenticated'){
   const calls=[];let authCalls=0;
   const supabase={from(table){const record={table,steps:[]};calls.push(record);const result=results.shift();const query={then(resolve,reject){return Promise.resolve(result).then(resolve,reject);}};for(const method of ['select','eq','order','limit','or','maybeSingle'])query[method]=(...args)=>{record.steps.push([method,...args]);return query;};return query;}};
   const handler=createBuyerOrderHistoryHandler({authenticate:async()=>{authCalls++;return{state,supabase,user:{id:other}};}});
-  return{calls,get authCalls(){return authCalls;},async read(search=''){const url=new URL('http://localhost/api/buyer/orders'+search);return handler({request:new Request(url),cookies:{},url});}};
+  return{calls,get authCalls(){return authCalls;},async read(search='',headers={}){const url=new URL('http://localhost/api/buyer/orders'+search);return handler({request:new Request(url,{headers}),cookies:{},url});}};
 }
 test('authentication gates all queries, including malformed input',async()=>{
   for(const state of ['unauthenticated','unavailable']){const s=setup([],state);const r=await s.read('?limit=bad');assert.equal(r.status,state==='unavailable'?503:401);assert.equal(s.calls.length,0);}
@@ -122,5 +122,73 @@ test('web and native order workspaces clear detail and report an error instead o
       assert.deepEqual(states.at(-1).orders,[],platform);
       assert.equal(JSON.stringify(states).includes('synthetic-token'),false);
     }finally{workspace.dispose();}
+  }
+});
+
+
+test('expected identity is a consistency guard, not a caller-controlled database scope',async()=>{
+  const rejected=setup();
+  assert.equal((await rejected.read('?orderId='+id,{'x-vetit-expected-user':id})).status,401);
+  assert.equal(rejected.calls.length,0);
+  const matched=setup([{data:[],error:null}]);
+  await requestBuyerOrders({baseUrl:'http://localhost',expectedUserId:other,fetchImpl:async(url,options)=>{
+    assert.equal(options.headers['x-vetit-expected-user'],other);
+    return matched.read(new URL(url).search,options.headers);
+  }});
+  assert.ok(matched.calls[0].steps.some(x=>x[0]==='eq'&&x[1]==='customer_profile_id'&&x[2]===other));
+});
+
+test('web order pagination cannot mix accounts or show previous private records while verifying',async()=>{
+  let owner=id;const states=[],calls=[];
+  const cursor=encodeOrderCursor(order);
+  const host=createWebBuyerOrders({getIdentity:async()=>({userId:owner}),render:s=>states.push(s),
+    read:async options=>{calls.push(options);return {orders:[order],nextCursor:cursor};}});
+  try{
+    await host.load();assert.equal(states.at(-1).phase,'ready');
+    owner=other;
+    const pending=host.load({more:true});assert.deepEqual(states.at(-1).orders,[]);
+    await pending;assert.equal(states.at(-1).phase,'signin');
+    assert.deepEqual(states.at(-1).orders,[]);assert.equal(states.at(-1).nextCursor,null);
+    assert.equal(calls.length,1);
+    await host.load();assert.equal(calls[1].expectedUserId,other);
+  }finally{host.dispose();}
+});
+
+test('web order results are discarded on mid-request account change or backgrounding',async()=>{
+  let owner=id,finish,started;const states=[];
+  const host=createWebBuyerOrders({getIdentity:async()=>({userId:owner}),render:s=>states.push(s),
+    read:()=>new Promise(resolve=>{finish=resolve;started?.();})});
+  try{
+    for(const background of [false,true]){
+      const ready=new Promise(resolve=>{started=resolve;});
+      const pending=host.load({orderId:id});await ready;
+      if(background)host.clear();else owner=other;
+      finish({order,items:[item],fulfilments:[],truncated:false});await pending;
+      assert.equal(states.at(-1).phase,background?'idle':'signin');assert.equal(states.at(-1).detail,null);
+    }
+  }finally{host.dispose();}
+});
+
+test('web identity failure during pagination discards the previous private rows',async()=>{
+  let unavailable=false;const states=[];
+  const host=createWebBuyerOrders({getIdentity:async()=>{if(unavailable)throw Error('offline');return {userId:id};},
+    render:s=>states.push(s),read:async()=>({orders:[order],nextCursor:encodeOrderCursor(order)})});
+  try{await host.load();unavailable=true;await host.load({more:true});assert.equal(states.at(-1).phase,'signin');
+    assert.deepEqual(states.at(-1).orders,[]);assert.equal(states.at(-1).nextCursor,null);
+  }finally{host.dispose();}
+});
+
+test('both native clients bind verified identity to the server request',async()=>{
+  const baseUrl='http://localhost:4321';
+  for(const platform of ['ios','android']){
+    const states=[],session={snapshot:()=>({userId:other}),getSession:async()=>({userId:other,accessToken:'synthetic-token'}),subscribe:()=>()=>{}};
+    const handler=setup([{data:[],error:null}]);
+    const host=createNativeBuyerOrders({session,apiBaseUrl:baseUrl,testApiOrigin:baseUrl,render:s=>states.push(s),
+      read:options=>requestBuyerOrders({...options,fetchImpl:async(url,request)=>{
+        assert.equal(request.headers['x-vetit-expected-user'],other,platform);
+        assert.equal(request.headers.authorization,'Bearer synthetic-token');
+        return handler.read(new URL(url).search,request.headers);
+      }})});
+    try{await host.load();assert.equal(states.at(-1).phase,'empty');}finally{host.dispose();}
   }
 });
