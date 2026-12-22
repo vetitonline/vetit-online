@@ -1,0 +1,69 @@
+name: Isolated payment commerce rehearsal
+
+on:
+  push:
+    branches:
+      - codex/development-readiness-2026-10-21
+    paths:
+      - '.github/workflows/payment-commerce-rehearsal.yml'
+      - 'docs/offline/payment-*'
+      - 'docs/offline/authoritative-inventory.sql'
+      - 'docs/offline/authoritative-reservations.sql'
+      - 'src/lib/payments/**'
+      - 'src/lib/commerce/payable-checkout.server.js'
+      - 'src/lib/buyer/address-edit.js'
+      - 'src/lib/buyer/validation.js'
+      - 'tests/payment-inbox-durability.test.mjs'
+      - 'tests/payable-checkout.test.mjs'
+      - 'tests/razorpay-payment-foundation.test.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: isolated-payment-commerce-rehearsal
+  cancel-in-progress: true
+
+jobs:
+  commerce:
+    if: github.ref == 'refs/heads/codex/development-readiness-2026-10-21'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check out exact branch commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Offline regression and fixture checks
+        run: |
+          node --test tests/payment-inbox-durability.test.mjs tests/payable-checkout.test.mjs tests/razorpay-payment-foundation.test.mjs
+          node docs/offline/payment-commerce-rehearsal.mjs --check-fixtures
+          node docs/offline/payment-inbox-race.mjs --check-fixture
+      - name: Install isolated PostgreSQL test driver
+        run: |
+          set -euo pipefail
+          test ! -e node_modules
+          npm install --prefix "$RUNNER_TEMP/vetit-pg" --ignore-scripts --no-audit --no-fund --no-save --package-lock=false pg@8.16.3
+          ln -s "$RUNNER_TEMP/vetit-pg/node_modules" node_modules
+      - name: Fresh loopback PostgreSQL and combined rehearsal
+        shell: bash
+        run: |
+          set -euo pipefail
+          pg_bin="$(pg_config --bindir)"
+          test -x "$pg_bin/initdb"
+          test -x "$pg_bin/pg_ctl"
+          cluster="$(mktemp -d "$RUNNER_TEMP/vetit-commerce-db.XXXXXX")"
+          export VETIT_PAYMENT_SCRATCH_PASSWORD="$(openssl rand -hex 24)"
+          pwfile="$cluster/password"
+          umask 077
+          printf '%s\n' "$VETIT_PAYMENT_SCRATCH_PASSWORD" > "$pwfile"
+          "$pg_bin/initdb" -D "$cluster/data" --username=vetit_test --auth-local=trust --auth-host=scram-sha-256 --pwfile="$pwfile"
+          "$pg_bin/pg_ctl" -D "$cluster/data" -l "$cluster/postgres.log" -o "-h 127.0.0.1 -p 53672 -k $cluster" -w start
+          trap '"$pg_bin/pg_ctl" -D "$cluster/data" -m fast -w stop' EXIT
+          PGPASSWORD="$VETIT_PAYMENT_SCRATCH_PASSWORD" "$pg_bin/createdb" -h 127.0.0.1 -p 53672 -U vetit_test vetit_payment_inbox_scratch
+          node docs/offline/payment-commerce-rehearsal.mjs
