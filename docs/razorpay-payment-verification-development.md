@@ -399,3 +399,52 @@ allocate actual shipment items. Actual allocation, staff authorization,
 approved return policies, provider Test lifecycle, PostgreSQL concurrency
 and real acceptance remain launch gates. No hosted mutation or actual
 refund/physical inspection occurred.
+
+## Combined PostgreSQL commerce rehearsal and shipment allocation
+
+The paid Test transaction now creates immutable fulfilment item allocations
+for each order item's seller and quantity, in the same transaction as stock,
+order, payment, receipt and pending fulfilment. The baseline column
+`quantity_shipped` represents the planned allocation until a guarded seller
+shipment transition; it is counted as delivered only after delivery evidence.
+This removes the previous gap where a synthetic order could not pass the
+existing shipment allocation prerequisite. Return regression now reads the
+allocation created by the actual paid-order adapter, not a fabricated row.
+
+The combined real-PostgreSQL rehearsal is
+`node docs/offline/payment-commerce-rehearsal.mjs`. It requires an **empty,
+dedicated local PostgreSQL 15+ database** named
+`vetit_payment_inbox_scratch`, user `vetit_test`, fixed loopback port 53672,
+the `pg` dependency and dedicated password in
+`VETIT_PAYMENT_SCRATCH_PASSWORD`. It verifies loopback/server/database
+identity and refuses any existing private schema or public relation. It never
+resets/drops data, uses no hosted credentials and leaves the synthetic
+database intact for review. Use a new empty disposable instance for another
+run, not a reset. Do not run the older inbox-only rehearsal first on this
+same database. Dependency-free verification:
+`node docs/offline/payment-commerce-rehearsal.mjs --check-fixtures`.
+
+The combined harness applies a minimal PostgreSQL commerce projection and
+reuses the existing authoritative inventory and hold SQL unchanged, then
+installs each guarded payment fixture in dependency order. It includes
+transaction-bound SQL readers for the held checkout, exact address revision,
+persisted reviewed charge quote, and current catalogue eligibility/price
+under locks. It calls the real reservation function and server adapters.
+It is designed to demonstrate an independent-session capture-row lock race
+using PostgreSQL activity, identical order receipt after retry, correct
+seller allocation, full cancellation refund and restoration, partial
+delivered-item refund and inspected restoration. Provider responses, charge
+policy, physical delivery/inspection and actor are synthetic; seller status
+transitions are not tested through the actual API here. The minimal baseline
+does not reproduce hosted triggers, full RLS or grants, or replace a verified
+staging database. The eventual catalogue parent-lock coverage and least
+privilege still need real integration verification.
+
+Local results: all 68 targeted SQLite-rehearsal tests pass, including an
+allocation failure that rolls back stock, orders, payment and fulfilments;
+combined fixture ordering/guard and JS syntax checks pass without SQL
+execution. PostgreSQL server, psql, container runtime and pg dependency
+are absent in the current execution environment, so the **real combined
+PostgreSQL run was not executed**. No production or hosted Test database
+was changed. To reduce launch risk, run this combined rehearsal and actual
+provider/device acceptance before enabling the customer checkout.

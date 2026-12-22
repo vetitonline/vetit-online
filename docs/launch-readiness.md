@@ -159,3 +159,12 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   permits original stock restoration. 67 targeted local tests passed.
   Actual shipment allocation, return authorization/inspection policy,
   PostgreSQL integration and provider/device acceptance remain open.
+
+- Paid Test orders now create exact per-seller fulfilment item allocations
+  atomically. The existing return test reads those allocations; failure rolls
+  back all commerce records. 68 local tests pass. The guarded combined
+  PostgreSQL rehearsal now joins authoritative reservation, reviewed checkout,
+  capture, order, cancellation/refund and delivered return using locked SQL
+  readers. Its fixture checks passed, but real PostgreSQL/pg are unavailable
+  in this environment; database, privileges, provider and device acceptance
+  remain unverified. No hosted changes.

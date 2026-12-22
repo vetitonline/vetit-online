@@ -105,6 +105,7 @@ export function createPaidTestOrder({pool,enabled=false,databaseMode,environment
     subtotal_minor,delivery_minor,tax_minor,total_minor,delivery_address_snapshot)
     values($1,$2,'IN','confirmed','INR',$3,$4,$5,$6,$7) returning id`,
     [orderId,binding.buyer_id,checkout.subtotalMinor,checkout.deliveryMinor,checkout.taxMinor,checkout.totalMinor,JSON.stringify(addressSnapshot)]);
+   const itemAllocations=[];
    for(const l of request.lines){
     const x=byId.get(l.inventoryId),itemId=randomUUID();
     await write(client,`update public.inventory_levels set quantity_reserved=quantity_reserved-$4,quantity_on_hand=quantity_on_hand-$4,updated_at=clock_timestamp()
@@ -112,13 +113,22 @@ export function createPaidTestOrder({pool,enabled=false,databaseMode,environment
      and quantity_reserved>=$4 and quantity_on_hand>=$4 returning id`,[l.inventoryId,l.sellerId,l.variantId,l.quantity]);
     await write(client,`insert into public.order_items(id,order_id,listing_id,business_id,product_variant_id,title_snapshot,seller_sku_snapshot,quantity,unit_price_minor,currency_code)
      values($1,$2,$3,$4,$5,$6,$7,$8,$9,'INR') returning id`,[itemId,orderId,l.listingId,l.sellerId,l.variantId,x.title,x.sellerSku,l.quantity,l.unitMinor]);
+    itemAllocations.push({itemId,sellerId:l.sellerId,quantity:l.quantity});
     await write(client,`insert into public.inventory_movements(id,inventory_level_id,product_variant_id,actor_profile_id,related_order_item_id,quantity_change,reason)
      values($1,$2,$3,$4,$5,$6,'synthetic_paid_test_order') returning id`,[randomUUID(),l.inventoryId,l.variantId,binding.buyer_id,itemId,-l.quantity]);
    }
    await write(client,`insert into public.payments(id,order_id,customer_profile_id,provider,provider_payment_reference,status,amount_minor,currency_code)
     values($1,$2,$3,'razorpay',$4,'captured',$5,'INR') returning id`,[randomUUID(),orderId,binding.buyer_id,capture.payment_id,checkout.totalMinor]);
-   for(const sellerId of request.sellerIds)await write(client,`insert into public.fulfilments(id,order_id,business_id,status)
-    values($1,$2,$3,'pending') returning id`,[randomUUID(),orderId,sellerId]);
+   for(const sellerId of request.sellerIds){
+    const fulfilmentId=randomUUID();
+    await write(client,`insert into public.fulfilments(id,order_id,business_id,status)
+     values($1,$2,$3,'pending') returning id`,[fulfilmentId,orderId,sellerId]);
+    // quantity_shipped is the baseline's pre-shipment allocation column;
+    // it counts as shipped only after the existing guarded status transition.
+    for(const allocation of itemAllocations.filter(x=>x.sellerId===sellerId))
+     await write(client,`insert into public.fulfilment_items(id,fulfilment_id,order_item_id,quantity_shipped)
+      values($1,$2,$3,$4) returning id`,[randomUUID(),fulfilmentId,allocation.itemId,allocation.quantity]);
+   }
    const completedAt=await now(client);if(completedAt>=checkout.expiresAtMs)fail();
    await write(client,`update vetit_stock.authoritative_holds set consumed_order_id=$3 where attempt=$1 and buyer=$2
     and released_at is null and consumed_order_id is null returning attempt`,[binding.hold_attempt,binding.buyer_id,orderId]);

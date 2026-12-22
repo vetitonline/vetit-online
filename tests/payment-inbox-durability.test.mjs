@@ -296,7 +296,7 @@ create table payments(id text primary key,order_id text not null references orde
  provider text not null,provider_payment_reference text not null,status text not null,amount_minor integer not null,currency_code text not null,
  updated_at text,unique(provider,provider_payment_reference));
 create table fulfilments(id text primary key,order_id text not null references orders(id),business_id text not null,status text not null,carrier text,tracking_reference text,shipped_at text,delivered_at text,updated_at text,unique(order_id,business_id));
-create table fulfilment_items(id text primary key,fulfilment_id text not null references fulfilments(id),order_item_id text not null references order_items(id),quantity_shipped integer not null check(quantity_shipped>0),unique(fulfilment_id,order_item_id));
+create table fulfilment_items(id text primary key,fulfilment_id text not null references fulfilments(id) on delete cascade,order_item_id text not null references order_items(id),quantity_shipped integer not null check(quantity_shipped>0),unique(fulfilment_id,order_item_id));
 create table fulfilment_events(id text primary key,fulfilment_id text not null references fulfilments(id),actor_profile_id text not null,previous_status text not null,new_status text not null);
 `;
 const uid=n=>String(n).padStart(8,'0')+'-0000-0000-0000-000000000000';
@@ -338,7 +338,7 @@ async function paidOrderFixture(t,{capture=true}={}){
   setCatalogue:v=>{catalogue=v;},onLookup:v=>{lookupAction=v;}};
 }
 function noOrder(d){
- for(const table of ['orders','order_items','payments','fulfilments','inventory_movements','order_receipts'])assert.equal(count(d.db,table),0,table);
+ for(const table of ['orders','order_items','payments','fulfilments','fulfilment_items','inventory_movements','order_receipts'])assert.equal(count(d.db,table),0,table);
  assert.equal(d.db.prepare('select consumed_order_id from authoritative_holds').get().consumed_order_id,null);
 }
 test('one verified capture yields one complete Test order, stock decrement, ledger and fulfilment per seller',async t=>{
@@ -351,7 +351,7 @@ test('one verified capture yields one complete Test order, stock decrement, ledg
  assert.equal(order.subtotal_minor,140000);assert.equal(order.delivery_minor,8000);assert.equal(order.tax_minor,2000);
  assert.equal(JSON.parse(order.delivery_address_snapshot).revision,f.input.selection.revision);
  assert.equal(count(f.d.db,'order_items'),2);assert.equal(count(f.d.db,'inventory_movements'),2);
- assert.equal(count(f.d.db,'fulfilments'),2);assert.equal(count(f.d.db,'payments'),1);assert.equal(count(f.d.db,'order_receipts'),1);
+ assert.equal(count(f.d.db,'fulfilments'),2);assert.equal(count(f.d.db,'fulfilment_items'),2);assert.equal(count(f.d.db,'payments'),1);assert.equal(count(f.d.db,'order_receipts'),1);
  assert.equal(f.d.db.prepare('select amount_minor from payments').get().amount_minor,150000);
  assert.deepEqual(f.d.db.prepare('select quantity_on_hand,quantity_reserved from inventory_levels order by id').all().map(x=>({...x})),
   [{quantity_on_hand:8,quantity_reserved:0},{quantity_on_hand:9,quantity_reserved:0}]);
@@ -615,7 +615,7 @@ async function returnFixture(t){
  const line=f.d.db.prepare('select * from order_items where business_id=?').get(uid(40));
  const fulfilment=f.d.db.prepare('select id from fulfilments where business_id=?').get(uid(40));
  f.d.db.prepare("update fulfilments set status='delivered',shipped_at='shipped',delivered_at='delivered' where id=?").run(fulfilment.id);
- f.d.db.prepare('insert into fulfilment_items values(?,?,?,?)').run(uid(91),fulfilment.id,line.id,line.quantity);
+ assert.equal(f.d.db.prepare('select quantity_shipped from fulfilment_items where fulfilment_id=? and order_item_id=?').get(fulfilment.id,line.id).quantity_shipped,line.quantity);
  let policy={classification:'sealed_nonregulated_goods',restockAllowed:true,revision:'synthetic-policy-v1'};
  const opts={...config,pool:f.d.pool,readLockedRestockPolicy:async(client,key)=>{assert.ok(client.query);assert.equal(key.orderItemId,line.id);return policy;}};
  const returns=createTestProductReturn(opts),key={providerOrderId,orderItemId:line.id,requestId:uid(80)};
@@ -700,4 +700,16 @@ test('changed restock policy and commit interruption prevent incorrect inventory
  f.d.fail();await assert.rejects(f.complete());assert.equal(count(f.d.db,'inventory_movements'),2);
  assert.equal(f.d.db.prepare('select state from return_requests').get().state,'inspected');
  f.d.loseAck();await assert.rejects(f.complete());assert.equal((await f.complete()).state,'already_completed');assert.equal(count(f.d.db,'inventory_movements'),3);
+});
+
+test('paid order allocates exact quantities to each seller fulfilment; allocation failure rolls back all writes',async t=>{
+ const f=await paidOrderFixture(t);
+ f.d.db.exec("create trigger synthetic_allocation_failure before insert on fulfilment_items when new.quantity_shipped=1 begin select raise(abort,'allocation failure'); end;");
+ await assert.rejects(f.order.confirm(providerOrderId));noOrder(f.d);
+ assert.deepEqual(stockState(f.d),[{quantity_on_hand:10,quantity_reserved:2},{quantity_on_hand:10,quantity_reserved:1}]);
+ f.d.db.exec('drop trigger synthetic_allocation_failure');
+ await f.order.confirm(providerOrderId);
+ const rows=f.d.db.prepare('select f.business_id seller,oi.business_id item_seller,fi.quantity_shipped allocated,oi.quantity quantity from fulfilment_items fi join fulfilments f on f.id=fi.fulfilment_id join order_items oi on oi.id=fi.order_item_id order by f.business_id').all();
+ assert.equal(rows.length,2);assert.ok(rows.every(r=>r.seller===r.item_seller&&r.allocated===r.quantity));
+ assert.deepEqual(rows.map(r=>r.allocated),[2,1]);
 });

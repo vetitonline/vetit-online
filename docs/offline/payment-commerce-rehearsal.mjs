@@ -1,0 +1,146 @@
+// Real PostgreSQL combined adapter rehearsal. No reset, no remote endpoint,
+// no actual provider calls. Only a fresh dedicated local PostgreSQL 15+ DB.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createHmac,randomUUID} from 'node:crypto';
+import {createPostgresTestPaymentInbox} from '../../src/lib/payments/payment-inbox-postgres.server.js';
+import {acceptRazorpayTestEvent} from '../../src/lib/payments/webhook-intake.server.js';
+import {assessRecordedRazorpayEvent} from '../../src/lib/payments/payment-event-worker.server.js';
+import {createTestCheckoutBinding} from '../../src/lib/payments/payment-checkout-binding.server.js';
+import {createPaidTestOrder} from '../../src/lib/payments/paid-test-order.server.js';
+import {createTestRefundLedger} from '../../src/lib/payments/test-refund-ledger.server.js';
+import {createTestCancellation} from '../../src/lib/payments/test-cancellation.server.js';
+import {createTestProductReturn} from '../../src/lib/payments/test-product-return.server.js';
+import {preparePayableChargeRequest} from '../../src/lib/commerce/payable-checkout.server.js';
+import {readReview,readCatalogue,createLockedCheckout} from './payment-commerce-readers.mjs';
+
+const names=['payment-commerce-baseline.sql','authoritative-inventory.sql','authoritative-reservations.sql','payment-event-inbox.sql',
+ 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql'];
+const sql=names.map(name=>readFileSync(new URL(name,import.meta.url),'utf8'));
+for(const [i,name] of names.entries()){
+ if(name.startsWith('payment-'))assert.ok(sql[i].indexOf("current_database() <> 'vetit_payment_inbox_scratch'")>=0);
+ assert.ok(!/^\s*\\/m.test(sql[i]),'Unexpanded psql directive');
+ assert.ok(!/\b(?:drop\s+(?:schema|table|database)|truncate\s+table)\b/i.test(sql[i]),'Destructive fixture not permitted');
+}
+const args=process.argv.slice(2);
+if(args.length===1&&args[0]==='--check-fixtures')console.log('Combined fixture order and guards checked; no SQL executed.');
+else if(args.length)throw Error('Usage: node docs/offline/payment-commerce-rehearsal.mjs [--check-fixtures]');
+else await run();
+
+async function run(){
+ const password=process.env.VETIT_PAYMENT_SCRATCH_PASSWORD;
+ if(!password)throw Error('Set the dedicated disposable local password');
+ const {default:pg}=await import('pg');
+ const pool=new pg.Pool({host:'127.0.0.1',port:53672,user:'vetit_test',password,database:'vetit_payment_inbox_scratch',
+  max:6,connectionTimeoutMillis:3000,statement_timeout:10000,application_name:'vetit_combined_scratch'});
+ const accountId='acc_CombinedTest',scope={provider:'razorpay',environment:'test',accountId};
+ const secret=Buffer.alloc(32,7),webhookSecret='synthetic-combined-webhook-secret';
+ const cfg={enabled:true,databaseMode:'disposable-test',environment:'test',accountId,pool};
+ const payments=new Map(),refunds=new Map();
+ const lookup={payment:async id=>payments.get(id),refund:async(paymentId,id)=>{const r=refunds.get(id);assert.equal(r?.paymentId,paymentId);return r;}};
+ const inbox=createPostgresTestPaymentInbox(cfg);
+ const binding=createTestCheckoutBinding({...cfg,readLockedCheckout:createLockedCheckout(secret),lookup});
+ const order=createPaidTestOrder({...cfg,secret,lookup,readLockedReview:readReview,readLockedCatalogue:readCatalogue});
+ const refundLedger=createTestRefundLedger({...cfg,lookup});
+ const cancellation=createTestCancellation(cfg);
+ const returns=createTestProductReturn({...cfg,readLockedRestockPolicy:async()=>({classification:'sealed_nonregulated_goods',restockAllowed:true,revision:'synthetic-v1'})});
+ const q=(sql,params=[])=>pool.query(sql,params);
+ const row=async(sql,params=[])=> (await q(sql,params)).rows[0];
+ async function deliver(event,payload,eventId){
+  const rawBody=Buffer.from(JSON.stringify({entity:'event',account_id:accountId,event,created_at:Math.floor(Date.now()/1000),payload}));
+  const delivery={rawBody,eventId,signature:createHmac('sha256',webhookSecret).update(rawBody).digest('hex')};
+  await acceptRazorpayTestEvent({configuration:{environment:'test',accountId,secret:webhookSecret},delivery,inbox});
+  const claim=await inbox.claim();assert.ok(claim);
+  const result=await assessRecordedRazorpayEvent({event:claim.event,readOrder:binding.readOrder,readRefund:refundLedger.readRefund,lookup});
+  await inbox.finish(claim,result);return {result,digest:claim.event.bodyDigest};
+ }
+ const category=randomUUID(),actor=randomUUID();
+ async function seed(suffix){
+  const buyerId=randomUUID(),addressId=randomUUID(),holdAttempt=randomUUID(),sellerId=randomUUID(),listingId=randomUUID(),variantId=randomUUID(),sku=randomUUID();
+  const providerOrderId='order_'+suffix,paymentId='pay_'+suffix,revision='2026-12-22T10:00:00.123456Z';
+  await q('insert into public.profiles values($1)',[buyerId]);
+  await q("insert into public.businesses values($1,true,null,'verified')",[sellerId]);
+  await q("insert into public.listings values($1,$2,'Synthetic product','product','published',null,$3)",[listingId,sellerId,category]);
+  await q("insert into public.listing_markets values($1,'IN','available','approved')",[listingId]);
+  await q("insert into public.product_variants values($1,$2,true,'SYNTHETIC')",[variantId,listingId]);
+  await q('insert into public.inventory_levels(id,business_id,product_variant_id,quantity_on_hand,quantity_reserved) values($1,$2,$3,10,0)',[sku,sellerId,variantId]);
+  await q("insert into public.listing_prices(listing_id,product_variant_id,market_code,currency_code,status,valid_from,amount_minor) values($1,$2,'IN','INR','active',now()-interval '1 day',50000)",[listingId,variantId]);
+  await q("insert into public.addresses(id,profile_id,updated_at,recipient_name,address_line1,city,state_region,postal_code,country_code) values($1,$2,$3,'Synthetic Buyer','Synthetic Test Street','Chennai','Tamil Nadu','600001','IN')",[addressId,buyerId,revision]);
+  const acceptedQuote={[sku]:{listing:listingId,variant:variantId,seller:sellerId,qty:2,unitPaise:50000}};
+  const h=await row('select vetit_stock.reserve_authoritative($1,$2,$3) as expires_at',[holdAttempt,buyerId,JSON.stringify(acceptedQuote)]);
+  const expiresAtMs=h.expires_at.getTime(),nowMs=Date.now();
+  const input={environment:'test',secret,buyerId,nowMs,hold:{attempt:holdAttempt,buyer:buyerId,acceptedQuote,expiresAtMs,releasedAt:null,consumedOrderId:null},
+   selection:{id:addressId,revision},address:{id:addressId,ownerId:buyerId,updatedAt:revision,countryCode:'IN',recipientName:'Synthetic Buyer',
+    addressLine1:'Synthetic Test Street',city:'Chennai',stateRegion:'Tamil Nadu',postalCode:'600001'}};
+  const request=preparePayableChargeRequest(input);
+  const charges={state:'charges_reviewed',environment:'test',marketCode:'IN',currency:'INR',requestDigest:request.requestDigest,quoteId:'Synthetic'+suffix,
+   policyVersion:'synthetic-v1',expiresAtMs:expiresAtMs-1000,delivery:[{sellerId,serviceable:true,amountBasis:'all_in',amountMinor:4000}],
+   tax:[{inventoryId:sku,treatment:'additional',additionalTaxMinor:1000}]};
+  await q('insert into vetit_stock.reviewed_checkouts values($1,$2,$3,$4,$5)',[holdAttempt,buyerId,addressId,revision,JSON.stringify(charges)]);
+  assert.equal((await binding.bind({holdAttempt,buyerId,providerOrder:{...scope,id:providerOrderId,status:'created',currency:'INR',amountMinor:105000}})).state,'bound');
+  payments.set(paymentId,{...scope,id:paymentId,orderId:providerOrderId,currency:'INR',status:'captured',captured:true,amountMinor:105000,amountRefundedMinor:0});
+  const captured=await deliver('payment.captured',{payment:{entity:{entity:'payment',id:paymentId,order_id:providerOrderId,amount:105000,currency:'INR',status:'captured',captured:true}}},'evt_capture_'+suffix);
+  assert.equal(captured.result.decision,'capture_candidate');assert.equal((await binding.recordCapture(captured.digest)).state,'capture_recorded_pending_order');
+  return {providerOrderId,paymentId,sku,sellerId,holdAttempt};
+ }
+ async function recordRefund(s,requestId,reason,amount,suffix){
+  assert.equal((await refundLedger.reserve({providerOrderId:s.providerOrderId,requestId,reason,amountMinor:amount})).state,'reserved');
+  const id='rfnd_'+suffix;refunds.set(id,{...scope,id,paymentId:s.paymentId,currency:'INR',amountMinor:amount,status:'processed'});
+  assert.equal((await refundLedger.bindProviderRefund({requestId,providerRefundId:id})).state,'bound');
+  const e=await deliver('refund.processed',{refund:{entity:{entity:'refund',id,payment_id:s.paymentId,amount,currency:'INR',status:'processed'}}},'evt_refund_'+suffix);
+  assert.equal(e.result.decision,'refund_candidate');
+  const p=payments.get(s.paymentId);p.amountRefundedMinor+=amount;if(p.amountRefundedMinor===p.amountMinor)p.status='refunded';
+  return refundLedger.recordRefund(e.digest);
+ }
+ const stock=async sku=>row('select quantity_on_hand,quantity_reserved from public.inventory_levels where id=$1',[sku]);
+ let locker,waiting=[];
+ try{
+  const identity=await row("select current_database() name,inet_server_addr()::text address,current_setting('server_version_num')::int version");
+  assert.equal(identity.name,'vetit_payment_inbox_scratch');assert.equal(identity.address,'127.0.0.1');assert.ok(identity.version>=150000,'PostgreSQL 15+ required');
+  const existing=await row("select count(*)::int n from pg_namespace where nspname in ('vetit_stock','vetit_payments')");
+  const tables=await row("select count(*)::int n from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p','v','m','f','S')");
+  if(existing.n||tables.n)throw Error('Fresh local scratch database required; no reset performed');
+  for(const fixture of sql)await q(fixture);
+  await q('alter table vetit_stock.authoritative_holds add foreign key(consumed_order_id) references public.orders(id)');
+  await q("insert into public.markets values('IN','INR','active')");
+  await q("insert into public.categories values($1,'product','active')",[category]);await q('insert into public.profiles values($1)',[actor]);
+  const a=await seed('Cancel');
+  // Prove two independent pooled sessions wait for the capture row, then converge.
+  locker=await pool.connect();await locker.query('begin');
+  await locker.query('select * from vetit_payments.capture_evidence where provider_order_id=$1 for update',[a.providerOrderId]);
+  waiting=[order.confirm(a.providerOrderId),order.confirm(a.providerOrderId)];
+  // Attach rejection handlers immediately; a timeout must not become unhandled.
+  const both=Promise.all(waiting);both.catch(()=>{});
+  const deadline=Date.now()+3000;
+  while((await row("select count(*)::int n from pg_stat_activity where application_name='vetit_combined_scratch' and wait_event_type='Lock'")).n<2){
+   if(Date.now()>deadline)throw Error('Expected independent order sessions to wait on capture row');
+   await new Promise(resolve=>setTimeout(resolve,25));
+  }
+  await locker.query('commit');locker.release();locker=null;
+  const results=await both;waiting=[];
+  assert.deepEqual(results.map(x=>x.state).sort(),['already_confirmed','confirmed_test_order']);assert.equal(results[0].orderId,results[1].orderId);
+  const orderId=results[0].orderId;
+  assert.equal((await row('select count(*)::int n from public.fulfilment_items fi join public.fulfilments f on f.id=fi.fulfilment_id where f.order_id=$1',[orderId])).n,1);
+  assert.deepEqual(await stock(a.sku),{quantity_on_hand:8,quantity_reserved:0});
+  const requestId=randomUUID(),cancelKey={providerOrderId:a.providerOrderId,requestId};
+  assert.equal((await cancellation.freeze({...cancelKey,actorId:actor})).state,'cancelled_awaiting_refund');
+  assert.equal((await recordRefund(a,requestId,'customer_cancellation',105000,'Cancel')).state,'full_refund_recorded');
+  assert.equal((await cancellation.restore(cancelKey)).state,'cancelled_refunded_stock_restored');
+  assert.equal((await cancellation.restore(cancelKey)).state,'already_restored');assert.deepEqual(await stock(a.sku),{quantity_on_hand:10,quantity_reserved:0});
+  const b=await seed('Return'),placed=await order.confirm(b.providerOrderId);
+  assert.equal(placed.state,'confirmed_test_order');
+  // Synthetic delivery observation, not the actual seller endpoint.
+  await q("update public.fulfilments set status='delivered',carrier='Synthetic carrier',tracking_reference='SYNTHETIC',shipped_at=now(),delivered_at=now() where order_id=$1",[placed.orderId]);
+  const item=await row('select id from public.order_items where order_id=$1',[placed.orderId]);
+  const key={providerOrderId:b.providerOrderId,orderItemId:item.id,requestId:randomUUID()};
+  assert.equal((await returns.approve({...key,actorId:actor,quantity:1,refundMinor:50000})).state,'return_approved');
+  assert.equal((await returns.inspect({...key,actorId:actor,inspectionId:randomUUID(),receivedQuantity:1,disposition:'restock',policyRevision:'synthetic-v1'})).state,'return_inspected');
+  assert.equal((await recordRefund(b,key.requestId,'return_approved',50000,'Return')).state,'partial_refund_recorded');
+  assert.equal((await returns.complete(key)).state,'returned_stock_restored');assert.equal((await returns.complete(key)).state,'already_completed');
+  assert.deepEqual(await stock(b.sku),{quantity_on_hand:9,quantity_reserved:0});
+  console.log('Combined PostgreSQL synthetic capture/order lock race, cancellation, refund and inspected return passed.');
+ }finally{
+  if(locker){try{await locker.query('rollback');}finally{locker.release(true);}}
+  await Promise.allSettled(waiting);await pool.end();
+ }
+}
