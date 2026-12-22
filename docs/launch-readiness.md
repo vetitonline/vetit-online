@@ -121,3 +121,12 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   authoritative checkout reader, final delivery/tax quote, actual Test provider
   order creation, paid-order/stock transaction, refund handling and device
   acceptance remain open. No live payments or deployment.
+
+- 22 December: server-only payable calculation projects a trusted stock hold
+  and exact selected address revision, requires reviewed per-seller delivery
+  and per-line tax treatment, and binds the charge and checkout snapshots
+  with keyed digests. 42 local payment/checkout tests passed, including the
+  calculated-total-to-capture-evidence transaction rehearsal. Actual charge
+  policy/engine, locked database reader, atomic stock/order completion,
+  sandbox integration and device validation remain open. No customer checkout
+  or live payment is enabled.

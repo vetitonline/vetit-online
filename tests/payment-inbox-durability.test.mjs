@@ -237,3 +237,37 @@ test('SQL constraints enforce exact binding amount and prevent unbound or duplic
  assert.throws(()=>insert.run('razorpay','test',accountId,'order_Other',paymentId,digest,150000,1000));
  assert.equal(count(f.d.db,'capture_evidence'),1);
 });
+
+test('calculated server checkout binds to an actual inbox candidate and rejects a changed charge quote',async t=>{
+ const {preparePayableChargeRequest,finalizePayableCheckout}=await import('../src/lib/commerce/payable-checkout.server.js');
+ const f=bindingFixture(t);
+ const addressId='44444444-4444-4444-4444-444444444444',revision='2026-12-22T10:00:00.123456Z';
+ const sku='55555555-5555-5555-5555-555555555555',seller='66666666-6666-6666-6666-666666666666';
+ const input={environment:'test',secret:Buffer.alloc(32,7),nowMs:f.d.clock.value,buyerId,selection:{id:addressId,revision},
+  hold:{attempt:holdAttempt,buyer:buyerId,expiresAtMs:6000,releasedAt:null,consumedOrderId:null,acceptedQuote:{
+   [sku]:{listing:'77777777-7777-7777-7777-777777777777',variant:'88888888-8888-8888-8888-888888888888',seller,qty:2,unitPaise:70000}}},
+  address:{id:addressId,ownerId:buyerId,updatedAt:revision,countryCode:'IN',recipientName:'Synthetic Buyer',
+   addressLine1:'Synthetic Test Street',city:'Chennai',stateRegion:'Tamil Nadu',postalCode:'600001'}};
+ const request=preparePayableChargeRequest(input);
+ const quote={state:'charges_reviewed',environment:'test',marketCode:'IN',currency:'INR',requestDigest:request.requestDigest,
+  quoteId:'synthetic-charge-1',policyVersion:'test-policy',expiresAtMs:5000,
+  delivery:[{sellerId:seller,serviceable:true,amountBasis:'all_in',amountMinor:8000}],
+  tax:[{inventoryId:sku,treatment:'additional',additionalTaxMinor:2000}]};
+ let currentQuote=quote;
+ const ledger=createTestCheckoutBinding({...f.opts,readLockedCheckout:async(client,key)=>{
+  assert.ok(client.query);assert.deepEqual(key,{holdAttempt,buyerId});
+  return finalizePayableCheckout({...input,nowMs:f.d.clock.value},currentQuote);
+ }});
+ await ledger.bind({holdAttempt,buyerId,providerOrder});
+ const stored=f.d.db.prepare('select subtotal_minor,delivery_minor,tax_minor,total_minor,hold_expires_ms from checkout_bindings').get();
+ assert.deepEqual({...stored},{subtotal_minor:140000,delivery_minor:8000,tax_minor:2000,total_minor:150000,hold_expires_ms:5000});
+ await accept(f.inbox);const claim=await f.inbox.claim();
+ const decision=await assessRecordedRazorpayEvent({event:claim.event,readOrder:ledger.readOrder,lookup:f.opts.lookup,nowMs:f.d.clock.value});
+ assert.equal(decision.decision,'capture_candidate');await f.inbox.finish(claim,decision);
+ // Identical final amount but a new delivery/tax split must invalidate the binding.
+ currentQuote={...quote,delivery:[{...quote.delivery[0],amountMinor:7000}],tax:[{...quote.tax[0],additionalTaxMinor:3000}]};
+ assert.equal((await ledger.recordCapture(claim.event.bodyDigest)).reason,'order_or_reservation_unavailable');
+ assert.equal(count(f.d.db,'capture_evidence'),0);
+ currentQuote=quote;assert.equal((await ledger.recordCapture(claim.event.bodyDigest)).state,'capture_recorded_pending_order');
+ assert.equal(count(f.d.db,'capture_evidence'),1);
+});

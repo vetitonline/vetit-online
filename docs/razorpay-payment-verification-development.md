@@ -167,3 +167,48 @@ authoritative reader and final address/charge snapshot, a trusted Test
 provider-order lifecycle, atomic paid-order/stock transition, refunds and
 recovery for captures whose stock hold expires. No hosted database migration,
 production route, real customer payment or production deploy was performed.
+
+## Server-calculated payable checkout (22 December 2026)
+
+`src/lib/commerce/payable-checkout.server.js` supplies the reviewed payable
+shape consumed by the preceding Test checkout binding. It projects the actual
+authoritative hold's inventory/listing/variant/seller/quantity/unit price
+snapshot and verifies the authenticated buyer's selected India delivery
+address and exact stored revision. It computes the line subtotal using safe
+integer minor units. The charge request exposes only the required line
+identifiers, destination state/PIN and amounts (no recipient, contact or street
+and no buyer ID); an HMAC with a separately injected server-only key binds it
+to the complete hold and normalized delivery snapshot. A changed recipient,
+address revision, location, item, price, quantity or hold invalidates an old
+charge quote.
+
+The trusted charge engine must explicitly return current, reviewed Test
+charges scoped to that request digest: exactly one serviceable all-in
+shipping charge per seller and exactly one tax treatment per inventory line.
+The server adds additional tax only, does not double count tax included in
+the item price, and refuses missing/duplicate/mismatched/expired charge
+quotes, unknown price treatment or unsafe totals. Zero charges must be
+explicitly quoted. The final binding digest includes quote and policy
+revision, item tax treatment and per-seller delivery charges, even if a
+changed breakdown has the same total. The payable expiry is the earlier of
+the stock hold and charge quote expiry (the binding's legacy
+`hold_expires_ms` field therefore stores the effective payable deadline).
+
+No tax law, rate, carrier coverage, shipping tariff or fee policy has been
+inferred. The new contract is not a GST invoice or tax reporting implementation.
+Actual per-market pricing rules and an approved authoritative charge engine
+are required; the trusted reader must retrieve the persisted hold, address
+and charge revision under locks on its existing transaction and reproduce
+the same HMAC using a securely managed key. No raw address is stored in the
+payment ledger, and no public route, payment, provider request or database
+mutation was added. The current quote-only user interface remains unchanged.
+
+Evidence: 42 targeted tests passed: seven new payable calculation cases
+(with multiple malformed/changed-input checks) plus one integration case
+running the calculated checkout through the persisted inbox and binding
+against the existing file-backed SQLite Test transaction rehearsal.
+A change in delivery/tax allocation with an unchanged grand total prevents
+capture evidence until the original reviewed quote is restored. Fixtures
+use synthetic tariffs, tax treatments, addresses and provider lookups only;
+actual PostgreSQL, charge engine, live sandbox and device validation remain
+open.
