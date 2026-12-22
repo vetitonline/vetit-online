@@ -44,6 +44,17 @@ on:
       - 'src/lib/marketplace/workspace-copy.*'
       - 'mobile/src/NativeBuyerOrders.tsx'
       - 'tests/native-buyer-orders.test.mjs'
+      - 'src/lib/seller/operations*.js'
+      - 'src/lib/seller/fulfilment-actions.js'
+      - 'src/pages/api/seller/operations.ts'
+      - 'src/pages/api/seller/fulfilments.ts'
+      - 'src/pages/seller/index.astro'
+      - 'src/components/seller/FulfilmentAction.astro'
+      - 'mobile/src/seller-operations.js'
+      - 'mobile/src/NativeSellerOperations.tsx'
+      - 'mobile/src/NativeFulfilmentAction.tsx'
+      - 'tests/seller-operations*.test.mjs'
+      - 'tests/seller-fulfilment-actions.test.mjs'
 
 permissions:
   contents: read
@@ -70,6 +81,7 @@ jobs:
       - name: Offline regression and fixture checks
         run: |
           node --test tests/payment-inbox-durability.test.mjs tests/payable-checkout.test.mjs tests/razorpay-payment-foundation.test.mjs tests/buyer-order-history.test.mjs tests/catalogue-assistant.test.mjs tests/global-locales.test.mjs
+          node --test tests/seller-operations.test.mjs tests/seller-operations-native.test.mjs tests/seller-fulfilment-actions.test.mjs
           node docs/offline/payment-commerce-rehearsal.mjs --check-fixtures
           node docs/offline/payment-inbox-race.mjs --check-fixture
           node docs/offline/payment-buyer-status-rehearsal.mjs --check-fixtures

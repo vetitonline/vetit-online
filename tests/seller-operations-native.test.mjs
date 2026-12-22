@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {loadSellerOperations} from '../src/lib/seller/operations-api.js';
+import {loadSellerOperations,sellerOperationsResponse} from '../src/lib/seller/operations-api.js';
 import {normalizeSellerOperations} from '../src/lib/seller/operations-contract.js';
 import {createNativeSellerOperations,requestSellerOperations} from '../mobile/src/seller-operations.js';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -48,10 +48,10 @@ test('invalid quantity, unsupported status and restricted rows are rejected',()=
  ])assert.throws(()=>normalizeSellerOperations(invalid));
 });
 test('private GET sends only bearer authentication, refuses redirects and malformed replies',async()=>{
- const options={baseUrl:'https://test.example.invalid',accessToken:'abc'};
+ const options={baseUrl:'https://test.example.invalid',accessToken:'abc',expectedUserId:user};
  const result=await requestSellerOperations({...options,fetchImpl:async(url,opts)=>{
   assert.equal(url,'https://test.example.invalid/api/seller/operations');
-  assert.equal(opts.method,'GET');assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');assert.equal(opts.cache,'no-store');assert.equal(opts.headers.authorization,'Bearer abc');
+  assert.equal(opts.method,'GET');assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');assert.equal(opts.cache,'no-store');assert.equal(opts.headers.authorization,'Bearer abc');assert.equal(opts.headers['x-vetit-expected-user'],user);
   return {ok:true,json:async()=>data};
  }});
  assert.deepEqual(result,data);
@@ -81,6 +81,28 @@ test('both mobile platforms share the seller screen and authenticated endpoint s
  const account=read('mobile/src/NativeAccount.tsx'),screen=read('mobile/src/NativeSellerOperations.tsx'),api=read('src/pages/api/seller/operations.ts'),web=read('src/pages/seller/index.astro');
  assert.match(account,/nativeProps && <NativeSellerOperations key=\{identity\?\.userId\}/);
  assert.match(screen,/quantity_on_hand-row.quantity_reserved/);assert.match(screen,/tracking_reference/);
- assert.match(api,/authenticateApiRequest\(request,cookies\)/);assert.match(api,/private, no-store/);assert.doesNotMatch(api,/export const (POST|PUT|PATCH|DELETE)/);
+ assert.match(api,/authenticateApiRequest\(request,cookies\)/);assert.match(read('src/lib/seller/operations-api.js'),/private, no-store/);assert.match(web,/Cache-Control', 'private, no-store'/);assert.doesNotMatch(api,/export const (POST|PUT|PATCH|DELETE)/);
  assert.match(web,/Tracking: \{row.tracking_reference\}/);
+});
+
+test('verified actor mismatch denies private read before touching seller data',async()=>{
+ const auth={state:'authenticated',user:{id:user},supabase:{}};let reads=0;
+ const load=async(client,actor)=>{assert.equal(client,auth.supabase);assert.equal(actor,user);reads++;return data;};
+ const call=(expected,identity=auth)=>sellerOperationsResponse(new Request('https://test.example.invalid/api/seller/operations',{headers:expected?{'x-vetit-expected-user':expected}:{}}),identity,true,load);
+ for(const [expected,identity,status] of [[other,auth,401],['invalid',auth,401],[user,{state:'unauthenticated'},401],[user,{state:'unavailable'},503]]){
+  const response=await call(expected,identity);assert.equal(response.status,status);assert.equal(response.headers.get('cache-control'),'private, no-store');assert.equal((await response.json()).inventory,undefined);
+ }
+ assert.equal(reads,0);
+ const response=await call(user);assert.equal(response.status,200);assert.equal((await response.json()).forwardActions,true);assert.equal(reads,1);
+ // Existing cookie or older bearer clients remain compatible and RLS-bound.
+ assert.equal((await call(null)).status,200);assert.equal(reads,2);
+});
+test('native client refuses malformed expected account before transport',async()=>{
+ let calls=0;
+ for(const expectedUserId of [undefined,'invalid',''])await assert.rejects(requestSellerOperations({baseUrl:'https://test.example.invalid',accessToken:'abc',expectedUserId,fetchImpl:async()=>{calls++;}}));
+ assert.equal(calls,0);
+});
+test('native requests are bound to the owner and expired auth does not display records',async()=>{
+ const f=setup(async input=>{assert.equal(input.expectedUserId,user);throw Object.assign(Error('private error'),{status:401});});
+ await f.controller.load();assert.deepEqual(f.states.at(-1),{phase:'signin'});f.controller.dispose();
 });

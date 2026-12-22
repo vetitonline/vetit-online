@@ -36,3 +36,17 @@ export async function loadSellerOperations(supabase, userId) {
   fulfilments:{...result.fulfilments,rows:result.fulfilments.rows.map(row=>({...row,business_name:names.get(row.business_id)??null}))},
  });
 }
+
+/** Shared private API response. Expected identity is a consistency guard only;
+ * access is always derived from the independently verified Auth user. */
+export async function sellerOperationsResponse(request, auth, forwardActions, load=loadSellerOperations) {
+ const json=(body,status=200)=>new Response(JSON.stringify(body),{
+  status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Vary':'Authorization, Cookie'},
+ });
+ if(auth.state==='unavailable')return json({state:'unavailable'},503);
+ if(auth.state!=='authenticated')return json({state:'unauthorized'},401);
+ const expected=request.headers.get('x-vetit-expected-user');
+ if(expected!==null&&expected!==auth.user.id)return json({state:'unauthorized'},401);
+ try{return json({...await load(auth.supabase,auth.user.id),forwardActions:forwardActions===true});}
+ catch{return json({state:'unavailable'},503);}
+}

@@ -10,6 +10,8 @@ import FulfilmentAction from '../../components/seller/FulfilmentAction.astro';
 import { allowTestFulfilmentActions } from '../../lib/seller/fulfilment-actions.js';
 import { readSellerOperations } from '../../lib/seller/operations.js';
 
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('Vary', 'Cookie, Authorization');
 let dashboard = null;
 let loadFailed = false;
 if (!getSupabasePublicConfig()) {

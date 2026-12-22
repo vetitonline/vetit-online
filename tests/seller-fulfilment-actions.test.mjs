@@ -41,11 +41,11 @@ test('client validates receipt, refuses redirects and production origin, never r
  assert.equal(calls,4);
  await assert.rejects(run({},'https://vetit.online'));assert.equal(calls,4);
 });
-const dashboard=(status='packed',enabled=true)=>({apiVersion:1,forwardActions:enabled,inventory:{state:'available',rows:[],more:false},fulfilments:{state:'available',rows:[{id:shipment,business_id:id(4),business_name:'Shop',order_id:id(5),status,created_at:'2026-12-20T00:00:00Z',carrier:null,tracking_reference:null,shipped_at:null,delivered_at:null}],more:false}});
-function native({enabled=true,write,read}={}){
+const dashboard=(status='packed',enabled=true)=>({apiVersion:1,forwardActions:enabled,inventory:{state:'available',rows:[],more:false},fulfilments:{state:'available',rows:[{id:shipment,business_id:id(4),business_name:'Shop',order_id:id(5),status,created_at:'2026-12-20T00:00:00Z',carrier:status==='shipped'?'Courier':null,tracking_reference:status==='shipped'?'ABC':null,shipped_at:null,delivered_at:null}],more:false}});
+function native({enabled=true,write,read,getSession,readTimeoutMs,writeTimeoutMs}={}){
  let identity={userId:actor};const states=[],listeners=new Set();
- const session={snapshot:()=>identity,getSession:async()=>({...identity,accessToken:'token'}),subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);}};
- const controller=createNativeSellerOperations({session,apiBaseUrl:'https://test.example.invalid',testApiOrigin:'https://test.example.invalid',render:s=>states.push(s),read:read??(async()=>dashboard('packed',enabled)),write});
+ const session={snapshot:()=>identity,getSession:getSession??(async()=>({...identity,accessToken:'token'})),subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);}};
+ const controller=createNativeSellerOperations({session,apiBaseUrl:'https://test.example.invalid',testApiOrigin:'https://test.example.invalid',render:s=>states.push(s),read:read??(async()=>dashboard('packed',enabled)),write,readTimeoutMs,writeTimeoutMs});
  return {controller,states,publish(value){identity=value;for(const listener of listeners)listener(value);}};
 }
 const action={fulfilmentId:shipment,expectedStatus:'packed',carrier:'Courier',trackingReference:'ABC'};
@@ -70,4 +70,42 @@ test('web and mobile share explicit review, gated controls and authenticated rou
  assert.match(page,/forwardActions && dashboard\?\.user/);assert.match(web,/name="confirmed" required/);assert.match(web,/requestForwardFulfilment/);
  assert.match(mobile,/state.data.forwardActions&&<NativeFulfilmentAction/);assert.match(native,/Confirm status update/);
  assert.match(api,/isSameOriginMutation/);assert.match(api,/authenticateApiRequest/);assert.match(api,/VETIT_TEST_FULFILMENT_ACTIONS/);assert.match(api,/advance_seller_fulfilment/);
+});
+
+test('receipt requires exact fresh shipment status, business, order and tracking before ready',async()=>{
+ for(const variant of ['stale','missing','restricted','carrier','order','business']){
+  let reads=0,writes=0;
+  const f=native({write:async()=>{writes++;},read:async()=>{
+   if(++reads===1)return dashboard();
+   const data=dashboard(variant==='stale'?'packed':'shipped');
+   const row=data.fulfilments.rows[0];
+   if(variant==='missing')data.fulfilments.rows=[];
+   if(variant==='restricted')data.fulfilments={state:'restricted',rows:[],more:false};
+   if(variant==='carrier')row.tracking_reference='DIFFERENT';
+   if(variant==='order')row.order_id=id(77);
+   if(variant==='business')row.business_id=id(78);
+   return data;
+  }});
+  await f.controller.load();await f.controller.advance(action);
+  assert.deepEqual(f.states.at(-1),{phase:'uncertain'},variant);
+  await f.controller.advance(action);assert.equal(writes,1);f.controller.dispose();
+ }
+});
+test('deadline covers authentication before dispatch and suppresses late reads or writes',async()=>{
+ let deferred,reads=0;
+ const f=native({getSession:()=>new Promise(resolve=>{deferred=resolve;}),read:async()=>{reads++;return dashboard();},readTimeoutMs:15});
+ await f.controller.load();assert.equal(f.states.at(-1).phase,'error');
+ deferred({userId:actor,accessToken:'token'});await new Promise(resolve=>setImmediate(resolve));assert.equal(reads,0);f.controller.dispose();
+ let authCalls=0,writes=0,finish;
+ const g=native({getSession:async()=>{if(++authCalls===3)return new Promise(resolve=>{finish=resolve;});return {userId:actor,accessToken:'token'};},write:async()=>{writes++;},writeTimeoutMs:15});
+ await g.controller.load();await g.controller.advance(action);assert.equal(g.states.at(-1).phase,'uncertain');
+ finish({userId:actor,accessToken:'token'});await new Promise(resolve=>setImmediate(resolve));assert.equal(writes,0);g.controller.dispose();
+});
+test('late post-write readback cannot repopulate a different account',async()=>{
+ let reads=0,finish;
+ const f=native({write:async()=>{},read:async()=>++reads===1?dashboard():new Promise(resolve=>{finish=resolve;})});
+ await f.controller.load();const pending=f.controller.advance(action);
+ while(!finish)await new Promise(resolve=>setImmediate(resolve));
+ f.publish({userId:other});finish(dashboard('shipped'));await pending;
+ assert.deepEqual(f.states.at(-1),{phase:'signin'});f.controller.dispose();
 });
