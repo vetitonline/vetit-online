@@ -71,7 +71,17 @@ export function createTestRefundLedger({pool,enabled=false,databaseMode,environm
     if(!cancel||cancel.state!=='awaiting_refund'||cancel.request_id!==requestId||cancel.order_id!==s.receipt?.order_id||amountMinor!==s.total)
      return review('approved_cancellation_required');
    }else if(cancel)return review('approved_cancellation_required');
-   if(amountMinor>s.total-s.reserved)return review('refund_budget_unavailable');
+   const {rows:returns}=await client.query(`select * from vetit_payments.return_requests where ${where} and provider_order_id=$4`,[...params,providerOrderId]);
+   if(reason!=='return_approved'&&returns.some(r=>r.request_id===requestId))return review('inspected_return_required');
+   if(reason==='return_approved'){
+    const r=returns.find(x=>x.request_id===requestId);
+    if(!r||r.state!=='inspected'||r.order_id!==s.receipt?.order_id||Number(r.refund_minor)!==amountMinor)return review('inspected_return_required');
+   }
+   // Preserve monetary commitments already approved for other item returns.
+   const held=returns.filter(r=>r.request_id!==requestId||reason!=='return_approved')
+    .filter(r=>!s.requests.some(f=>f.request_id===r.request_id&&f.reason==='return_approved'))
+    .reduce((sum,r)=>sum+Number(r.refund_minor),0);
+   if(!money(held)||amountMinor>s.total-s.reserved-held)return review('refund_budget_unavailable');
    const inserted=await client.query(`insert into vetit_payments.refund_requests(provider,environment,account_id,request_id,provider_order_id,amount_minor,reason,state,reserved_at_ms)
     values($1,$2,$3,$4,$5,$6,$7,'reserved',$8) on conflict do nothing returning request_id`,
     [...params,requestId,providerOrderId,amountMinor,reason,await now(client)]);

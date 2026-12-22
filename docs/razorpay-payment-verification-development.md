@@ -352,3 +352,50 @@ synthetic SQLite fixture does not prove PostgreSQL row locks, actual seller
 shipment race safety, RLS, staff authorization or true provider sandbox
 acceptance. Those remain release gates along with product return inspection
 and approved market-specific policies.
+
+## Delivered product return and inspection
+
+The private `offline/payment-return-ledger.sql` fixture (after the
+cancellation fixture) and `test-product-return.server.js` protect item-level
+returns. They require the exact disposable database, committed order/capture,
+original consumed hold and sale movement, and delivered allocation rows for
+the same order and seller. Approved quantities cannot exceed delivered
+quantities across multiple requests. The authorized upstream staff decision
+supplies a request ID, quantity and approved refund amount; this candidate
+limits the amount to the corresponding merchandise subtotal, reserving the
+approved budget across all returns and other refunds. Delivery/tax or goodwill
+adjustments need independent policy review. The upstream authorization and
+actual physical acceptance are not implemented.
+
+A separate inspection receipt records exact received quantity, inspector,
+unique inspection ID and disposition. The internal refund ledger now accepts
+a `return_approved` reservation only for the exact inspected return and
+approved amount; unrelated adjustments cannot spend its reserved budget.
+Only independently reconciled processed refund evidence allows completion.
+No-restock disposition closes the return without changing inventory. For
+restock, a trusted transaction-bound policy reader must explicitly confirm
+sealed nonregulated goods are eligible and return the exact policy revision,
+at inspection and again before restoration. Live animals, regulated products,
+damaged/unknown items and changed policy are never automatically restored.
+This is a conservative Test classification contract, not an assertion of
+market-specific legal rules or a real inspection.
+
+Restoration uses the original stock ID and immutable sale movement, checks
+prior return movements against completed return receipts, preserves unrelated
+reservations, and writes one positive movement plus completion receipt in
+one transaction. It does not modify the historical fulfilment state or issue
+a refund. Duplicate completion, rollback and ambiguous commit are handled.
+Combined refund rehearsal requires the return fixture. Existing cancellation
+and refund flows remain compatible, and generic payment adjustment tests
+now use their explicit price-adjustment reason rather than implying an
+inspected return.
+
+Evidence: 67 local targeted tests passed (six new return cases: inspection and
+refund gating, delivery/quantity/budget limits, incorrect seller allocation,
+non-restockable goods, multiple partial returns and commit recovery).
+A synthetic SQLite fixture simulates delivered fulfilment allocations; the
+previous paid-order transaction creates pending fulfilments but does not yet
+allocate actual shipment items. Actual allocation, staff authorization,
+approved return policies, provider Test lifecycle, PostgreSQL concurrency
+and real acceptance remain launch gates. No hosted mutation or actual
+refund/physical inspection occurred.

@@ -152,3 +152,10 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   local tests passed. Packed/shipped/returned items require manual review;
   physical return inspection, staff authorization, combined PostgreSQL and
   provider/device acceptance remain open. No production changes.
+
+- Delivered item return rehearsal checks actual delivered allocations, approved
+  cumulative quantity/refund budget and separate inspection receipt before
+  recording a verified refund. Only a reverified explicit restocking policy
+  permits original stock restoration. 67 targeted local tests passed.
+  Actual shipment allocation, return authorization/inspection policy,
+  PostgreSQL integration and provider/device acceptance remain open.

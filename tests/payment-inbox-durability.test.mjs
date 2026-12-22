@@ -278,6 +278,7 @@ test('calculated server checkout binds to an actual inbox candidate and rejects 
 const orderSchema=readFileSync(new URL('../docs/offline/payment-order-receipts.sql',import.meta.url),'utf8');
 const refundSchema=readFileSync(new URL('../docs/offline/payment-refund-ledger.sql',import.meta.url),'utf8');
 const cancelSchema=readFileSync(new URL('../docs/offline/payment-cancellation-ledger.sql',import.meta.url),'utf8');
+const returnSchema=readFileSync(new URL('../docs/offline/payment-return-ledger.sql',import.meta.url),'utf8');
 const commerceFixture=`
 create table orders(id text primary key,customer_profile_id text not null,market_code text not null,order_status text not null,
  currency_code text not null,subtotal_minor integer not null,delivery_minor integer not null,tax_minor integer not null,total_minor integer not null,
@@ -295,13 +296,14 @@ create table payments(id text primary key,order_id text not null references orde
  provider text not null,provider_payment_reference text not null,status text not null,amount_minor integer not null,currency_code text not null,
  updated_at text,unique(provider,provider_payment_reference));
 create table fulfilments(id text primary key,order_id text not null references orders(id),business_id text not null,status text not null,carrier text,tracking_reference text,shipped_at text,delivered_at text,updated_at text,unique(order_id,business_id));
+create table fulfilment_items(id text primary key,fulfilment_id text not null references fulfilments(id),order_item_id text not null references order_items(id),quantity_shipped integer not null check(quantity_shipped>0),unique(fulfilment_id,order_item_id));
 create table fulfilment_events(id text primary key,fulfilment_id text not null references fulfilments(id),actor_profile_id text not null,previous_status text not null,new_status text not null);
 `;
 const uid=n=>String(n).padStart(8,'0')+'-0000-0000-0000-000000000000';
 async function paidOrderFixture(t,{capture=true}={}){
  const {createPaidTestOrder}=await import('../src/lib/payments/paid-test-order.server.js');
  const {preparePayableChargeRequest,finalizePayableCheckout}=await import('../src/lib/commerce/payable-checkout.server.js');
- const d=database(temp(t),true,{value:1000},bindingSchema+'\n'+commerceFixture+'\n'+orderSchema+'\n'+refundSchema+'\n'+cancelSchema),inbox=adapter(d);
+ const d=database(temp(t),true,{value:1000},bindingSchema+'\n'+commerceFixture+'\n'+orderSchema+'\n'+refundSchema+'\n'+cancelSchema+'\n'+returnSchema),inbox=adapter(d);
  t.after(()=>d.close());
  const revision='2026-12-22T10:00:00.123456Z',addressId=uid(1);
  const input={environment:'test',secret:Buffer.alloc(32,7),buyerId,nowMs:d.clock.value,selection:{id:addressId,revision},
@@ -409,7 +411,7 @@ async function refundFixture(t,{confirmed=true,capture=true}={}){
  const lookup={payment:async id=>{assert.equal(id,paymentId);action?.();return payment;},
   refund:async (pay,id)=>{assert.equal(pay,paymentId);return refunds.get(id);}};
  const opts={...config,pool:f.d.pool,lookup},ledger=createTestRefundLedger(opts);
- const reserve=(requestId,amountMinor,reason=confirmed?'return_approved':'payment_recovery')=>ledger.reserve({providerOrderId,requestId,amountMinor,reason});
+ const reserve=(requestId,amountMinor,reason=confirmed?'price_adjustment':'payment_recovery')=>ledger.reserve({providerOrderId,requestId,amountMinor,reason});
  const setRefund=(id,amountMinor,changes={})=>refunds.set(id,{...scope,id,paymentId,currency:'INR',amountMinor,status:'processed',...changes});
  async function assess(id,amount,eventId,status='processed'){
   await accept(f.inbox,refundDelivery(id,amount,eventId,status));const claim=await f.inbox.claim();
@@ -605,4 +607,97 @@ test('cancellation refuses live and wrong database configuration',async t=>{
  const f=await cancellationFixture(t);
  for(const opts of [{enabled:false},{environment:'live'},{databaseMode:'production'}])assert.throws(()=>createTestCancellation({...f.opts,...opts}));
  f.d.clock.databaseName='not_scratch';await assert.rejects(f.freeze());assert.equal(count(f.d.db,'cancellation_requests'),0);
+});
+
+const {createTestProductReturn}=await import('../src/lib/payments/test-product-return.server.js');
+async function returnFixture(t){
+ const f=await refundFixture(t);
+ const line=f.d.db.prepare('select * from order_items where business_id=?').get(uid(40));
+ const fulfilment=f.d.db.prepare('select id from fulfilments where business_id=?').get(uid(40));
+ f.d.db.prepare("update fulfilments set status='delivered',shipped_at='shipped',delivered_at='delivered' where id=?").run(fulfilment.id);
+ f.d.db.prepare('insert into fulfilment_items values(?,?,?,?)').run(uid(91),fulfilment.id,line.id,line.quantity);
+ let policy={classification:'sealed_nonregulated_goods',restockAllowed:true,revision:'synthetic-policy-v1'};
+ const opts={...config,pool:f.d.pool,readLockedRestockPolicy:async(client,key)=>{assert.ok(client.query);assert.equal(key.orderItemId,line.id);return policy;}};
+ const returns=createTestProductReturn(opts),key={providerOrderId,orderItemId:line.id,requestId:uid(80)};
+ const approve=(changes={})=>returns.approve({...key,actorId:uid(90),quantity:1,refundMinor:50000,...changes});
+ const inspect=(changes={})=>returns.inspect({...key,actorId:uid(92),inspectionId:uid(93),receivedQuantity:1,disposition:'restock',policyRevision:'synthetic-policy-v1',...changes});
+ const complete=(changes={})=>returns.complete({...key,...changes});
+ async function refund(requestId=key.requestId,refundId='rfnd_Return',amount=50000,aggregate=amount){
+  assert.equal((await f.reserve(requestId,amount,'return_approved')).state,'reserved');
+  await f.bind(requestId,refundId,amount);const event=await f.assess(refundId,amount);
+  f.setRefundPayment({amountRefundedMinor:aggregate});assert.equal((await f.ledger.recordRefund(event.digest)).state,'partial_refund_recorded');
+ }
+ return {...f,returns,key,line,fulfilment,opts,approve,inspect,complete,refund,setPolicy:p=>{policy=p;}};
+}
+test('delivered item return requires exact approval, inspection and verified refund before stock restoration',async t=>{
+ const f=await returnFixture(t);
+ assert.equal((await f.reserve(f.key.requestId,50000,'return_approved')).reason,'inspected_return_required');
+ assert.equal((await f.approve()).state,'return_approved');
+ assert.equal((await f.approve()).state,'already_approved');
+ assert.equal((await f.reserve(f.key.requestId,50000,'return_approved')).reason,'inspected_return_required');
+ assert.equal((await f.complete()).reason,'inspection_and_refund_required');
+ assert.equal((await f.inspect()).state,'return_inspected');
+ assert.equal((await f.inspect()).state,'already_inspected');
+ assert.equal((await f.complete()).reason,'inspection_and_refund_required');
+ await f.refund();
+ const results=await Promise.all([f.complete(),f.complete()]);
+ assert.deepEqual(results.map(r=>r.state).sort(),['already_completed','returned_stock_restored']);
+ assert.deepEqual(stockState(f.d),[{quantity_on_hand:9,quantity_reserved:0},{quantity_on_hand:9,quantity_reserved:0}]);
+ assert.equal(count(f.d.db,'inventory_movements'),3);
+ assert.equal(f.d.db.prepare('select status from payments').get().status,'captured');
+ assert.equal(f.d.db.prepare('select status from fulfilments where id=?').get(f.fulfilment.id).status,'delivered');
+});
+test('return quantity is bounded by delivered allocations and approved monetary commitments',async t=>{
+ const f=await returnFixture(t);
+ assert.equal((await f.approve({quantity:3,refundMinor:1})).reason,'return_quantity_or_amount_unavailable');
+ assert.equal((await f.approve({refundMinor:50001})).reason,'return_quantity_or_amount_unavailable');
+ await f.approve();await assert.rejects(f.approve({refundMinor:1}));
+ const states=await Promise.all([f.approve({requestId:uid(81)}),f.approve({requestId:uid(82)})]);
+ assert.deepEqual(states.map(r=>r.state).sort(),['manual_review','return_approved']);
+ assert.equal((await f.reserve(uid(83),50001,'price_adjustment')).reason,'refund_budget_unavailable');
+ assert.equal((await f.reserve(f.key.requestId,1,'price_adjustment')).reason,'inspected_return_required');
+});
+test('missing delivery evidence and another seller allocation cannot authorize return',async t=>{
+ const f=await returnFixture(t);
+ f.d.db.prepare("update fulfilments set status='shipped' where id=?").run(f.fulfilment.id);
+ assert.equal((await f.approve()).reason,'delivered_item_unavailable');
+ f.d.db.prepare("update fulfilments set status='delivered',delivered_at=null where id=?").run(f.fulfilment.id);
+ assert.equal((await f.approve()).reason,'delivered_item_unavailable');
+ f.d.db.prepare("update fulfilments set delivered_at='delivered' where id=?").run(f.fulfilment.id);
+ const other=f.d.db.prepare('select id from fulfilments where business_id=?').get(uid(41));
+ f.d.db.prepare('update fulfilment_items set fulfilment_id=? where order_item_id=?').run(other.id,f.line.id);
+ assert.equal((await f.approve()).reason,'delivered_item_unavailable');
+ assert.equal(count(f.d.db,'return_requests'),0);
+});
+test('regulated, damaged or unknown-condition products cannot be automatically restocked',async t=>{
+ const f=await returnFixture(t);await f.approve();
+ for(const classification of ['live_animal','regulated_medicine','damaged','unknown']){
+  f.setPolicy({classification,restockAllowed:true,revision:'synthetic-policy-v1'});
+  assert.equal((await f.inspect()).reason,'restock_not_approved');
+ }
+ assert.equal((await f.inspect({receivedQuantity:2})).reason,'inspection_quantity_mismatch');
+ assert.equal((await f.inspect({disposition:'no_restock'})).state,'return_inspected');
+ await f.refund();assert.equal((await f.complete()).state,'returned_no_restock');
+ assert.deepEqual(stockState(f.d),[{quantity_on_hand:8,quantity_reserved:0},{quantity_on_hand:9,quantity_reserved:0}]);
+ assert.equal(count(f.d.db,'inventory_movements'),2);
+});
+test('partial returns on same line restore only inspected quantities and preserve unrelated reservations',async t=>{
+ const f=await returnFixture(t);await f.approve();await f.inspect();await f.refund();await f.complete();
+ const requestId=uid(81);
+ assert.equal((await f.approve({requestId})).state,'return_approved');
+ assert.equal((await f.inspect({requestId,inspectionId:uid(94)})).state,'return_inspected');
+ await f.refund(requestId,'rfnd_Second',50000,100000);
+ f.d.db.prepare('update inventory_levels set quantity_reserved=2 where id=?').run(uid(10));
+ assert.equal((await f.complete({requestId})).state,'returned_stock_restored');
+ assert.deepEqual(stockState(f.d),[{quantity_on_hand:10,quantity_reserved:2},{quantity_on_hand:9,quantity_reserved:0}]);
+ assert.equal((await f.approve({requestId:uid(82)})).reason,'return_quantity_or_amount_unavailable');
+});
+test('changed restock policy and commit interruption prevent incorrect inventory reversal',async t=>{
+ const f=await returnFixture(t);await f.approve();await f.inspect();await f.refund();
+ f.setPolicy({classification:'sealed_nonregulated_goods',restockAllowed:false,revision:'synthetic-policy-v2'});
+ assert.equal((await f.complete()).reason,'restock_not_approved');
+ f.setPolicy({classification:'sealed_nonregulated_goods',restockAllowed:true,revision:'synthetic-policy-v1'});
+ f.d.fail();await assert.rejects(f.complete());assert.equal(count(f.d.db,'inventory_movements'),2);
+ assert.equal(f.d.db.prepare('select state from return_requests').get().state,'inspected');
+ f.d.loseAck();await assert.rejects(f.complete());assert.equal((await f.complete()).state,'already_completed');assert.equal(count(f.d.db,'inventory_movements'),3);
 });
