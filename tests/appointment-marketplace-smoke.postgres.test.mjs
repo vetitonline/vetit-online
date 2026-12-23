@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createNativeServiceBooking } from '../mobile/src/service-booking.js';
+import { createCustomerAppointments } from '../mobile/src/customer-appointments.js';
+import { createNativeAppointmentNotifications } from '../mobile/src/appointment-notifications.js';
+import { projectAppointmentNotifications } from '../src/lib/services/appointment-notifications.js';
 import { executePostgresSql } from './appointment-postgres-runner.mjs';
 const enabled=process.env.VETIT_APPOINTMENT_DB_TESTS==='1';
 const selectedCase=process.env.VETIT_MARKETPLACE_SMOKE_CASE;
@@ -42,6 +46,61 @@ test('supplementary marketplace appointment boundaries in the isolated composed 
     assert.equal(await sql(`select moderation_status from public.listings where id='${listing}';`),'draft');
     await assert.rejects(()=>actorSql(alice,`select public.set_my_cart_item('${listing}',null,1,'IN');`),/unavailable|available|published/i);
     assert.equal(await sql(`select count(*) from public.cart_items where listing_id='${listing}';`),'0');
+  });
+  await t.test('native booking, rescheduling, cancellation and notification readback use actual database records',caseOptions('native'),async()=>{
+    const customer='10000000-0000-4000-8000-000000000021';
+    await sql(`insert into auth.users(id) values ('${customer}');`);
+    const schedule=async(days,key)=>{
+      const startsAt=new Date(Date.now()+days*86400000).toISOString();
+      const endsAt=new Date(Date.parse(startsAt)+1800000).toISOString();
+      return (await command(owner,{action:'scheduleSlot',serviceListingId:service,startsAt,endsAt,resourceKey:key})).slotId;
+    };
+    const original=await schedule(11,'native_contract_a'),replacement=await schedule(12,'native_contract_b');
+    const origin='https://test.example.invalid';
+    const session={snapshot:()=>({userId:customer}),getSession:async()=>({userId:customer,accessToken:'synthetic-token'}),subscribe:()=>()=>{}};
+    const dashboard=()=>actorSql(customer,'select public.appointment_lifecycle_dashboard(null);').then(JSON.parse);
+    const read=async opts=>{assert.equal(opts.expectedUserId,customer);return dashboard();};
+    const send=async(input,opts)=>{assert.equal(opts.expectedUserId,customer);return command(customer,input);};
+    const readPolicy=async serviceId=>{
+      assert.equal(serviceId,service);
+      return JSON.parse(await sql(`set role anon; select public.appointment_lifecycle_policy('${service}');`));
+    };
+    const readSlots=async opts=>{
+      assert.equal(opts.serviceListingId,service);
+      const slots=JSON.parse(await sql(`set role anon; select coalesce(jsonb_agg(jsonb_build_object('id',id,'startsAt',starts_at,'endsAt',ends_at) order by starts_at),'[]') from public.appointment_slots where service_listing_id='${service}' and status='available' and id in ('${original}','${replacement}');`));
+      return {state:slots.length?'available':'empty',serviceListingId:service,slots,truncated:false};
+    };
+    const options={session,apiBaseUrl:origin,testApiOrigin:origin,read,send,readSlots};
+    let state;
+    const booking=createNativeServiceBooking({...options,serviceListingId:service,readPolicy,render:next=>{state=next;}});
+    let bookingId;
+    try {
+      await booking.load();assert.equal(state.phase,'ready');
+      assert.equal(booking.prepareBook(original),true);
+      await booking.confirm();assert.equal(state.phase,'success');
+      bookingId=state.result.id;
+    } finally {booking.dispose();}
+    const appointments=createCustomerAppointments({...options,render:next=>{state=next;}});
+    try {
+      await appointments.load();assert.equal(state.phase,'ready');
+      assert.equal(state.data.bookings.find(b=>b.id===bookingId).slotId,original);
+      await appointments.loadSlots(bookingId);assert.equal(state.phase,'slots');
+      assert.equal(appointments.prepareReplacement(replacement),true);
+      await appointments.confirm();assert.equal(state.verified,true);
+      const moved=state.data.bookings.find(b=>b.id===bookingId);
+      assert.equal(moved.slotId,replacement);assert.equal(moved.priceMinor,25000);assert.equal(moved.revision,2);
+      assert.equal(appointments.prepare('cancel',bookingId),true);
+      await appointments.confirm();assert.equal(state.verified,true);
+      assert.equal(state.data.bookings.find(b=>b.id===bookingId).status,'cancelled');
+    } finally {appointments.dispose();}
+    const inbox=createNativeAppointmentNotifications({...options,read:async opts=>projectAppointmentNotifications(await read(opts),customer),render:next=>{state=next;}});
+    try {
+      await inbox.load();assert.equal(state.phase,'ready');
+      const notice=state.notifications.find(n=>n.event_type==='cancelled'&&n.read_at===null);
+      assert.ok(notice);await inbox.markRead(notice.id);assert.equal(state.phase,'ready');
+      assert.ok(state.notifications.find(n=>n.id===notice.id).read_at);
+      assert.equal(await sql(`select (read_at is not null)::text from vetit_appointments.notifications where id='${notice.id}';`),'true');
+    } finally {inbox.dispose();}
   });
   await t.test('public policy works while legal business names and customer data stay private',caseOptions('public'),async()=>{
     const policy=JSON.parse(await sql(`set role anon; select public.appointment_lifecycle_policy('${service}');`));
