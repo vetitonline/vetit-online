@@ -71,7 +71,7 @@ const selectedCategory = result.categories.find((item) => item.slug === category
               <option value="5">Within 5 km</option><option value="10">Within 10 km</option><option value="25" selected>Within 25 km</option><option value="50">Within 50 km</option><option value="100">Within 100 km</option>
             </select>
           </label>
-          <p class="service-location-status" id="service-location-status" role="status" aria-live="polite">Your device location is used only after you choose “Use my location”.</p>
+          <p class="service-location-status" id="service-location-status" role="status" aria-live="polite">Your approximate device location is sent only after you choose “Use my location”.</p>
         </form>
 
         <div class="service-results" id="service-results" aria-live="polite">
@@ -122,6 +122,8 @@ const selectedCategory = result.categories.find((item) => item.slug === category
   </div>
   <script src="../../script.js"></script>
   <script>
+    import {requestServices} from '../lib/services/service-client.js';
+    import {approximateServiceLocation} from '../lib/services/service-search.js';
     import { requestAppointmentSlots, formatAppointmentAvailability } from '../lib/services/appointment-client.js';
 
     const serviceForm = document.querySelector<HTMLFormElement>('#service-search-form')!;
@@ -172,6 +174,15 @@ const selectedCategory = result.categories.find((item) => item.slug === category
         target.disabled = false;
       }
     });
+    let locationTask:AbortController|null=null;
+    const cancelLocation=()=>{
+      locationTask?.abort();locationTask=null;locationButton.disabled=false;
+      locationStatus.textContent='Location search stopped. Choose Use my location or search by city or postcode.';
+    };
+    serviceForm.addEventListener('input',()=>{if(locationTask)cancelLocation();});
+    serviceForm.addEventListener('submit',()=>{if(locationTask)cancelLocation();});
+    window.addEventListener('pagehide',()=>{if(locationTask)cancelLocation();});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden&&locationTask)cancelLocation();});
     locationButton?.addEventListener('click', () => {
       if (!window.isSecureContext) {
         locationStatus.textContent = 'Device location requires a secure connection. Search by city or postcode instead.';
@@ -181,25 +192,19 @@ const selectedCategory = result.categories.find((item) => item.slug === category
         locationStatus.textContent = 'Location is not available in this browser. Search by city or postcode instead.';
         return;
       }
+      locationTask?.abort();const task=new AbortController();locationTask=task;
+      const current=()=>locationTask===task&&!task.signal.aborted;
       locationButton.disabled = true;
       locationStatus.textContent = 'Waiting for location permission…';
       navigator.geolocation.getCurrentPosition(async (position) => {
-        const formValues = Object.fromEntries(new FormData(serviceForm).entries());
-        const payload = {
-          ...formValues,
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          radiusKm: Number(document.querySelector<HTMLSelectElement>('#service-radius')!.value),
-          limit: 60,
-        };
+        if(!current())return;
+        const form=new FormData(serviceForm);
+        const formValues={category:String(form.get('category')??''),city:String(form.get('city')??''),locality:String(form.get('locality')??''),postalCode:String(form.get('postalCode')??''),countryCode:String(form.get('countryCode')??'IN')};
         try {
-          const response = await fetch('/api/services', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', accept: 'application/json' },
-            body: JSON.stringify(payload),
-          });
-          const data = await response.json();
-          if (!response.ok || data.state !== 'available') throw new Error('Service search unavailable');
+          const location=approximateServiceLocation(position.coords.latitude,position.coords.longitude,Number(document.querySelector<HTMLSelectElement>('#service-radius')!.value));
+          const data=await requestServices({baseUrl:window.location.origin,filters:formValues,location,signal:task.signal});
+          if(!current())return;
+          if(data.state!=='available')throw new Error('Service search unavailable');
           results.replaceChildren();
           if (!data.services.length) {
             appendText(results, 'p', 'product-empty-state', 'No verified providers were found within that distance. Try a wider radius or search by city.');
@@ -222,11 +227,13 @@ const selectedCategory = result.categories.find((item) => item.slug === category
               appendText(meta, 'strong', '', service.pricePaise == null ? 'Price not listed' : new Intl.NumberFormat('en-IN', { style: 'currency', currency: service.currencyCode }).format(service.pricePaise / 100));
               if (service.durationMinutes) appendText(meta, 'span', '', `${service.durationMinutes} min`);
               appendText(meta, 'span', '', `${service.distanceKm} km away`);
-              const link = document.createElement('a');
-              link.className = 'button button-secondary small-button';
-              link.href = `/providers/${encodeURIComponent(service.providerSlug)}`;
-              link.textContent = 'View provider';
-              meta.append(link);
+              if(service.providerSlug){
+                const link=document.createElement('a');
+                link.className='button button-secondary small-button';
+                link.href=`/providers/${encodeURIComponent(service.providerSlug)}`;
+                link.textContent='View provider';
+                meta.append(link);
+              }
               addAvailabilityControl(meta, service.id);
               card.append(details, meta);
               list.append(card);
@@ -236,14 +243,15 @@ const selectedCategory = result.categories.find((item) => item.slug === category
           if (data.truncated) appendText(results, 'p', 'service-booking-note', 'Only a limited set of matching services was checked. Add a city or postcode to narrow the search.');
           locationStatus.textContent = 'Showing verified services near your current location. Your coordinates were not added to the page URL.';
         } catch {
-          locationStatus.textContent = 'Nearby services could not be loaded. Try searching by city or postcode.';
+          if(current())locationStatus.textContent = 'Nearby services could not be loaded. Try searching by city or postcode.';
         } finally {
-          locationButton.disabled = false;
+          if(current()){locationTask=null;locationButton.disabled=false;}
         }
       }, () => {
-        locationStatus.textContent = 'Location permission was not granted. Search by city or postcode instead.';
-        locationButton.disabled = false;
-      }, { enableHighAccuracy: false, maximumAge: 300000, timeout: 10000 });
+        if(!current())return;
+        locationStatus.textContent = 'Location permission was not granted or location is unavailable. Search by city or postcode instead.';
+        locationTask=null;locationButton.disabled=false;
+      }, { enableHighAccuracy: false, maximumAge: 0, timeout: 10000 });
     });
   </script>
 </body>

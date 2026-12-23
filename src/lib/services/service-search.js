@@ -61,6 +61,13 @@ export function normalizeServiceSearch(input = {}) {
   return { category, city, locality, postalCode, countryCode, latitude, longitude, radiusKm, limit };
 }
 
+/** Reduce device location precision before any request; reject invalid input. */
+export function approximateServiceLocation(latitude,longitude,radiusKm){
+  if(typeof latitude!=='number'||typeof longitude!=='number'||typeof radiusKm!=='number')throw new ServiceSearchError('Location coordinates are invalid.');
+  normalizeServiceSearch({latitude,longitude,radiusKm});
+  return {latitude:Math.round(latitude*1000)/1000,longitude:Math.round(longitude*1000)/1000,radiusKm};
+}
+
 export function haversineDistanceKm(latitudeA, longitudeA, latitudeB, longitudeB) {
   const toRadians = value => value * Math.PI / 180;
   const dLat = toRadians(latitudeB - latitudeA);

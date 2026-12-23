@@ -23,15 +23,15 @@ import {catalogPriceRange} from '../src/lib/marketplace/catalog-contract.js';
 import {categoryDiscoveryArt} from '../src/lib/marketplace/discovery-images.js';
 import {discoveryImageSource} from './src/discovery-images';
 import {
-  ActivityIndicator, BackHandler, Image, Linking, Platform, Pressable, ScrollView, StatusBar, StyleSheet,
+  ActivityIndicator, AppState, BackHandler, Image, Linking, Platform, Pressable, ScrollView, StatusBar, StyleSheet,
   Text, TextInput, View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import type { CatalogApiResponse, CatalogRequestFilters, CatalogWindowResponse } from '../src/lib/marketplace/catalog-client';
 import { CatalogClientError, fetchCatalog, fetchCatalogWindow } from '../src/lib/marketplace/catalog-client';
 import type { FeaturedProduct, ProductAnimal, ProductCategory } from '../src/lib/marketplace/catalog-types';
-import type { ServiceSearchResponse } from '../src/lib/services/service-client';
-import { requestServices, ServiceClientError } from '../src/lib/services/service-client';
+import * as Location from 'expo-location';
+import {createServiceDiscovery,SERVICE_RADII,type ServiceDiscoveryState} from './src/service-discovery.js';
 import { requestAppointmentSlots, formatAppointmentAvailability, AppointmentClientError } from '../src/lib/services/appointment-client.js';
 import type { AppointmentSlotResponse } from '../src/lib/services/appointment-client.js';
 import { appointmentTime } from './src/appointments.js';
@@ -39,7 +39,6 @@ import { appointmentTime } from './src/appointments.js';
 type Tab = 'home' | 'shop' | 'services' | 'cart' | 'account';
 type CartLine = PreviewCartLine;
 type LoadState = { loading: boolean; data: CatalogApiResponse | CatalogWindowResponse | null; error: string | null };
-type ServiceLoadState = { loading: boolean; data: ServiceSearchResponse | null; error: string | null };
 type AvailabilityState = { loading: boolean; message?: string; result?: AppointmentSlotResponse };
 
 const API_BASE_URL = resolveMobileApiBase(process.env.EXPO_PUBLIC_VETIT_API_BASE_URL, process.env.EXPO_PUBLIC_VETIT_TEST_API_ORIGIN);
@@ -147,7 +146,10 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const [serviceCategory, setServiceCategory] = useState('');
   const [appliedServiceLocation, setAppliedServiceLocation] = useState({city:'',locality:'',postalCode:''});
   const [serviceReload, setServiceReload] = useState(0);
-  const [serviceResults, setServiceResults] = useState<ServiceLoadState>({ loading: false, data: null, error: null });
+  const [serviceResults,setServiceResults]=useState<ServiceDiscoveryState>({loading:false,data:null,error:null,nearby:false,radiusKm:null,stage:'idle'});
+  const [serviceRadius,setServiceRadius]=useState(25);
+  const serviceDiscovery=useRef<ReturnType<typeof createServiceDiscovery>|null>(null);
+  const [serviceCategories,setServiceCategories]=useState<NonNullable<ServiceDiscoveryState['data']>['categories']>([]);
   const [bookingService,setBookingService]=useState<string|null>(null);
   const [availability, setAvailability] = useState<Record<string, AvailabilityState>>({});
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -234,19 +236,21 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
 
   useEffect(()=>{setBookingService(null);},[tab,appliedServiceLocation,serviceCategory,serviceReload]);
   useEffect(() => {
-    if (tab !== 'services') return;
-    const controller = new AbortController();
-    setServiceResults((current) => ({ ...current, loading: true, error: null }));
-    void requestServices({
-      baseUrl: API_BASE_URL,
-      filters: { ...appliedServiceLocation, category: serviceCategory },
-      signal: controller.signal,
-    }).then((data) => { if (!controller.signal.aborted) setServiceResults({ loading: false, data, error: null }); })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setServiceResults((current) => ({ ...current, loading: false, error: error instanceof ServiceClientError ? error.message : 'Service discovery is unavailable.' }));
-      });
-    return () => controller.abort();
+    if(tab!=='services')return;
+    const controller=createServiceDiscovery({
+      baseUrl:API_BASE_URL,requestPermission:()=>Location.requestForegroundPermissionsAsync(),
+      getPosition:()=>Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Balanced}),
+      render:state=>{setServiceResults(state);if(state.data)setServiceCategories(state.data.categories);}
+    });
+    serviceDiscovery.current=controller;
+    const manual=()=>controller.manual({...appliedServiceLocation,category:serviceCategory,countryCode:'IN'});
+    void manual();
+    let backgrounded=false;
+    const listener=AppState.addEventListener('change',value=>{
+      if(value==='background'){backgrounded=true;controller.clear();setBookingService(null);}
+      else if(value==='active'&&backgrounded){backgrounded=false;void manual();}
+    });
+    return()=>{listener.remove();controller.dispose();if(serviceDiscovery.current===controller)serviceDiscovery.current=null;};
   }, [tab, serviceReload, appliedServiceLocation, serviceCategory]);
 
   const products = catalog.data?.products ?? [];
@@ -419,14 +423,23 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     <TextInput value={serviceLocality} onChangeText={setServiceLocality} placeholder="Area or locality" placeholderTextColor={colors.muted} style={styles.input} accessibilityLabel="Service locality" />
     <TextInput value={servicePostalCode} onChangeText={setServicePostalCode} placeholder="Postcode / PIN code" placeholderTextColor={colors.muted} style={styles.input} accessibilityLabel="Service postcode" autoCapitalize="characters" />
     <Pressable onPress={() => setAppliedServiceLocation({city:serviceCity,locality:serviceLocality,postalCode:servicePostalCode})} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Search services</Text></Pressable>
+    <Text style={styles.filterLabel}>Nearby search distance</Text>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalChips}>
+      {SERVICE_RADII.map(radius=><Chip key={radius} label={radius+' km'} selected={serviceRadius===radius} onPress={()=>setServiceRadius(radius)}/>)}
+    </ScrollView>
+    <Pressable accessibilityRole="button" disabled={serviceResults.loading} onPress={()=>{setBookingService(null);setAvailability({});void serviceDiscovery.current?.nearby(serviceCategory,serviceRadius);}} style={[styles.secondaryButton,serviceResults.loading&&styles.buttonDisabled]}><Text style={styles.secondaryButtonText}>Use my location</Text></Pressable>
+    <Text style={styles.note}>With permission, approximate location is sent once to find nearby services in India. It is not saved on this device. City and postcode search remain available.</Text>
+    {serviceResults.stage==='permission'&&<Text accessibilityLiveRegion="polite">Waiting for location permission…</Text>}
+    {serviceResults.stage==='locating'&&<Text accessibilityLiveRegion="polite">Finding your approximate location…</Text>}
+    {serviceResults.nearby&&serviceResults.stage==='ready'&&<Text accessibilityLiveRegion="polite">Showing nearby services within {serviceResults.radiusKm} km. Search again to change distance.</Text>}
     <Text style={styles.filterLabel}>Service type</Text>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalChips}>
       <Chip label="All services" selected={!serviceCategory} onPress={() => setServiceCategory('')} />
-      {(serviceResults.data?.categories ?? []).map((category) => <Chip key={category.slug} label={category.name} selected={serviceCategory === category.slug} onPress={() => setServiceCategory(category.slug)} />)}
+      {serviceCategories.map((category) => <Chip key={category.slug} label={category.name} selected={serviceCategory === category.slug} onPress={() => setServiceCategory(category.slug)} />)}
     </ScrollView>
     {serviceResults.loading && serviceResults.data && <Text style={styles.note} accessibilityLiveRegion="polite">Updating services… / सेवाएँ अपडेट हो रही हैं…</Text>}
-    {serviceResults.loading && !serviceResults.data ? <LoadingState /> : serviceResults.error ? <ErrorState message={serviceResults.error} onRetry={() => setServiceReload((current) => current + 1)} /> : (serviceResults.data?.services.length ?? 0) === 0 ?
-      <View style={styles.emptyBox}><Text style={styles.emptyTitle}>No matching services</Text><Text style={styles.muted}>Try another city or postcode. Only published provider listings are shown.</Text></View> :
+    {serviceResults.loading && !serviceResults.data ? <LoadingState /> : serviceResults.error ? <ErrorState message={serviceResults.error} onRetry={() => {if(serviceResults.nearby)void serviceDiscovery.current?.nearby(serviceCategory,serviceRadius);else setServiceReload(current=>current+1);}} /> : (serviceResults.data?.services.length ?? 0) === 0 ?
+      <View style={styles.emptyBox}><Text style={styles.emptyTitle}>No matching services</Text><Text style={styles.muted}>{serviceResults.nearby?'Try a wider radius or search by city or postcode. Only published provider listings are shown.':'Try another city or postcode. Only published provider listings are shown.'}</Text></View> :
       <View style={styles.serviceList}>{serviceResults.data?.services.map((service) => {
         const times = availability[service.id]?.result;
         const nativeBookingAllowed=!!nativeModeration&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(service.id);
@@ -451,7 +464,6 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
         <Pressable onPress={() => openWeb(`/providers/${encodeURIComponent(service.providerSlug || service.businessId)}`)} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>View provider</Text></Pressable>
       </View>; })}</View>}
     <Text style={styles.note}>Check availability and request appointments using your signed-in account. Appointment management requires the enabled Test service; online access remains available.</Text>
-    <Pressable onPress={() => openWeb('/services')} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Use device location online</Text></Pressable>
   </>;
 
   return <SafeAreaProvider initialMetrics={initialWindowMetrics}>
