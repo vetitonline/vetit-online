@@ -5,7 +5,7 @@ import { formatPrice } from '../lib/marketplace/featured-products';
 import { getPublicServices } from '../lib/marketplace/services';
 import type { ServiceSearch } from '../lib/marketplace/services';
 import {canRequestServiceAppointments,serviceAppointmentNotice} from '../lib/services/service-client.js';
-import { normalizeServiceSearch, ServiceSearchError } from '../lib/services/service-search.js';
+import { normalizeServiceSearch, ServiceSearchError, serviceCategoryOptions, serviceCoverageNotice } from '../lib/services/service-search.js';
 
 let invalidSearch = false;
 let search: ServiceSearch;
@@ -19,7 +19,8 @@ const { category, city, locality, postalCode, countryCode } = search;
 const result = invalidSearch
   ? { state: 'available' as const, services: [], categories: [], truncated: false }
   : await getPublicServices(Astro.request, Astro.cookies, search);
-const selectedCategory = result.categories.find((item) => item.slug === category);
+const categoryOptions = serviceCategoryOptions(result.categories);
+const selectedCategory = categoryOptions.find((item) => item.slug === category);
 ---
 <!DOCTYPE html>
 <html lang="en">
@@ -51,8 +52,8 @@ const selectedCategory = result.categories.find((item) => item.slug === category
           <label>Service type
             <select name="category">
               <option value="">All service types</option>
-              {result.categories.map((item) => (
-                <option value={item.slug} selected={item.slug === category}>{item.name}</option>
+              {categoryOptions.map((item) => (
+                <option value={item.slug} selected={item.slug === category}>{item.label}</option>
               ))}
             </select>
           </label>
@@ -72,7 +73,7 @@ const selectedCategory = result.categories.find((item) => item.slug === category
               <option value="5">Within 5 km</option><option value="10">Within 10 km</option><option value="25" selected>Within 25 km</option><option value="50">Within 50 km</option><option value="100">Within 100 km</option>
             </select>
           </label>
-          <p class="service-location-status" id="service-location-status" role="status" aria-live="polite">Your approximate device location is sent only after you choose “Use my location”.</p>
+          <p class="service-location-status" id="service-location-status" role="status" aria-live="polite">Use my location searches near you instead of the entered city, area or postcode. Your approximate location is sent only with permission.</p>
         </form>
 
         <div class="service-results" id="service-results" aria-live="polite">
@@ -84,7 +85,7 @@ const selectedCategory = result.categories.find((item) => item.slug === category
             <p class="product-empty-state">Services could not be loaded right now. Please try again later.</p>
           ) : result.services.length ? (
             <>
-              <h2>{selectedCategory?.name ?? 'Pet & Vet Services'}{city ? ` in ${city}` : ''}{locality ? `, ${locality}` : ''}</h2>
+              <h2>{selectedCategory?.label ?? 'Pet & Vet Services'}{city ? ` in ${city}` : ''}{locality ? `, ${locality}` : ''}</h2>
               <div class="service-listings">
                 {result.services.map((service) => (
                   <article class="service-listing-card">
@@ -112,13 +113,13 @@ const selectedCategory = result.categories.find((item) => item.slug === category
             </>
           ) : (
             <p class="product-empty-state">
-              {category || city || locality
+              {serviceCoverageNotice(result.truncated,0) ?? (category || city || locality || postalCode
                 ? 'No published services match these filters yet.'
-                : 'No service providers have published listings yet. Verified providers will appear here when they are approved.'}
+                : 'No service providers have published listings yet. Verified providers will appear here when they are approved.')}
             </p>
           )}
+          {result.truncated && result.services.length > 0 && <p class="service-booking-note">{serviceCoverageNotice(true,result.services.length)}</p>}
         </div>
-        {result.truncated && <p class="service-booking-note">Showing a limited set of matching services. Add a city or postcode to narrow your search.</p>}
         <p class="service-booking-note">Published future times can be viewed. Appointment management requires sign-in and an enabled provider policy. If management is unavailable, no booking is created.</p>
       </section>
     </main>
@@ -126,7 +127,7 @@ const selectedCategory = result.categories.find((item) => item.slug === category
   <script src="../../script.js"></script>
   <script>
     import {requestServices,canRequestServiceAppointments,serviceAppointmentNotice} from '../lib/services/service-client.js';
-    import {approximateServiceLocation} from '../lib/services/service-search.js';
+    import {approximateServiceLocation,serviceCoverageNotice} from '../lib/services/service-search.js';
     import { requestAppointmentSlots, formatAppointmentAvailability } from '../lib/services/appointment-client.js';
 
     const serviceForm = document.querySelector<HTMLFormElement>('#service-search-form')!;
@@ -202,7 +203,8 @@ const selectedCategory = result.categories.find((item) => item.slug === category
       navigator.geolocation.getCurrentPosition(async (position) => {
         if(!current())return;
         const form=new FormData(serviceForm);
-        const formValues={category:String(form.get('category')??''),city:String(form.get('city')??''),locality:String(form.get('locality')??''),postalCode:String(form.get('postalCode')??''),countryCode:String(form.get('countryCode')??'IN')};
+        // Explicit nearby mode replaces manual location filters, matching native discovery.
+        const formValues={category:String(form.get('category')??''),countryCode:String(form.get('countryCode')??'IN')};
         try {
           const location=approximateServiceLocation(position.coords.latitude,position.coords.longitude,Number(document.querySelector<HTMLSelectElement>('#service-radius')!.value));
           const data=await requestServices({baseUrl:window.location.origin,filters:formValues,location,signal:task.signal});
@@ -210,7 +212,7 @@ const selectedCategory = result.categories.find((item) => item.slug === category
           if(data.state!=='available')throw new Error('Service search unavailable');
           results.replaceChildren();
           if (!data.services.length) {
-            appendText(results, 'p', 'product-empty-state', 'No verified providers were found within that distance. Try a wider radius or search by city.');
+            appendText(results, 'p', 'product-empty-state', serviceCoverageNotice(data.truncated,0) ?? 'No verified providers were found within that distance. Try a wider radius or search by city.');
           } else {
             const heading = appendText(results, 'h2', '', `${data.services.length} nearby service${data.services.length === 1 ? '' : 's'}`);
             heading.setAttribute('aria-live', 'polite');
@@ -244,8 +246,8 @@ const selectedCategory = result.categories.find((item) => item.slug === category
             }
             results.append(list);
           }
-          if (data.truncated) appendText(results, 'p', 'service-booking-note', 'Only a limited set of matching services was checked. Add a city or postcode to narrow the search.');
-          locationStatus.textContent = 'Showing verified services near your current location. Your coordinates were not added to the page URL.';
+          if (data.truncated && data.services.length) appendText(results, 'p', 'service-booking-note', serviceCoverageNotice(true,data.services.length));
+          locationStatus.textContent = 'Searched near your current location, not the entered city, area or postcode. Your coordinates were not added to the page URL.';
         } catch {
           if(current())locationStatus.textContent = 'Nearby services could not be loaded. Try searching by city or postcode.';
         } finally {

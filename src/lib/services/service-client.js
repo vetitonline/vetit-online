@@ -37,7 +37,7 @@ function isResponse(value, input) {
     && value.services.every((service) => service !== null && typeof service === 'object' && !Array.isArray(service)
       && ['id','businessId','title','description','categoryName','providerName'].every(key=>typeof service[key]==='string')
       && ['categorySlug','mode','city','locality','providerSlug'].every(key=>nullableText(service[key]))
-      && (service.distanceKm === null || input.latitude!==null && Number.isFinite(service.distanceKm) && service.distanceKm>=0 && service.distanceKm<=(input.radiusKm??25))
+      && (input.latitude===null ? service.distanceKm===null : Number.isFinite(service.distanceKm) && service.distanceKm>=0 && service.distanceKm<=(input.radiusKm??25))
       && (service.pricePaise===null||Number.isSafeInteger(service.pricePaise)&&service.pricePaise>=0)
       && typeof service.currencyCode==='string' && /^[A-Z]{3}$/.test(service.currencyCode)
       && (service.appointmentRequired==null || typeof service.appointmentRequired==='boolean')

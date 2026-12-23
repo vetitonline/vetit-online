@@ -68,13 +68,81 @@ export function approximateServiceLocation(latitude,longitude,radiusKm){
   return {latitude:Math.round(latitude*1000)/1000,longitude:Math.round(longitude*1000)/1000,radiusKm};
 }
 
+/** Resolve all active descendants, including grandchildren, from the public taxonomy.
+ * A visited set guards malformed or cyclic input; never guess at absent categories. */
+export function serviceCategoryBranch(rows, selectedSlug) {
+  const selected = rows.find(row => row.slug === selectedSlug);
+  if (!selected) return [];
+  const children = new Map();
+  for (const row of rows) {
+    if (!children.has(row.parent_id)) children.set(row.parent_id, []);
+    children.get(row.parent_id).push(row.id);
+  }
+  const seen = new Set(), pending = [selected.id];
+  for (let i = 0; i < pending.length; i++) {
+    const id = pending[i];
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const child of children.get(id) ?? []) if (!seen.has(child)) pending.push(child);
+  }
+  // Preserve the existing taxonomy order instead of traversal order.
+  return [...new Set(rows.filter(row => seen.has(row.id)).map(row => row.id))];
+}
+
+/** Use server-owned names and parent links to distinguish duplicate leaf labels. */
+export function serviceCategoryOptions(categories) {
+  const bySlug = new Map(categories.map(item => [item.slug, item]));
+  return categories.map(item => {
+    const names = [], seen = new Set();
+    let node = item;
+    while (node && !seen.has(node.slug)) {
+      seen.add(node.slug); names.push(node.name);
+      node = node.parentSlug ? bySlug.get(node.parentSlug) : undefined;
+    }
+    // An invalid cycle must not fabricate a path.
+    return { ...item, label: node ? item.name : names.reverse().join(' › ') };
+  });
+}
+
+export function hasServiceLocationFilter(search) {
+  return Boolean(search.city || search.locality || search.postalCode || search.latitude !== null);
+}
+
+const EARTH_RADIUS_KM = 6371.0088;
+/** Conservative bounding rectangle for a spherical radius search.
+ * Cross-dateline and polar windows omit the longitude restriction so no
+ * legitimate candidate is lost. Exact distance is still checked afterward. */
+export function serviceSearchBounds(search) {
+  if (search.latitude === null || search.longitude === null) return null;
+  const radius = search.radiusKm ?? 25, rad = Math.PI / 180;
+  const lat = search.latitude * rad, angular = radius / EARTH_RADIUS_KM;
+  const epsilon = 0.000001;
+  const minLatitude = Math.max(-90, (lat - angular) / rad - epsilon);
+  const maxLatitude = Math.min(90, (lat + angular) / rad + epsilon);
+  let minLongitude = null, maxLongitude = null;
+  if (minLatitude > -90 && maxLatitude < 90) {
+    const delta = Math.asin(Math.min(1, Math.sin(angular) / Math.cos(lat))) / rad + epsilon;
+    const west = search.longitude - delta, east = search.longitude + delta;
+    if (west >= -180 && east <= 180) { minLongitude = west; maxLongitude = east; }
+  }
+  return { minLatitude, maxLatitude, minLongitude, maxLongitude };
+}
+
+export function serviceCoverageNotice(truncated, resultCount) {
+  if (!truncated) return null;
+  return resultCount === 0
+    ? 'No matches in the limited results checked. More matching providers may exist; try a specific service type or location.'
+    : 'Only a limited set of matching services is shown. Narrow your service type or location to refine the results.';
+}
+
 export function haversineDistanceKm(latitudeA, longitudeA, latitudeB, longitudeB) {
   const toRadians = value => value * Math.PI / 180;
   const dLat = toRadians(latitudeB - latitudeA);
   const dLon = toRadians(longitudeB - longitudeA);
   const a = Math.sin(dLat / 2) ** 2
     + Math.cos(toRadians(latitudeA)) * Math.cos(toRadians(latitudeB)) * Math.sin(dLon / 2) ** 2;
-  return 6371.0088 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const bounded = Math.max(0, Math.min(1, a));
+  return EARTH_RADIUS_KM * 2 * Math.atan2(Math.sqrt(bounded), Math.sqrt(1 - bounded));
 }
 
 export function normalizePostalCode(value) {
@@ -82,16 +150,16 @@ export function normalizePostalCode(value) {
 }
 
 export function matchServiceLocation(location, search) {
-  const hasLocationFilter = Boolean(search.city || search.locality || search.postalCode || search.latitude !== null);
+  const hasLocationFilter = hasServiceLocationFilter(search);
   if (!hasLocationFilter) return { matches: true, distanceKm: null };
-  if (!location || !location.is_public || !location.is_active || location.country_code !== search.countryCode) return { matches: false, distanceKm: null };
+  if (!location || location.is_public !== true || location.is_active !== true || location.country_code !== search.countryCode) return { matches: false, distanceKm: null };
   if (search.city && !String(location.city ?? '').toLocaleLowerCase().includes(search.city.toLocaleLowerCase())) return { matches: false, distanceKm: null };
   if (search.locality && !String(location.locality ?? '').toLocaleLowerCase().includes(search.locality.toLocaleLowerCase())) return { matches: false, distanceKm: null };
   if (search.postalCode && !normalizePostalCode(location.postal_code).startsWith(normalizePostalCode(search.postalCode))) return { matches: false, distanceKm: null };
 
   if (search.latitude === null) return { matches: true, distanceKm: null };
-  if (!Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) return { matches: false, distanceKm: null };
+  if (!Number.isFinite(location.latitude) || Math.abs(location.latitude) > 90 || !Number.isFinite(location.longitude) || Math.abs(location.longitude) > 180) return { matches: false, distanceKm: null };
   const distance = haversineDistanceKm(search.latitude, search.longitude, location.latitude, location.longitude);
   const radius = search.radiusKm ?? 25;
-  return { matches: distance <= radius, distanceKm: distance <= radius ? Math.round(distance * 10) / 10 : null };
+  return { matches: distance <= radius, distanceKm: distance <= radius ? Math.min(radius, Math.round(distance * 10) / 10) : null };
 }

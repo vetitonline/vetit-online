@@ -33,6 +33,7 @@ import { CatalogClientError, fetchCatalog, fetchCatalogWindow } from '../src/lib
 import type { FeaturedProduct, ProductAnimal, ProductCategory } from '../src/lib/marketplace/catalog-types';
 import * as Location from 'expo-location';
 import {createServiceDiscovery,SERVICE_RADII,type ServiceDiscoveryState} from './src/service-discovery.js';
+import {serviceCategoryOptions,serviceCoverageNotice} from '../src/lib/services/service-search.js';
 import {canRequestServiceAppointments,serviceAppointmentNotice} from '../src/lib/services/service-client.js';
 import { requestAppointmentSlots, formatAppointmentAvailability, AppointmentClientError } from '../src/lib/services/appointment-client.js';
 import type { AppointmentSlotResponse } from '../src/lib/services/appointment-client.js';
@@ -434,18 +435,18 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
       {SERVICE_RADII.map(radius=><Chip key={radius} label={radius+' km'} selected={serviceRadius===radius} onPress={()=>setServiceRadius(radius)}/>)}
     </ScrollView>
     <Pressable accessibilityRole="button" disabled={serviceResults.loading} onPress={()=>{setBookingService(null);setAvailability({});void serviceDiscovery.current?.nearby(serviceCategory,serviceRadius);}} style={[styles.secondaryButton,serviceResults.loading&&styles.buttonDisabled]}><Text style={styles.secondaryButtonText}>Use my location</Text></Pressable>
-    <Text style={styles.note}>With permission, approximate location is sent once to find nearby services in India. It is not saved on this device. City and postcode search remain available.</Text>
+    <Text style={styles.note}>With permission, approximate location is sent once to find nearby services in India. It is not saved on this device. Nearby search replaces the entered city, area or postcode.</Text>
     {serviceResults.stage==='permission'&&<Text accessibilityLiveRegion="polite">Waiting for location permission…</Text>}
     {serviceResults.stage==='locating'&&<Text accessibilityLiveRegion="polite">Finding your approximate location…</Text>}
-    {serviceResults.nearby&&serviceResults.stage==='ready'&&<Text accessibilityLiveRegion="polite">Showing nearby services within {serviceResults.radiusKm} km. Search again to change distance.</Text>}
+    {serviceResults.nearby&&serviceResults.stage==='ready'&&<Text accessibilityLiveRegion="polite">Searched within {serviceResults.radiusKm} km of your location, not the entered city or postcode. Search again to change distance.</Text>}
     <Text style={styles.filterLabel}>Service type</Text>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalChips}>
       <Chip label="All services" selected={!serviceCategory} onPress={() => setServiceCategory('')} />
-      {serviceCategories.map((category) => <Chip key={category.slug} label={category.name} selected={serviceCategory === category.slug} onPress={() => setServiceCategory(category.slug)} />)}
+      {serviceCategoryOptions(serviceCategories).map((category) => <Chip key={category.slug} label={category.label} selected={serviceCategory === category.slug} onPress={() => setServiceCategory(category.slug)} />)}
     </ScrollView>
     {serviceResults.loading && serviceResults.data && <Text style={styles.note} accessibilityLiveRegion="polite">Updating services… / सेवाएँ अपडेट हो रही हैं…</Text>}
     {serviceResults.loading && !serviceResults.data ? <LoadingState /> : serviceResults.error ? <ErrorState message={serviceResults.error} onRetry={() => {if(serviceResults.nearby)void serviceDiscovery.current?.nearby(serviceCategory,serviceRadius);else setServiceReload(current=>current+1);}} /> : (serviceResults.data?.services.length ?? 0) === 0 ?
-      <View style={styles.emptyBox}><Text style={styles.emptyTitle}>No matching services</Text><Text style={styles.muted}>{serviceResults.nearby?'Try a wider radius or search by city or postcode. Only published provider listings are shown.':'Try another city or postcode. Only published provider listings are shown.'}</Text></View> :
+      <View style={styles.emptyBox}><Text style={styles.emptyTitle}>{serviceResults.data?.truncated?'Limited search results':'No matching services'}</Text><Text style={styles.muted}>{serviceCoverageNotice(serviceResults.data?.truncated===true,0) ?? (serviceResults.nearby?'Try a wider radius or search by city or postcode. Only published provider listings are shown.':'Try another city or postcode. Only published provider listings are shown.')}</Text></View> :
       <View style={styles.serviceList}>{serviceResults.data?.services.map((service) => {
         const times = availability[service.id]?.result;
         const appointmentOptions=canRequestServiceAppointments(service);
@@ -473,6 +474,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
         {!appointmentOptions&&<Text style={styles.muted}>{serviceAppointmentNotice(service)}</Text>}
         {/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(service.businessId)&&<Pressable accessibilityRole="button" onPress={()=>{setBookingService(null);setProviderDetail(service.businessId);}} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>View provider</Text></Pressable>}
       </View>; })}</View>}
+    {serviceResults.data?.truncated&&serviceResults.data.services.length>0&&<Text style={styles.note}>{serviceCoverageNotice(true,serviceResults.data.services.length)}</Text>}
     <Text style={styles.note}>Check availability and request appointments using your signed-in account. Appointment management requires the enabled Test service; online access remains available.</Text>
   </>;
 

@@ -22,13 +22,13 @@ const compile=(code,fileName,jsx=ts.JsxEmit.React)=> {
   assert.deepEqual(diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).map(d=>ts.flattenDiagnosticMessageText(d.messageText,' ')),[]);
   return outputText;
 };
-function server(){
+function server(mockValues=values){
   const log=[];
   const db={from(table){
     const q={};
-    for(const op of ['select','in','eq','is','order','lte','or','limit'])q[op]=(...args)=>{log.push([table,op,...args]);return q;};
-    q.maybeSingle=()=>Promise.resolve({data:values[table],error:null});
-    q.then=(resolve,reject)=>Promise.resolve({data:values[table],error:null}).then(resolve,reject);
+    for(const op of ['select','in','eq','is','order','gte','lte','ilike','or','limit'])q[op]=(...args)=>{log.push([table,op,...args]);return q;};
+    q.maybeSingle=()=>Promise.resolve({data:mockValues[table],error:null});
+    q.then=(resolve,reject)=>Promise.resolve({data:mockValues[table],error:null}).then(resolve,reject);
     return q;
   }};
   const modules={'@supabase/supabase-js':{createClient:()=>db},'../supabase/config':{getSupabasePublicConfig:()=>({url:'https://example.invalid',publishableKey:'synthetic'})},'../services/service-search.js':search};
@@ -81,13 +81,15 @@ test('actual browser nearby-search script displays appointment controls only for
   let positionCallback;
   const navigator={geolocation:{getCurrentPosition:callback=>{positionCallback=callback;}}};
   const window={isSecureContext:true,location:{origin:'https://example.invalid'},addEventListener(){}};
-  class FormData{get(){return null;}}
+  class FormData{get(key){return {category:'vet',city:'Delhi',locality:'Old area',postalCode:'110001',countryCode:'IN'}[key]??null;}}
+  let sent, nearbyResponse={state:'available',services:[fixture(true),fixture(false),fixture(null)],truncated:false};
   const webSource=source('src/pages/services.astro').match(/<script>([\s\S]*?)<\/script>/)[1];
-  const modules={'../lib/services/service-client.js':{...client,requestServices:async()=>({state:'available',services:[fixture(true),fixture(false),fixture(null)],truncated:false})},
+  const modules={'../lib/services/service-client.js':{...client,requestServices:async(args)=>{sent=args;return nearbyResponse;}},
     '../lib/services/service-search.js':search,'../lib/services/appointment-client.js':{}};
   new Function('require','exports','window','document','navigator','FormData',compile(webSource,'browser.ts'))(key=>{assert.ok(key in modules,key);return modules[key];},{},window,document,navigator,FormData);
   elements['#service-use-location'].handlers.click();
   await positionCallback({coords:{latitude:13.08,longitude:80.27}});
+  assert.deepEqual(sent.filters,{category:'vet',countryCode:'IN'});
   const cards=elements['#service-results'].all.filter(n=>n.tag==='article');
   assert.equal(cards.length,3);
   for(const [i,card] of cards.entries()){
@@ -96,6 +98,12 @@ test('actual browser nearby-search script displays appointment controls only for
     assert.ok(card.all.some(n=>n.tag==='a'&&n.href==='/providers/'+business));
     if(i>0)assert.ok(card.all.some(n=>/Appointment (not required|options not confirmed)/.test(n.textContent)));
   }
+  nearbyResponse={state:'available',services:[],truncated:true};
+  elements['#service-use-location'].handlers.click();
+  await positionCallback({coords:{latitude:13.08,longitude:80.27}});
+  assert.equal(elements['#service-results'].all.filter(n=>n.tag==='article').length,0);
+  assert.ok(elements['#service-results'].all.some(n=>/More matching providers may exist/.test(n.textContent)));
+  assert.ok(!elements['#service-results'].all.some(n=>/No verified providers were found/.test(n.textContent)));
 });
 test('actual shared iOS/Android card markup routes eligible booking in app and only falls back to web when native integration is absent',()=>{
   const app=source('mobile/App.tsx');
@@ -124,4 +132,54 @@ test('actual shared iOS/Android card markup routes eligible booking in app and o
   selected=null;
   const fallback=flatten(render(fixture(true),false)).find(n=>n.type==='Pressable'&&textOf(n)==='Appointments and waiting list online');
   assert.ok(fallback);fallback.props.onPress();assert.equal(web,'/appointments?service='+id(3));
+});
+
+test('actual marketplace query includes grandchildren and applies public-location bounds before the listing cap',async()=>{
+  const child=id(20),leaf=id(21),other=id(22);
+  const categories=[...values.categories,{id:child,slug:'diagnostics',name:'Diagnostics',parent_id:category},
+    {id:leaf,slug:'imaging',name:'Imaging',parent_id:child},{id:other,slug:'grooming',name:'Grooming',parent_id:null}];
+  const listing=(n,cat)=>({...row(n,true),categories:{id:cat,slug:categories.find(c=>c.id===cat).slug,name:'Service category'}});
+  const {getPublicServices,log}=server({...values,categories,listings:[listing(30,category),listing(31,child),listing(32,leaf),listing(33,other)]});
+  const request=new Request('https://example.invalid/services');
+  const nearby=await getPublicServices(request,{},{category:'vet',latitude:13.08,longitude:80.27,radiusKm:10});
+  assert.deepEqual(nearby.services.map(s=>s.id),[id(30),id(31),id(32)]);
+  assert.ok(log.some(([table,method,key,ids])=>table==='listings'&&method==='in'&&key==='category_id'&&JSON.stringify(ids)===JSON.stringify([category,child,leaf])));
+  assert.ok(log.some(([table,method,query])=>table==='listings'&&method==='select'&&query.includes('provider_locations!inner')));
+  for(const [key,value] of [['is_public',true],['is_active',true],['country_code','IN']]){
+    assert.ok(log.some(([table,method,column,v])=>table==='listings'&&method==='eq'&&column==='service_offerings.provider_locations.'+key&&v===value));
+  }
+  for(const key of ['latitude','longitude'])for(const method of ['gte','lte']){
+    assert.ok(log.some(([table,op,column])=>table==='listings'&&op===method&&column==='service_offerings.provider_locations.'+key));
+  }
+  assert.ok(log.some(([table,method,column,options])=>table==='listings'&&method==='order'&&column==='valid_from'&&options.referencedTable==='listing_prices'&&options.ascending===false));
+  log.length=0;
+  const all=await getPublicServices(request,{},{category:'vet'});
+  assert.equal(all.services.length,3);
+  assert.ok(log.some(([table,method,query])=>table==='listings'&&method==='select'&&query.includes('provider_locations(')&&!query.includes('provider_locations!inner')));
+  assert.ok(!log.some(([table,op,column])=>table==='listings'&&['eq','gte','lte'].includes(op)&&column.startsWith('service_offerings.provider_locations.')));
+  log.length=0;
+  const unknown=await getPublicServices(request,{},{category:'inactive'});
+  assert.deepEqual(unknown.services,[]);
+  assert.ok(!log.some(([table,op])=>table==='listings'&&op==='gte'));
+});
+
+test('manual discovery narrows literal location queries without wildcard injection or breaking alternate scripts',async()=>{
+  const {getPublicServices,log}=server();
+  const request=new Request('https://example.invalid/services');
+  const matches=await getPublicServices(request,{},{city:'Chennai',locality:'Synthetic area',postalCode:'600001'});
+  assert.equal(matches.services.length,3);
+  for(const [column,pattern] of [['city','%Chennai%'],['locality','%Synthetic area%']])assert.ok(log.some(([table,op,key,value])=>table==='listings'&&op==='ilike'&&key==='service_offerings.provider_locations.'+column&&value===pattern));
+  log.length=0;
+  await getPublicServices(request,{},{city:'Chennai%_ *',locality:'தமிழ்'});
+  assert.ok(!log.some(([table,op])=>table==='listings'&&op==='ilike'));
+});
+test('large provider candidate sets use bounded verification queries rather than oversized URLs',async()=>{
+  const listings=Array.from({length:205},(_,i)=>({...row(i+100,true),business_id:id(i+1000)}));
+  const profileRows=listings.map(r=>({business_id:r.business_id}));
+  const {getPublicServices,log}=server({...values,listings,provider_profiles:profileRows});
+  const result=await getPublicServices(new Request('https://example.invalid/services'),{},{limit:100});
+  assert.equal(result.services.length,100);assert.equal(result.truncated,true);
+  const queryBatches=log.filter(([table,op,key])=>table==='provider_profiles'&&op==='in'&&key==='business_id');
+  assert.deepEqual(queryBatches.map(x=>x[3].length),[100,100,5]);
+  assert.equal(new Set(queryBatches.flatMap(x=>x[3])).size,205);
 });

@@ -194,3 +194,22 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   card interaction tests. Full builds, hosted Test and actual device
   acceptance are not established by these isolated checks. No hosted
   database or production changes.
+
+- 23 December: service discovery now follows all active descendants in the
+  server-owned service taxonomy; web/native filter labels include the parent
+  path. Nearby searches replace typed location filters consistently on both
+  clients. Location-filtered queries use active public locations in the selected
+  market and a conservative geographic bounding window before the bounded
+  catalogue read; the exact Haversine and text checks still determine matches.
+  Literal Latin-script city/area searches can narrow the database query, while
+  other text keeps exact application matching. Current-price and listing
+  ordering are deterministic; large provider-verification reads are batched.
+  Results explicitly disclose a limited search window rather than treating
+  an incomplete empty result as proof that no providers exist. Coordinate
+  responses must include valid within-radius distances.
+  64 focused local tests passed (7 more than the prior appointment-discovery
+  checkpoint), and isolated strict TypeScript checking against the current
+  generated database schema passed. An intercepted synthetic request using the
+  installed Supabase client also verified the embedded join, filters and
+  price ordering; no deployed database was contacted. Full hosted search,
+  real-device and end-to-end acceptance remain separate launch gates.

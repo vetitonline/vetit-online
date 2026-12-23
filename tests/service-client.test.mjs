@@ -56,7 +56,7 @@ test('coordinate requests are private public-data reads and unexpected private f
   assert.deepEqual(result.services,[service]);assert.equal(JSON.stringify(result).includes('DO_NOT_LEAK'),false);
 });
 test('service clients reject redirected responses, invalid prices, out-of-radius distances and oversized lists',async()=>{
-  for(const invalid of [{...service,distanceKm:-1},{...service,distanceKm:11},{...service,pricePaise:-1},{...service,durationMinutes:0},{...service,description:{private:'DO_NOT_LEAK'}}]){
+  for(const invalid of [{...service,distanceKm:null},{...service,distanceKm:-1},{...service,distanceKm:11},{...service,pricePaise:-1},{...service,durationMinutes:0},{...service,description:{private:'DO_NOT_LEAK'}}]){
     await assert.rejects(()=>requestServices({baseUrl:'https://vetit.example',location:{latitude:18.5,longitude:73.9,radiusKm:10},
       fetchImpl:async()=>Response.json({...responseBody,services:[invalid]})}),/unsupported response/);
   }
@@ -72,7 +72,7 @@ test('explicit appointment capability survives manual and nearby discovery; lega
   const walkIn={...booked,id:'10000000-0000-4000-8000-000000000002',appointmentRequired:false};
   const legacy={...booked,id:'10000000-0000-4000-8000-000000000003'};delete legacy.appointmentRequired;
   for(const location of [null,{latitude:18.5,longitude:73.9,radiusKm:10}]){
-    const r=await requestServices({location,fetchImpl:async()=>Response.json({...responseBody,services:[booked,walkIn,legacy]})});
+    const r=await requestServices({location,fetchImpl:async()=>Response.json({...responseBody,services:[booked,walkIn,legacy].map(s=>({...s,distanceKm:location?2:null}))})});
     assert.deepEqual(r.services.map(s=>s.appointmentRequired),[true,false,null]);
     assert.deepEqual(r.services.map(canRequestServiceAppointments),[true,false,false]);
     assert.equal(serviceAppointmentNotice(r.services[1]),'Appointment not required');
