@@ -30,7 +30,9 @@ export function projectProviderServices(v){
  });
  const services=collection(v.services,100,row=>{
   if(!object(row)||!['draft','submitted','published','rejected'].includes(row.status))fail();
-  return{id:id(row.id),title:text(row.title,1,160),status:row.status};
+  const result={id:id(row.id),title:text(row.title,1,160),status:row.status};
+  if(row.edit!==undefined){const edit=projectEditableService(row.edit);if(row.status!=='draft'||edit.listingId!==result.id||edit.details.businessId!==business.id||edit.details.title!==result.title)fail();return{...result,edit};}
+  return result;
  });
  if(!locations.length)fail();
  return{state:'ready',business,locations,animals,categories,services};
@@ -47,4 +49,31 @@ export function projectServiceDraftReceipt(v,details){
  const d=normalizeServiceDraft(Object.fromEntries(fields.map(k=>[k,v[k]])));
  if(details&&JSON.stringify(d)!==JSON.stringify(normalizeServiceDraft(details)))fail();
  return{apiVersion:1,...d,listingId:id(v.listingId),status:'draft',appointmentRequired:true,outcome:v.outcome};
+}
+
+const revision=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+export function projectEditableService(v){
+ if(!object(v)||!revision(v.revision)||!isSellerUuid(v.listingId))fail();
+ return{listingId:id(v.listingId),revision:v.revision,details:normalizeServiceDraft(v.details)};
+}
+export function normalizeServiceEdit(v){
+ if(!object(v)||Object.keys(v).some(k=>!['listingId','expectedRevision','details'].includes(k))||!revision(v.expectedRevision))fail(400,'Refresh the private service draft before editing.');
+ return{listingId:id(v.listingId),expectedRevision:v.expectedRevision,details:normalizeServiceDraft(v.details)};
+}
+export const isServiceEdit=v=>object(v)&&Object.hasOwn(v,'listingId');
+export function validateProviderServiceRequest(v,workspace){
+ if(!isServiceEdit(v))return validateServiceSelection(v,workspace);
+ const edit=normalizeServiceEdit(v),w=projectProviderServices(workspace);
+ validateServiceSelection(edit.details,w);
+ if(w.state!=='ready'||!w.services.some(s=>s.id===edit.listingId&&s.edit?.revision===edit.expectedRevision))fail(409,'Service draft changed. Refresh before editing.');
+ return edit;
+}
+export function projectServiceEditReceipt(v,request){
+ const input=normalizeServiceEdit(request),snapshot=projectEditableService(v);
+ if(v.apiVersion!==1||v.status!=='draft'||!['updated','unchanged'].includes(v.outcome)||snapshot.listingId!==input.listingId
+ ||JSON.stringify(snapshot.details)!==JSON.stringify(input.details)||(v.outcome==='updated')===(snapshot.revision===input.expectedRevision))fail();
+ return{apiVersion:1,...snapshot,status:'draft',outcome:v.outcome};
+}
+export function projectProviderServiceWriteReceipt(v,request){
+ return isServiceEdit(request)?projectServiceEditReceipt(v,request):projectServiceDraftReceipt(v,request);
 }

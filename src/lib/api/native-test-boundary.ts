@@ -14,7 +14,7 @@ const signedMethods = new Map<string,readonly string[]>([
   ['/api/seller/catalogue',['GET','POST']],
   ['/api/seller/onboarding',['GET','POST']],
   ['/api/seller/provider-setup',['GET','POST']],
-  ['/api/seller/provider-services',['GET','POST']],
+  ['/api/seller/provider-services',['GET','POST','PATCH']],
   ['/api/seller/operations',['GET']],
   ['/api/seller/fulfilments',['POST']],
   // The route remains disabled unless provider, quota and auth are configured.

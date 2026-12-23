@@ -104,4 +104,39 @@ test('provider setup uses real atomic private profile/location creation on compo
   assert.equal(await sql(`select count(*) from public.listing_prices where listing_id='${listing}';`),'1');
  });
 
+ await apply('test-project/development/provider-service-edit-v1.proposal.sql');
+ await t.test('real draft edit preserves listing identity, price history and rejects concurrent stale and unauthorized writes',async()=>{
+  const cat=uid(101),dog=uid(102),catSpecies=uid(103);
+  const location=await sql(`select id from public.provider_locations where business_id='${bid(1)}';`);
+  const otherLocation=await sql(`select id from public.provider_locations where business_id='${bid(6)}';`);
+  const read=actor=>as(actor,`select public.read_provider_service_drafts_v1('${bid(1)}');`).then(JSON.parse);
+  const [before]=await read(uid(1));const listing=before.listingId;
+  assert.match(before.revision,/^[a-f0-9]{64}$/);assert.equal(before.details.amountMinor,125050);
+  const params=(revision,price,title='Synthetic grooming updated',loc=location,species=dog)=>`'${bid(1)}','${listing}','${revision}','${title}','Private grooming draft','${cat}',array['${species}'::uuid],${price},45,'${loc}','at_provider'`;
+  const edit=(actor,...args)=>as(actor,`select public.edit_provider_service_draft_v1(${params(...args)});`).then(JSON.parse);
+  await assert.rejects(read(uid(2)),/Eligible sole provider owner required/);
+  await assert.rejects(edit(uid(2),before.revision,140050),/Eligible sole provider owner required/);
+  await assert.rejects(edit(uid(1),before.revision,140050,'Synthetic grooming updated',otherLocation),/Owned active service location required/);
+  await assert.rejects(edit(uid(1),before.revision,140050,'Synthetic grooming updated',location,catSpecies),/Invalid service taxonomy/);
+  const results=await Promise.allSettled([edit(uid(1),before.revision,140050),edit(uid(1),before.revision,150050)]);
+  const ok=results.find(x=>x.status==='fulfilled')?.value,failed=results.find(x=>x.status==='rejected');
+  assert.ok(ok&&failed);assert.match(failed.reason.message,/Service draft changed; refresh/);assert.equal(ok.outcome,'updated');assert.equal(ok.listingId,listing);assert.notEqual(ok.revision,before.revision);
+  assert.equal(ok.details.durationMinutes,45);assert.ok([140050,150050].includes(ok.details.amountMinor));
+  assert.deepEqual((await read(uid(1)))[0],{listingId:listing,revision:ok.revision,details:ok.details});
+  assert.equal((await edit(uid(1),ok.revision,ok.details.amountMinor)).outcome,'unchanged');
+  assert.equal(await sql(`select count(*) from public.listings where id='${listing}' and moderation_status='draft';`),'1');
+  assert.equal(await sql(`select count(*) from public.listing_prices where listing_id='${listing}' and status='active' and amount_minor=${ok.details.amountMinor};`),'1');
+  assert.equal(await sql(`select count(*) from public.listing_prices where listing_id='${listing}' and status='inactive' and amount_minor=125050;`),'1');
+  assert.equal(await sql(`select count(*) from public.listing_prices where listing_id='${listing}';`),'2');
+  await assert.rejects(sql(`set role anon; select public.read_provider_service_drafts_v1('${bid(1)}');`),/permission denied/i);
+  await assert.rejects(as(uid(1),`select public.save_seller_service('${listing}','${bid(1)}','Bypass','bypass','', '${cat}',array['${dog}'::uuid],1,30,'${location}','at_provider');`),/permission denied/i);
+  // The earlier versioned creation wrapper remains callable, despite removal
+  // of direct access to the legacy service-save implementation.
+  const created=JSON.parse(await as(uid(1),`select public.create_provider_service_draft_v1('${bid(1)}','Additional draft','Private','${cat}',array['${dog}'::uuid],20000,30,'${location}','at_provider');`));
+  assert.equal(created.outcome,'created');assert.notEqual(created.listingId,listing);
+  await sql(`insert into public.service_availability_rules(service_listing_id,weekday,start_local_time,end_local_time) values ('${listing}',1,'09:00','10:00');`);
+  assert.ok(!(await read(uid(1))).some(d=>d.listingId===listing));
+  await assert.rejects(edit(uid(1),ok.revision,160000),/Service draft changed; refresh/);
+ });
+
 });

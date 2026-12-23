@@ -306,3 +306,32 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   provider credential/publication, availability management, hosted Test and
   full physical-device acceptance remain launch gates. No hosted SQL or
   production changes.
+
+### Revision-protected service draft editing
+
+- Providers can reopen an eligible owned private service draft, prefill its
+  exact service details, change price, duration, taxonomy, location, delivery
+  mode and description, review and save through web and shared iOS/Android.
+  A case-insensitive per-business name remains unique and the listing identity
+  is preserved. The new read/edit RPCs expose a narrow revision-bound snapshot.
+- The edit proposal serializes against moderation and concurrent owners/devices,
+  denies stale revisions and foreign locations, preserves the existing price
+  history, and returns a no-write receipt for an unchanged draft. Only
+  unscheduled, unreviewed private drafts with a single valid active INR price
+  are editable; submitted, published, rejected, booked or scheduled legacy
+  records require a separate management path. The direct legacy service-save
+  execute grant is removed after the versioned wrappers are installed, so
+  clients cannot bypass the revision guard. Historical durable/automatic
+  moderation acceptance fixtures that invoke the legacy RPC must run before
+  this forward-only Test proposal; future fixture creation uses the new
+  versioned operations. No production or hosted migration is applied here.
+- 130 focused local regression tests passed, including actual iOS/Android
+  shared component, web review/edit script, expected-account gateway and
+  the existing booking and seller flows. Strict TypeScript checking of the
+  changed shared mobile screen passed. The isolated PostgreSQL CI fixture
+  checks concurrent edits, unchanged receipt, preserved price history,
+  RLS/owner access, legacy RPC denial and scheduled-draft protection.
+- Next development: service photos and review submission, credential and
+  publication approval, recurring opening rules/appointment slot generation.
+  Hosted Test fixture activation, full builds and real device verification
+  still gate the India launch candidate.

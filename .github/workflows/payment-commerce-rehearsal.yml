@@ -74,6 +74,7 @@ on:
       - 'mobile/src/provider-services.*'
       - 'tests/native-provider-services.test.mjs'
       - 'supabase/test-project/development/provider-service-draft-v1.proposal.sql'
+      - 'supabase/test-project/development/provider-service-edit-v1.proposal.sql'
       - 'src/pages/api/seller/provider-setup.ts'
       - 'src/pages/seller/provider.astro'
       - 'mobile/src/NativeProviderSetup.tsx'

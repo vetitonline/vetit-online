@@ -10,30 +10,34 @@ const auth=await authenticateApiRequest(Astro.request,Astro.cookies);
 if(auth.state==='unauthenticated')return Astro.redirect('/login?next=%2Fseller%2Fservices',302);
 let data:ProviderServices|null=null;
 if(auth.state==='authenticated'){try{data=await loadProviderServices(auth.supabase,auth.user.id);}catch{Astro.response.status=503;}}else Astro.response.status=503;
+const editId=Astro.url.searchParams.get('edit');
+const selectedDraft=editId&&data?.state==='ready'?data.services.find(x=>x.id===editId)?.edit:undefined;
+const initial=selectedDraft?.details;
 ---
 <!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Service listings | Vetit Online</title></head><body><div class="page-shell"><SiteHeader sellerMode/><main class="seller-page seller-onboarding">
 <section class="seller-panel seller-form-panel"><h1>Service listings / सेवा सूची</h1><p><a href="/seller">Seller workspace</a> · <a href="/seller/provider">Provider setup</a> · <a href="/appointments#appointment-provider">Provider schedule</a></p>
 {!data?<p role="alert">Service listings are temporarily unavailable. Refresh to try again.</p>:data.state==='setup_required'?<><p>Complete provider setup before adding services.</p><a href="/seller/provider">Set up provider profile</a></>:data.state==='review_required'?<p role="alert">Your provider profile, location or market requires review before new services can be created.</p>:data.state==='ready'&&auth.state==='authenticated'?<>
 <h2>{data.business.displayName}</h2>
-{data.services.length?<ul>{data.services.map(service=><li>{service.title} · {service.status}</li>)}</ul>:<p>No service listings yet.</p>}
-<h2>New appointment service</h2>
-<form class="seller-form" id="provider-service" data-business={data.business.id} data-actor={auth.user.id}>
+{data.services.length?<ul>{data.services.map(service=><li>{service.title} · {service.status}{service.edit&&<> · <a href={`/seller/services?edit=${service.id}`}>Edit {service.title}</a></>}</li>)}</ul>:<p>No service listings yet.</p>}
+{editId&&!selectedDraft?<p role="alert">That private draft is unavailable for editing. <a href="/seller/services">Return to service listings</a></p>:<>
+<h2>{selectedDraft?'Edit private service draft':'New appointment service'}</h2>{selectedDraft&&<a href="/seller/services">Cancel draft editing</a>}
+<form class="seller-form" id="provider-service" data-business={data.business.id} data-actor={auth.user.id} data-listing={selectedDraft?.listingId} data-revision={selectedDraft?.revision}>
 <fieldset data-fields>
-<label>Service name<input name="title" required minlength="3" maxlength="160"></label>
-<label>Description (optional)<textarea name="description" maxlength="5000" rows="3"></textarea></label>
-<label>Service category<select name="categoryId" required><option value="">Choose a category</option>{data.categories.map(category=><option value={category.id} data-species={JSON.stringify(category.speciesIds)}>{category.label}</option>)}</select></label>
-<fieldset data-animals><legend>Animals served (up to eight)</legend>{data.animals.map(animal=><label data-animal={animal.id} hidden><input type="checkbox" name="speciesIds" value={animal.id} disabled>{animal.label}</label>)}</fieldset>
-<label>Price (INR ₹)<input name="rupees" inputmode="decimal" required maxlength="10" placeholder="500.00"></label>
-<label>Duration (minutes)<input name="durationMinutes" type="number" min="5" max="1440" step="1" required value="30"></label>
-<label>Business location<select name="locationId" required><option value="">Choose a location</option>{data.locations.map(location=><option value={location.id}>{location.label}</option>)}</select></label>
-<label>Delivery mode<select name="deliveryMode" required>{deliveryModes.map(mode=><option value={mode}>{deliveryLabels[mode]}</option>)}</select></label>
+<label>Service name<input name="title" required minlength="3" maxlength="160" value={initial?.title??''}></label>
+<label>Description (optional)<textarea name="description" maxlength="5000" rows="3">{initial?.description??''}</textarea></label>
+<label>Service category<select name="categoryId" required><option value="">Choose a category</option>{data.categories.map(category=><option value={category.id} selected={initial?.categoryId===category.id} data-species={JSON.stringify(category.speciesIds)}>{category.label}</option>)}</select></label>
+<fieldset data-animals><legend>Animals served (up to eight)</legend>{data.animals.map(animal=><label data-animal={animal.id} hidden><input type="checkbox" name="speciesIds" value={animal.id} checked={initial?.speciesIds.includes(animal.id)} disabled>{animal.label}</label>)}</fieldset>
+<label>Price (INR ₹)<input name="rupees" inputmode="decimal" required maxlength="10" placeholder="500.00" value={initial?(initial.amountMinor/100).toFixed(2):''}></label>
+<label>Duration (minutes)<input name="durationMinutes" type="number" min="5" max="1440" step="1" required value={initial?.durationMinutes??30}></label>
+<label>Business location<select name="locationId" required><option value="">Choose a location</option>{data.locations.map(location=><option value={location.id} selected={initial?.locationId===location.id}>{location.label}</option>)}</select></label>
+<label>Delivery mode<select name="deliveryMode" required>{deliveryModes.map(mode=><option value={mode} selected={(initial?.deliveryMode??'at_provider')===mode}>{deliveryLabels[mode]}</option>)}</select></label>
 <button type="submit" class="button button-primary">Review service draft</button></fieldset>
 <section data-review hidden><h3>Check service draft</h3><pre data-summary style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p>This saves a private draft only. Images, verification, review and availability are still required before booking.</p><button type="button" class="button button-primary" data-confirm>Confirm private service draft</button> <button type="button" class="button button-secondary" data-edit>Edit details</button></section>
 <p role="status" aria-live="polite" data-status></p><a href="/seller/services" data-refresh hidden>Refresh service listings</a>
-</form></>:null}
+</form></>}</>:null}
 </section></main></div>
 <script>
-import {normalizeServiceDraft,projectServiceDraftReceipt,rupeesToMinor,deliveryLabels,type ServiceDraft} from '../../lib/seller/provider-services.js';
+import {normalizeServiceDraft,normalizeServiceEdit,projectProviderServiceWriteReceipt,isServiceEdit,rupeesToMinor,deliveryLabels,type ServiceWrite} from '../../lib/seller/provider-services.js';
 const form=document.querySelector<HTMLFormElement>('#provider-service');
 if(form){
  const fields=form.querySelector<HTMLFieldSetElement>('[data-fields]')!,review=form.querySelector<HTMLElement>('[data-review]')!,summary=form.querySelector<HTMLElement>('[data-summary]')!,status=form.querySelector<HTMLElement>('[data-status]')!,confirm=form.querySelector<HTMLButtonElement>('[data-confirm]')!,edit=form.querySelector<HTMLButtonElement>('[data-edit]')!,refresh=form.querySelector<HTMLAnchorElement>('[data-refresh]')!;
@@ -43,24 +47,25 @@ if(form){
   for(const label of animals){const input=label.querySelector<HTMLInputElement>('input')!;const visible=!!category.value&&(!allowed.length||allowed.includes(input.value));label.hidden=!visible;input.disabled=!visible;if(!visible)input.checked=false;}
  };
  category.addEventListener('change',filter);filter();
- let prepared:ServiceDraft|null=null,pending=false,locked=false;
+ let prepared:ServiceWrite|null=null,pending=false,locked=false;
  form.addEventListener('submit',event=>{
   event.preventDefault();if(pending||locked||prepared)return;
   try{
    const values=new FormData(form);
-   prepared=normalizeServiceDraft({businessId:form.dataset.business,title:values.get('title'),description:values.get('description'),categoryId:values.get('categoryId'),speciesIds:values.getAll('speciesIds'),amountMinor:rupeesToMinor(String(values.get('rupees')??'')),durationMinutes:values.get('durationMinutes'),locationId:values.get('locationId'),deliveryMode:values.get('deliveryMode')});
-   summary.textContent=[prepared.title,prepared.description,category.selectedOptions[0]?.textContent,animals.filter(x=>prepared?.speciesIds.includes(x.dataset.animal??'')).map(x=>x.textContent?.trim()).join(', '),`₹${(prepared.amountMinor/100).toFixed(2)} · ${prepared.durationMinutes} minutes`,deliveryLabels[prepared.deliveryMode],location.selectedOptions[0]?.textContent].filter(Boolean).join('\n');
+   const draft=normalizeServiceDraft({businessId:form.dataset.business,title:values.get('title'),description:values.get('description'),categoryId:values.get('categoryId'),speciesIds:values.getAll('speciesIds'),amountMinor:rupeesToMinor(String(values.get('rupees')??'')),durationMinutes:values.get('durationMinutes'),locationId:values.get('locationId'),deliveryMode:values.get('deliveryMode')});
+   prepared=form.dataset.listing?normalizeServiceEdit({listingId:form.dataset.listing,expectedRevision:form.dataset.revision,details:draft}):draft;
+   summary.textContent=[draft.title,draft.description,category.selectedOptions[0]?.textContent,animals.filter(x=>draft.speciesIds.includes(x.dataset.animal??'')).map(x=>x.textContent?.trim()).join(', '),`₹${(draft.amountMinor/100).toFixed(2)} · ${draft.durationMinutes} minutes`,deliveryLabels[draft.deliveryMode],location.selectedOptions[0]?.textContent].filter(Boolean).join('\n');
    fields.disabled=true;review.hidden=false;status.textContent='';confirm.focus();
   }catch(error){prepared=null;status.textContent=error instanceof Error?error.message:'Enter valid service details.';}
  });
  edit.addEventListener('click',()=>{if(pending||locked)return;prepared=null;fields.disabled=false;review.hidden=true;summary.textContent='';status.textContent='';});
  confirm.addEventListener('click',async()=>{
-  if(!prepared||pending||locked)return;pending=true;confirm.disabled=true;edit.disabled=true;status.textContent='Creating private service draft…';
+  if(!prepared||pending||locked)return;pending=true;confirm.disabled=true;edit.disabled=true;status.textContent='Saving private service draft…';
   const body=prepared,controller=new AbortController(),timer=window.setTimeout(()=>controller.abort(),12000);
   try{
-   const response=await fetch('/api/seller/provider-services',{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',headers:{'content-type':'application/json','accept':'application/json','x-vetit-expected-user':form.dataset.actor??''},body:JSON.stringify(body),signal:controller.signal});
+   const response=await fetch('/api/seller/provider-services',{method:isServiceEdit(body)?'PATCH':'POST',credentials:'same-origin',redirect:'error',cache:'no-store',headers:{'content-type':'application/json','accept':'application/json','x-vetit-expected-user':form.dataset.actor??''},body:JSON.stringify(body),signal:controller.signal});
    if(!response.ok||response.redirected)throw Error('unconfirmed');
-   const receipt=await response.json();if(receipt?.apiVersion!==1)throw Error('invalid');projectServiceDraftReceipt(receipt.data,body);
+   const receipt=await response.json();if(receipt?.apiVersion!==1)throw Error('invalid');projectProviderServiceWriteReceipt(receipt.data,body);
    status.textContent='Private service draft confirmed. Not published or available for booking.';
   }catch{status.textContent='Draft was not confirmed. Refresh and check your service list before attempting further changes.';}
   finally{window.clearTimeout(timer);locked=true;pending=false;prepared=null;summary.textContent='';review.hidden=true;fields.disabled=true;refresh.hidden=false;refresh.focus();}
