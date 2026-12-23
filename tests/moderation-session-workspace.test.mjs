@@ -53,3 +53,20 @@ test('coalesced refreshes still reject an account change and never retain the pr
  const first=ui.refresh(),second=ui.refresh();await ready;assert.equal(reads,1);session={userId:'10000000-0000-4000-8000-000000000002',accessToken:'synthetic-other'};finish(state());
  const results=await Promise.allSettled([first,second]);assert.ok(results.every(result=>result.status==='rejected'&&result.reason.status===401));assert.equal(ui.snapshot().data,null);assert.equal(ui.snapshot().refreshRequired,true);
 });
+
+test('an uncertain new seller application cannot be submitted again before status refresh',async()=>{
+ const calls=[];
+ const ui=createModerationWorkspace({kind:'seller',subject:id,getSession:async()=>({userId:id,accessToken:'synthetic-only'}),requestId:()=>id,
+  client:{status:async()=>({case:null,events:[]}),command:async c=>{calls.push(c);throw new ModerationError('Lost acknowledgement',503);}}});
+ await ui.refresh();await assert.rejects(ui.submit('open'),e=>e.status===503);
+ assert.equal(ui.snapshot().refreshRequired,true);
+ await assert.rejects(ui.submit('open'),e=>e.status===409);assert.equal(calls.length,1);
+});
+test('closing a verification during session renewal cannot dispatch a late write or retain a case',async()=>{
+ let resolve,renew=false,writes=0;
+ const ui=createModerationWorkspace({kind:'seller',subject:id,getSession:()=>renew?new Promise(r=>{resolve=r;}):Promise.resolve({userId:id,accessToken:'synthetic-only'}),requestId:()=>id,
+  client:{status:async()=>({case:null,events:[]}),command:async()=>{writes++;}}});
+ await ui.refresh();renew=true;const pending=ui.submit('open');ui.cancel();
+ resolve({userId:id,accessToken:'synthetic-only'});await assert.rejects(pending,e=>e.status===401);
+ assert.equal(writes,0);assert.equal(ui.snapshot().data,null);assert.equal(ui.snapshot().refreshRequired,true);
+});

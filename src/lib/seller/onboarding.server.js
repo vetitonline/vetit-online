@@ -19,7 +19,7 @@ export async function loadSellerOnboarding(client,userId){
   .select('id,display_name,business_type,verification_status,is_active,archived_at,country_code').eq('id',id).maybeSingle();
  if(businessError)fail(503);
  if(!business||business.id!==id||business.is_active!==true||business.archived_at!==null||business.country_code!=='IN'||
-    !['pending','verified'].includes(business.verification_status))return review();
+    !['pending','verified','rejected'].includes(business.verification_status))return review();
  return projectSellerOnboardingStatus({state:'existing',business:{id,displayName:business.display_name,businessType:business.business_type,verificationStatus:business.verification_status}});
 }
 /** Uses only the existing v2 transaction. No legacy RPC fallback: an absent

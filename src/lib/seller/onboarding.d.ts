@@ -1,7 +1,7 @@
 export type SellerBusinessType='individual'|'company'|'farm'|'other';
 export type SellerOnboardingDetails={display_name:string;legal_name:string;business_type:SellerBusinessType;public_email:string;public_phone:string;website_url:string};
 export const sellerBusinessTypes:SellerBusinessType[];
-export type SellerOnboardingBusiness={id:string;displayName:string;businessType:SellerBusinessType|'clinic'|'service_provider';verificationStatus:'pending'|'verified'};
+export type SellerOnboardingBusiness={id:string;displayName:string;businessType:SellerBusinessType|'clinic'|'service_provider';verificationStatus:'pending'|'verified'|'rejected'};
 export type SellerOnboardingStatus={state:'can_create'|'review_required';business:null}|{state:'existing';business:SellerOnboardingBusiness};
 export type SellerOnboardingReceipt={state:'existing';business:SellerOnboardingBusiness;outcome:'created'|'reused'};
 export class SellerOnboardingError extends Error{status:number;constructor(status?:number,message?:string)}

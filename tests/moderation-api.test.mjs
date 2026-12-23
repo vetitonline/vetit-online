@@ -28,3 +28,16 @@ test('actual API read supports seller status and denies non-admin case queue',as
  assert.equal((await routes.GET({request:new Request(url),url,cookies:{}})).status,200);
  url=new URL(origin+'/api/moderation?view=queue');assert.equal((await routes.GET({request:new Request(url),url,cookies:{}})).status,403);
 });
+
+test('expected account mismatch denies native moderation before any private read or write',async()=>{
+ let calls=0;
+ const routes=createModerationRoutes(async()=>({state:'authenticated',user:{id:fixtureId,app_metadata:{vetit_reviewer:true}},supabase:{rpc:async()=>{calls++;return{data:{case:null,events:[]}};}}}));
+ const url=new URL(origin+'/api/moderation?kind=seller&subject='+fixtureId);
+ for(const expected of ['invalid','10000000-0000-4000-8000-000000000002']){
+  assert.equal((await routes.GET({request:new Request(url,{headers:{'x-vetit-expected-user':expected}}),url,cookies:{}})).status,401);
+  assert.equal((await routes.POST(post({action:'open',kind:'seller',subject:fixtureId},{'x-vetit-expected-user':expected}))).status,401);
+ }
+ assert.equal(calls,0);
+ assert.equal((await routes.GET({request:new Request(url,{headers:{'x-vetit-expected-user':fixtureId}}),url,cookies:{}})).status,200);
+ assert.equal(calls,1);
+});

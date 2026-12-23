@@ -232,3 +232,25 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   must be available in hosted Test for acceptance; this checkpoint does not
   apply SQL or verify real KYC, hosted Auth, complete device builds or physical
   phone flows. No hosted database or production changes.
+
+- 23 December: the shared native Seller workspace now opens business
+  verification for the exact active, single-owner India business returned by
+  authenticated onboarding, without a preconfigured fixture subject or browser
+  handoff. A rejected but still active sole-owner profile can read correction
+  requirements and resubmit through the existing audited moderation workflow;
+  it cannot create a replacement business. A verified profile can read its
+  review history without submitting another application. Ambiguous, suspended,
+  inactive or archived ownership has no native review target. Seller controls
+  never offer staff decisions. The web administration homepage and case queue
+  provide a seller-only filter through the existing reviewer-authorized queue.
+  Verified bearer transports bind the expected Auth account, omit cookies
+  and deny redirects; closing a review cancels pending access and an uncertain
+  open request requires a fresh status read before resubmission.
+  128 focused local regression tests passed (120 combined plus eight secure
+  native Auth tests), including the actual shared TSX screen in both platform
+  modes, native Test gateway, API and synthetic moderation RPC/queue. Isolated
+  strict TypeScript checking of the changed onboarding/review components and
+  client passed. The existing hosted Test moderation candidate, real KYC
+  document handling and trusted screening evidence, role acceptance, complete
+  builds and physical-device journeys remain launch gates. No hosted SQL,
+  payment or production changes.

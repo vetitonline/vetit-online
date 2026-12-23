@@ -6,13 +6,13 @@ import {getModerationStatus,getModerationQueue,requestModeration,type Moderation
  */
 export function createMobileModerationClient(config:{apiBaseUrl:string;testApiOrigin:string;fetchImpl?:typeof fetch}){
  const baseUrl=resolveMobileApiBase(config.apiBaseUrl,config.testApiOrigin);
- function options(session:{accessToken:string;signal?:AbortSignal}){
-  if(!session.accessToken?.trim())throw new Error('A signed-in Test session is required.');
-  return{baseUrl,testOrigin:config.testApiOrigin,fetchImpl:config.fetchImpl,accessToken:session.accessToken,signal:session.signal};
+ function options(session:{userId:string;accessToken:string;signal?:AbortSignal}){
+  if(!session.accessToken?.trim()||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(session.userId))throw new Error('A signed-in Test session is required.');
+  return{baseUrl,testOrigin:config.testApiOrigin,fetchImpl:config.fetchImpl,accessToken:session.accessToken,expectedUserId:session.userId,signal:session.signal};
  }
  return{
-  queue:(params:URLSearchParams,session:{accessToken:string;signal?:AbortSignal})=>getModerationQueue(options(session),params),
-  status:(kind:SubjectKind,subject:string,session:{accessToken:string;signal?:AbortSignal})=>getModerationStatus(options(session),kind,subject),
-  command:(command:ModerationCommand,session:{accessToken:string;signal?:AbortSignal})=>requestModeration(options(session),command),
+  queue:(params:URLSearchParams,session:{userId:string;accessToken:string;signal?:AbortSignal})=>getModerationQueue(options(session),params),
+  status:(kind:SubjectKind,subject:string,session:{userId:string;accessToken:string;signal?:AbortSignal})=>getModerationStatus(options(session),kind,subject),
+  command:(command:ModerationCommand,session:{userId:string;accessToken:string;signal?:AbortSignal})=>requestModeration(options(session),command),
  };
 }

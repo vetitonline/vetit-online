@@ -51,6 +51,21 @@ on:
       - 'src/lib/marketplace/workspace-copy.*'
       - 'mobile/src/NativeBuyerOrders.tsx'
       - 'tests/native-buyer-orders.test.mjs'
+      - 'src/lib/moderation/workflow.*'
+      - 'src/lib/moderation/session-workspace.*'
+      - 'src/pages/api/moderation.ts'
+      - 'src/pages/admin/index.astro'
+      - 'src/pages/admin/cases.astro'
+      - 'mobile/src/ModerationWorkspace.tsx'
+      - 'mobile/src/moderation-client.ts'
+      - 'tests/moderation-api*.mjs'
+      - 'tests/moderation-mobile.test.mjs'
+      - 'tests/moderation-panel.test.mjs'
+      - 'tests/moderation-session-workspace.test.mjs'
+      - 'tests/native-moderation-*.test.mjs'
+      - 'tests/secure-native-auth.test.mjs'
+      - 'tests/native-component-compatibility.test.mjs'
+      - 'tests/native-seller-review.test.mjs'
       - 'src/lib/seller/onboarding*'
       - 'src/pages/api/seller/onboarding.ts'
       - 'mobile/src/seller-onboarding.*'
@@ -169,6 +184,8 @@ jobs:
         run: node --test tests/native-api-boundary.test.mjs tests/api-auth-verification.test.mjs tests/provider-profile.test.mjs tests/service-marketplace-discovery.test.mjs
       - name: Native seller onboarding and catalogue regression
         run: node --test tests/seller-onboarding-native.test.mjs tests/seller-business-route.test.mjs tests/seller-validation.test.mjs tests/native-seller-handoff.test.mjs tests/native-seller-catalogue.test.mjs
+      - name: Seller verification and reviewer regression
+        run: node --test tests/native-seller-review.test.mjs tests/moderation-api.test.mjs tests/moderation-mobile.test.mjs tests/moderation-panel.test.mjs tests/moderation-session-workspace.test.mjs tests/native-moderation-session.test.mjs tests/native-moderation-queue.test.mjs tests/native-component-compatibility.test.mjs tests/secure-native-auth.test.mjs
       - name: Native order component regression
         run: node --test tests/native-buyer-orders.test.mjs tests/native-catalogue-assistant.test.mjs tests/native-language-preference.test.mjs tests/native-appointment-notifications.test.mjs tests/native-customer-appointments.test.mjs tests/native-service-booking.test.mjs tests/native-account.test.mjs tests/native-provider-profile.test.mjs
       - name: Web order-page script regression

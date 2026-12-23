@@ -132,9 +132,9 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
     {visibleScreen === 'seller' && <>
       {!nativeProps && native && signInRow()}
       {!nativeProps && openRow(hi ? 'विक्रेता डैशबोर्ड ऑनलाइन' : 'Open seller dashboard online', '/seller')}
-      {nativeProps && <NativeSellerOnboarding key={'onboarding:'+identity?.userId} {...nativeProps} onConfirmed={()=>setSellerRefresh(v=>v+1)} />}
+      {nativeProps && <NativeSellerOnboarding key={'onboarding:'+identity?.userId} {...nativeProps} onConfirmed={()=>setSellerRefresh(v=>v+1)}
+        renderReview={native?.client&&native.requestId&&identity&&session?business=><ModerationWorkspace key={identity.userId+':seller:'+business.id} client={native.client} requestId={native.requestId} getSession={session.getSession} sessionUserId={identity.userId} kind="seller" subject={business.id} language={language} reviewer={false} readOnly={business.verificationStatus==='verified'}/>:undefined} />}
       {nativeProps && <NativeSellerOperations key={identity?.userId} {...nativeProps} refreshToken={sellerRefresh} />}
-      {native && identity && native.sellerSubject && <NativeModeration {...native} language={language} section="seller" />}
     </>}
     {nativeProps && (visibleScreen === 'seller' || sellerOwner === identity?.userId) &&
       <View style={visibleScreen === 'seller' ? undefined : styles.hidden}>

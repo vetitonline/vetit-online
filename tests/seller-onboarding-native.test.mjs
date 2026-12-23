@@ -162,3 +162,35 @@ for(const platform of ['ios','android'])test('actual native onboarding component
   ui.appState('background');assert.doesNotMatch(ui.text(),/Synthetic Farm/);
  }finally{ui.unmount();}
 });
+
+test('a rejected but still active sole owner can recover the review target without creating a replacement',async()=>{
+ const rejected={...existing,business:{...existing.business,verificationStatus:'rejected'}};
+ const f=database({members:[member],row:{...businessRow,verification_status:'rejected'}});
+ assert.deepEqual(await server.loadSellerOnboarding(f.client,actor),rejected);
+ assert.throws(()=>schema.projectSellerOnboardingReceipt({...rejected,outcome:'reused'}));
+ await assert.rejects(server.createSellerOnboarding(f.client,actor,fields));
+ assert.equal(f.log.filter(x=>x[0]==='rpc').length,1);
+});
+for(const platform of ['ios','android'])test('actual '+platform+' profile exposes review only for its current actor-owned business',async()=>{
+ const s=session(),targets=[];
+ let response=existing;
+ const ui=mountNativeComponent('NativeSellerOnboarding.tsx','NativeSellerOnboarding',{
+  session:s,apiBaseUrl:origin,testApiOrigin:origin,language:'en',
+  renderReview:business=>{targets.push(business);return 'Native verification review';}
+ },{'./seller-onboarding.js':{createNativeSellerOnboarding:opts=>createNativeSellerOnboarding({...opts,request:async()=>response})},'../../src/lib/seller/onboarding.js':schema},{Platform:{OS:platform}});
+ try{
+  await drainNativeTasks();ui.render();assert.equal(targets.length,0);
+  ui.button('View business verification').props.onPress();ui.render();
+  assert.deepEqual(targets.at(-1),existing.business);assert.match(ui.text(),/Native verification review/);
+  ui.button('Close verification').props.onPress();ui.render();assert.doesNotMatch(ui.text(),/Native verification review/);
+  response={...existing,business:{...existing.business,verificationStatus:'rejected'}};
+  ui.button('Refresh seller profile').props.onPress();await drainNativeTasks();ui.render();
+  assert.match(ui.text(),/Verification rejected/);assert.equal(ui.button('Review seller profile'),undefined);
+  ui.button('View business verification').props.onPress();ui.render();assert.equal(targets.at(-1).verificationStatus,'rejected');
+  const prior=targets.length; s.change(other);ui.render();
+  assert.equal(ui.button('View business verification'),undefined);assert.doesNotMatch(ui.text(),/Synthetic Farm/);assert.equal(targets.length,prior);
+  response={state:'review_required',business:null};ui.appState('active');await drainNativeTasks();ui.render();
+  assert.equal(ui.button('View business verification'),undefined);
+  assert.deepEqual(ui.openedLinks,[]);
+ }finally{ui.unmount();}
+});

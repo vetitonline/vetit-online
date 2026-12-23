@@ -32,11 +32,11 @@ export function projectSellerOnboardingStatus(value){
  }
  const row=value.business;
  if(!record(row)||!isSellerUuid(row.id)||typeof row.displayName!=='string'||row.displayName.trim().length<2||row.displayName.length>120||
-    /[\u0000-\u001f\u007f]/.test(row.displayName)||!validBusinessType(row.businessType)||!['pending','verified'].includes(row.verificationStatus))fail(503);
+    /[\u0000-\u001f\u007f]/.test(row.displayName)||!validBusinessType(row.businessType)||!['pending','verified','rejected'].includes(row.verificationStatus))fail(503);
  return {state:'existing',business:{id:row.id.toLowerCase(),displayName:row.displayName,businessType:row.businessType,verificationStatus:row.verificationStatus}};
 }
 export function projectSellerOnboardingReceipt(value){
  const status=projectSellerOnboardingStatus(value);
- if(status.state!=='existing'||!['created','reused'].includes(value.outcome))fail(503);
+ if(status.state!=='existing'||status.business.verificationStatus==='rejected'||!['created','reused'].includes(value.outcome))fail(503);
  return {...status,outcome:value.outcome};
 }

@@ -81,3 +81,17 @@ test('guest web handoffs use existing notifications and separate staff routes on
  f.press('Sign in');f.press('Continue to sign in online');f.press('Staff sign-in online');
  assert.deepEqual(f.opened,['/appointments#appointment-notifications','/login','/admin/login']);f.ui.unmount();
 });
+
+test('Account passes the verified current business to seller review, never a fixture target or reviewer controls',async()=>{
+ const f=mount('ios',{userId:'customer',reviewerHint:true});await f.settle();
+ f.props.native.client={};f.props.native.requestId=()=> 'synthetic-request';
+ f.props.native.sellerSubject={kind:'seller',subject:'old-fixture'};
+ f.press('Seller workspace');
+ assert.equal(f.find('NativeModeration'),undefined);
+ const render=f.find('NativeSellerOnboarding').props.renderReview;
+ const current=render({id:'new-business',verificationStatus:'pending'});
+ assert.equal(current.type,'ModerationWorkspace');assert.equal(current.props.kind,'seller');assert.equal(current.props.subject,'new-business');
+ assert.equal(current.props.sessionUserId,'customer');assert.equal(current.props.reviewer,false);assert.equal(current.props.readOnly,false);
+ assert.equal(render({id:'new-business',verificationStatus:'verified'}).props.readOnly,true);
+ f.publish(null);f.ui.render();assert.equal(f.find('NativeSellerOnboarding'),undefined);f.ui.unmount();
+});

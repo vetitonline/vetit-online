@@ -1,6 +1,7 @@
 import { resolveMobileApiBase } from '../supabase/test-endpoints.js';
 export class ModerationError extends Error { constructor(message,status=422){super(message);this.status=status;} }
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const expectedHeader=expectedUserId=>{if(expectedUserId===undefined)return {};if(typeof expectedUserId!=='string'||!UUID.test(expectedUserId))throw new ModerationError('Verified account required.',401);return {'x-vetit-expected-user':expectedUserId.toLowerCase()};};
 const states=['pending','screened','eligible','approved','rejected','corrections','escalated','blocked'];
 function validAutomaticStatus(value){return value===undefined||value&&typeof value==='object'&&['not_approved','approved','review_required'].includes(value.status)&&value.publicationEnabled===false&&['approvedAt','validUntil'].every(key=>value[key]===undefined||typeof value[key]==='string'&&Number.isFinite(Date.parse(value[key])))&&(value.status!=='approved'||typeof value.approvedAt==='string'&&typeof value.validUntil==='string');}
 export function moderationSubject(kind,subject){
@@ -35,14 +36,15 @@ function checkedQueue(data){
 }
 /** Triage only; this never grants reviewer permission or publication authority. */
 export function moderationNeedsReview(c){return Boolean(c&&(c.reasons?.length||['screened','blocked','escalated'].includes(c.state)||c.automaticApproval?.status==='review_required'));}
-export async function getModerationQueue({baseUrl,testOrigin,accessToken,fetchImpl=fetch,signal},params=new URLSearchParams()){
+export async function getModerationQueue({baseUrl,testOrigin,accessToken,expectedUserId,fetchImpl=fetch,signal},params=new URLSearchParams()){
  queueArguments(params);
  const origin=resolveMobileApiBase(baseUrl,testOrigin);
  if(typeof accessToken!=='string'||!accessToken||/\s/.test(accessToken)||accessToken.length>8192)throw new ModerationError('A verified session is required.',401);
+ const expected=expectedHeader(expectedUserId);
  const url=new URL('/api/moderation',origin);url.searchParams.set('view','queue');
  for(const key of ['kind','state','market','category','classification','before','id'])if(params.get(key))url.searchParams.set(key,params.get(key));
  const abort=new AbortController(),cancel=()=>abort.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();const timer=setTimeout(cancel,10000);
- try{const response=await fetchImpl(url.href,{method:'GET',headers:{accept:'application/json',authorization:`Bearer ${accessToken}`},cache:'no-store',credentials:'omit',signal:abort.signal});if(!response.ok)throw new ModerationError('Reviewer queue unavailable.',response.status);const result=await response.json();if(result?.apiVersion!==1||result.state!=='available')throw new ModerationError('Unsupported moderation queue response.',503);return checkedQueue(result.data);}
+ try{const response=await fetchImpl(url.href,{method:'GET',headers:{accept:'application/json',authorization:`Bearer ${accessToken}`,...expected},cache:'no-store',credentials:'omit',redirect:'error',signal:abort.signal});if(response.redirected)throw new ModerationError('Moderation redirect refused.',503);if(!response.ok)throw new ModerationError('Reviewer queue unavailable.',response.status);const result=await response.json();if(result?.apiVersion!==1||result.state!=='available')throw new ModerationError('Unsupported moderation queue response.',503);return checkedQueue(result.data);}
  catch(error){if(error instanceof ModerationError)throw error;throw new ModerationError('Reviewer queue unavailable.',503);}
  finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
 }
@@ -63,28 +65,30 @@ function checkedStatus(data){
  if(!data||!Array.isArray(data.events)||data.events.length>50||data.events.some(e=>!e||!Number.isSafeInteger(e.id)||typeof e.operation!=='string'||!states.includes(e.state)||!Array.isArray(e.reasons)||e.reasons.some(r=>typeof r!=='string')||typeof e.at!=='string'||!Number.isFinite(Date.parse(e.at))||e.note!==null&&typeof e.note!=='string'||e.reviewer!==null&&!UUID.test(e.reviewer??''))||data.case!==null&&(!data.case||!UUID.test(data.case.caseId??'')||!Number.isSafeInteger(data.case.version)||!states.includes(data.case.state)||!Array.isArray(data.case.reasons)||data.case.reasons.some(r=>typeof r!=='string')||typeof data.case.correction!=='string'||!validAutomaticStatus(data.case.automaticApproval)))throw new ModerationError('Invalid moderation status.',503);
  return data;
 }
-export async function getModerationStatus({baseUrl,testOrigin,accessToken,fetchImpl=fetch,signal},kind,subject){
+export async function getModerationStatus({baseUrl,testOrigin,accessToken,expectedUserId,fetchImpl=fetch,signal},kind,subject){
  moderationSubject(kind,subject);const origin=resolveMobileApiBase(baseUrl,testOrigin);
  if(accessToken!==undefined&&(typeof accessToken!=='string'||!accessToken||/\s/.test(accessToken)||accessToken.length>8192))throw new ModerationError('Invalid authentication token.',401);
+ const expected=expectedHeader(expectedUserId);
  const url=new URL('/api/moderation',origin);url.searchParams.set('kind',kind);url.searchParams.set('subject',subject);
  const abort=new AbortController();const cancel=()=>abort.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();const timer=setTimeout(cancel,10000);
  try{
-  const response=await fetchImpl(url.href,{method:'GET',headers:{accept:'application/json',...(accessToken?{authorization:`Bearer ${accessToken}`}:{})},credentials:'same-origin',cache:'no-store',signal:abort.signal});
-  if(!response.ok)throw new ModerationError('Moderation status unavailable.',response.status);
+  const response=await fetchImpl(url.href,{method:'GET',headers:{accept:'application/json',...(accessToken?{authorization:`Bearer ${accessToken}`}:{}),...expected},credentials:accessToken?'omit':'same-origin',redirect:'error',cache:'no-store',signal:abort.signal});
+  if(response.redirected)throw new ModerationError('Moderation redirect refused.',503);if(!response.ok)throw new ModerationError('Moderation status unavailable.',response.status);
   const result=await response.json();if(result?.apiVersion!==1||result.state!=='available')throw new ModerationError('Unsupported moderation response.',503);return checkedStatus(result.data);
  }catch(error){if(error instanceof ModerationError)throw error;throw new ModerationError('Moderation service unavailable.',503);}
  finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
 }
 /** Shared native/browser transport. Explicit matching TEST origins, no token storage. */
-export async function requestModeration({baseUrl,testOrigin,accessToken,fetchImpl=fetch,signal},command){
+export async function requestModeration({baseUrl,testOrigin,accessToken,expectedUserId,fetchImpl=fetch,signal},command){
  const origin=resolveMobileApiBase(baseUrl,testOrigin);
  if(accessToken!==undefined&&(typeof accessToken!=='string'||!accessToken||/\s/.test(accessToken)||accessToken.length>8192))throw new ModerationError('Invalid authentication token.',401);
  const body=normalizeModerationCommand(command);
+ const expected=expectedHeader(expectedUserId);
  const abort=new AbortController();const cancel=()=>abort.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
  const timer=setTimeout(cancel,10000);
  try{
-  const response=await fetchImpl(new URL('/api/moderation',origin).href,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json',...(accessToken?{authorization:`Bearer ${accessToken}`}:{})},body:JSON.stringify(body),signal:abort.signal,cache:'no-store'});
-  if(!response.ok)throw new ModerationError(response.status===409?'The case changed. Refresh before deciding.':'Moderation action was not accepted.',response.status);
+  const response=await fetchImpl(new URL('/api/moderation',origin).href,{method:'POST',credentials:accessToken?'omit':'same-origin',redirect:'error',headers:{'content-type':'application/json',...(accessToken?{authorization:`Bearer ${accessToken}`}:{}),...expected},body:JSON.stringify(body),signal:abort.signal,cache:'no-store'});
+  if(response.redirected)throw new ModerationError('Moderation redirect refused.',503);if(!response.ok)throw new ModerationError(response.status===409?'The case changed. Refresh before deciding.':'Moderation action was not accepted.',response.status);
   const result=await response.json();if(result?.apiVersion!==1||result.state!=='accepted'||!UUID.test(result.data?.caseId??'')||!Number.isSafeInteger(result.data?.version)||!states.includes(result.data?.state))throw new ModerationError('Invalid moderation response.',503);
   return result.data;
  }catch(error){if(error instanceof ModerationError)throw error;throw new ModerationError('Moderation service unavailable. Refresh status before retrying.',503);}
