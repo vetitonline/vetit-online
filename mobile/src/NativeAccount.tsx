@@ -9,6 +9,7 @@ import {NativeAppointments} from './NativeAppointments';
 import {NativeCustomerAppointments} from './NativeCustomerAppointments';
 import {NativeAppointmentNotifications} from './NativeAppointmentNotifications';
 import {NativeSellerCatalogue} from './NativeSellerCatalogue';
+import {NativeSellerOnboarding} from './NativeSellerOnboarding';
 import {NativeSellerOperations} from './NativeSellerOperations';
 import type {NativeIdentity} from './moderation-session.js';
 
@@ -49,6 +50,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
   // Keep a visited seller editor mounted when navigating within Account so a draft survives Back.
+  const [sellerRefresh,setSellerRefresh]=useState(0);
   const [sellerOwner, setSellerOwner] = useState<NativeIdentity['userId'] | null>(null);
   const hi = language === 'hi';
 
@@ -130,12 +132,13 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
     {visibleScreen === 'seller' && <>
       {!nativeProps && native && signInRow()}
       {!nativeProps && openRow(hi ? 'विक्रेता डैशबोर्ड ऑनलाइन' : 'Open seller dashboard online', '/seller')}
-      {nativeProps && <NativeSellerOperations key={identity?.userId} {...nativeProps} />}
+      {nativeProps && <NativeSellerOnboarding key={'onboarding:'+identity?.userId} {...nativeProps} onConfirmed={()=>setSellerRefresh(v=>v+1)} />}
+      {nativeProps && <NativeSellerOperations key={identity?.userId} {...nativeProps} refreshToken={sellerRefresh} />}
       {native && identity && native.sellerSubject && <NativeModeration {...native} language={language} section="seller" />}
     </>}
     {nativeProps && (visibleScreen === 'seller' || sellerOwner === identity?.userId) &&
       <View style={visibleScreen === 'seller' ? undefined : styles.hidden}>
-        <NativeSellerCatalogue key={identity?.userId} {...nativeProps} webOrigin={webOrigin} />
+        <NativeSellerCatalogue key={identity?.userId} {...nativeProps} webOrigin={webOrigin} nativeOnboarding refreshToken={sellerRefresh} />
       </View>}
     {visibleScreen === 'provider' && <>
       {nativeProps ? <NativeAppointments {...nativeProps} audience="provider" /> : native && signInRow()}

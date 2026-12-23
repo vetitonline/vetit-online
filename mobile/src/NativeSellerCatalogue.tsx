@@ -9,7 +9,7 @@ const blankFields=():CatalogueFields=>({title:'',description:'',category_id:'',b
 const blankView:SellerCatalogueState={phase:'idle',businesses:[],animals:[],categories:[],products:[]};
 const idle:SellerCatalogueAction={phase:'idle',command:null};
 type WebsiteHandoff={phase:'idle'|'blocked'|'opening'|'error';path:string|null};
-export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,webOrigin,language='en'}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;webOrigin?:string;language?:string}){
+export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,webOrigin,language='en',nativeOnboarding=false,refreshToken=0}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;webOrigin?:string;language?:string;nativeOnboarding?:boolean;refreshToken?:number}){
  const hi=language==='hi';
  const nextStep=(status:string)=>{
   switch(status){
@@ -35,6 +35,7 @@ export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,webOrigi
   return()=>{active=false;invalidateLink();listener.remove();controller.dispose();if(host.current===controller)host.current=null;};
  },[session,apiBaseUrl,testApiOrigin]);
  const {view,action,fields}=state,busy=!['idle','success','invalid'].includes(action.phase)||state.handoff.phase==='opening',disabled=busy||view.phase!=='ready';
+ useEffect(()=>{if(refreshToken&&!state.dirty&&!busy)void host.current?.load();},[refreshToken]);
  const button=(label:string,run:()=>void,force=false)=><Pressable accessibilityRole="button" disabled={force?action.phase==='saving':disabled} onPress={run}><Text>{label}</Text></Pressable>;
  const currentProduct=view.products.find(p=>p.id===state.listingId&&p.businessId===state.businessId);
  const selectionCurrent=view.businesses.some(b=>b.id===state.businessId)&&(!state.listingId||!!currentProduct?.editable&&currentProduct.revision===state.revision);
@@ -67,8 +68,8 @@ export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,webOrigi
  const setFilter=(key:'query'|'status'|'business',value:string)=>{if(!filtersLocked)setSaved(s=>({...s,filters:{...s.filters,[key]:value}}));};
  return <View style={{gap:12}}><Text accessibilityRole="header">{copy.title}</Text><Text>{copy.intro}</Text>
  {view.phase==='loading'&&<Text accessibilityLiveRegion="polite">{copy.loading}</Text>}{view.phase==='signin'&&<Text>{copy.signin}</Text>}{view.phase==='error'&&<Text accessibilityRole="alert">{copy.error}</Text>}
- {view.phase==='ready'&&!view.businesses.length&&<Text>{copy.empty}</Text>}
- <Pressable accessibilityRole="button" disabled={busy} onPress={()=>void openOnline('/seller/onboarding')}><Text>{copy.online}</Text></Pressable>
+ {view.phase==='ready'&&!view.businesses.length&&<Text>{nativeOnboarding?(hi?'कैटलॉग की अनुमति वाला सक्रिय व्यवसाय नहीं मिला। ऊपर विक्रेता प्रोफ़ाइल देखें।':'No active business with catalogue access. Check your seller profile above.') : copy.empty}</Text>}
+ {!nativeOnboarding&&<Pressable accessibilityRole="button" disabled={busy} onPress={()=>void openOnline('/seller/onboarding')}><Text>{copy.online}</Text></Pressable>}
  {webOrigin&&<Pressable accessibilityRole="button" disabled={busy} onPress={()=>void openOnline('/seller')}><Text>{language==='hi'?'विक्रेता डैशबोर्ड ऑनलाइन':'Open seller dashboard online'}</Text></Pressable>}
  {state.handoff.phase!=='idle'&&<View style={{gap:8}}>
  <Text accessibilityRole={state.handoff.phase==='error'?'alert':undefined} accessibilityLiveRegion="polite">{state.handoff.phase==='opening'?copy.handoffOpening:state.handoff.phase==='error'?copy.handoffFailed:state.dirty?copy.handoffSave:copy.handoffReady}</Text>

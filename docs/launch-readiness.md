@@ -213,3 +213,22 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   installed Supabase client also verified the embedded join, filters and
   price ordering; no deployed database was contacted. Full hosted search,
   real-device and end-to-end acceptance remain separate launch gates.
+
+- 23 December: the shared iOS/Android seller account can now read its own
+  onboarding status, enter business details, review and explicitly submit an
+  India business profile in-app. The private API verifies Auth and checks the
+  expected account before accessing seller records; it calls only the existing
+  duplicate-safe v2 onboarding transaction and confirms the actor's ownership
+  before displaying the receipt. Restricted, inactive or ambiguous ownership
+  requires review rather than creating a replacement. An uncertain submission
+  is resolved by a read-only refresh, never automatic resubmission. Successful
+  creation refreshes the seller catalogue and operations panels; web onboarding
+  and administrator verification remain unchanged. The new component uses the
+  existing English/Hindi language preference and leaves other locale expansion
+  to future translation work. 85 focused local regression tests passed,
+  including synthetic API, actor-switch/timeout tests, and actual shared
+  native-component interaction tests for both platform modes. Isolated strict
+  TypeScript checking of the new component passed. The existing v2 transaction
+  must be available in hosted Test for acceptance; this checkpoint does not
+  apply SQL or verify real KYC, hosted Auth, complete device builds or physical
+  phone flows. No hosted database or production changes.

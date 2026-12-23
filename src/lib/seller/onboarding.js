@@ -1,0 +1,42 @@
+import {isSellerUuid,sellerBusinessInput} from './validation.js';
+
+export const sellerBusinessTypes=['individual','company','farm','other'];
+const limits={display_name:120,legal_name:180,business_type:32,public_email:254,public_phone:32,website_url:2048};
+const types=new Set(sellerBusinessTypes);
+const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
+export class SellerOnboardingError extends Error {
+ constructor(status=503,message='Seller profile could not be confirmed.'){super(message);this.name='SellerOnboardingError';this.status=status;}
+}
+const fail=(status,message)=>{throw new SellerOnboardingError(status,message);};
+export function normalizeSellerOnboardingDetails(value){
+ if(!record(value)||Object.keys(value).some(key=>!own(limits,key))||
+    !own(value,'display_name')||!own(value,'business_type'))fail(400,'Enter the business name and type.');
+ const fields={};
+ for(const [key,max] of Object.entries(limits)){
+  const v=own(value,key)?value[key]:'';
+  if(typeof v!=='string'||v.length>max||/[\u0000-\u001f\u007f]/.test(v))fail(422,'Enter valid business details.');
+  fields[key]=v;
+ }
+ let normalized;
+ try{normalized=sellerBusinessInput({get:key=>fields[key]??null,has:key=>own(fields,key)});}
+ catch(error){fail(422,error instanceof Error?error.message:'Enter valid business details.');}
+ return {display_name:normalized.displayName,legal_name:normalized.legalName??'',business_type:normalized.businessType,public_email:normalized.publicEmail??'',public_phone:normalized.publicPhone??'',website_url:normalized.websiteUrl??''};
+}
+const validBusinessType=value=>types.has(value)||['clinic','service_provider'].includes(value);
+export function projectSellerOnboardingStatus(value){
+ if(!record(value)||!['can_create','existing','review_required'].includes(value.state))fail(503);
+ if(value.state!=='existing'){
+  if(value.business!==null)fail(503);
+  return {state:value.state,business:null};
+ }
+ const row=value.business;
+ if(!record(row)||!isSellerUuid(row.id)||typeof row.displayName!=='string'||row.displayName.trim().length<2||row.displayName.length>120||
+    /[\u0000-\u001f\u007f]/.test(row.displayName)||!validBusinessType(row.businessType)||!['pending','verified'].includes(row.verificationStatus))fail(503);
+ return {state:'existing',business:{id:row.id.toLowerCase(),displayName:row.displayName,businessType:row.businessType,verificationStatus:row.verificationStatus}};
+}
+export function projectSellerOnboardingReceipt(value){
+ const status=projectSellerOnboardingStatus(value);
+ if(status.state!=='existing'||!['created','reused'].includes(value.outcome))fail(503);
+ return {...status,outcome:value.outcome};
+}

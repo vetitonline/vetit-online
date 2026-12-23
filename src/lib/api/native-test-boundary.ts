@@ -12,6 +12,7 @@ const signedMethods = new Map<string,readonly string[]>([
   ['/api/buyer/appointments',['POST']],
   ['/api/checkout/quote',['POST']],
   ['/api/seller/catalogue',['GET','POST']],
+  ['/api/seller/onboarding',['GET','POST']],
   ['/api/seller/operations',['GET']],
   ['/api/seller/fulfilments',['POST']],
   // The route remains disabled unless provider, quota and auth are configured.
@@ -45,5 +46,6 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
   // The native saved-cart client uses only this versioned, expected-account
   // guarded view. Legacy cart methods remain outside the device API.
   if(path==='/api/buyer/cart'&&(url.searchParams.size!==1||url.searchParams.get('view')!=='saved'))return reject(404,'Not found');
+  if(path==='/api/seller/onboarding'&&url.search)return reject(400,'Invalid seller onboarding request');
   if(!parseBearerAccessToken(request.headers.get('authorization')))return reject(401,'Test bearer session required');
 }
