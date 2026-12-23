@@ -10,6 +10,7 @@ import {NativeCustomerAppointments} from './NativeCustomerAppointments';
 import {NativeAppointmentNotifications} from './NativeAppointmentNotifications';
 import {NativeSellerCatalogue} from './NativeSellerCatalogue';
 import {NativeSellerOnboarding} from './NativeSellerOnboarding';
+import {NativeProviderSetup} from './NativeProviderSetup';
 import {NativeSellerOperations} from './NativeSellerOperations';
 import type {NativeIdentity} from './moderation-session.js';
 
@@ -134,6 +135,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
       {!nativeProps && openRow(hi ? 'विक्रेता डैशबोर्ड ऑनलाइन' : 'Open seller dashboard online', '/seller')}
       {nativeProps && <NativeSellerOnboarding key={'onboarding:'+identity?.userId} {...nativeProps} onConfirmed={()=>setSellerRefresh(v=>v+1)}
         renderReview={native?.client&&native.requestId&&identity&&session?business=><ModerationWorkspace key={identity.userId+':seller:'+business.id} client={native.client} requestId={native.requestId} getSession={session.getSession} sessionUserId={identity.userId} kind="seller" subject={business.id} language={language} reviewer={false} readOnly={business.verificationStatus==='verified'}/>:undefined} />}
+      {nativeProps && <AccountRow label={hi?'सेवा प्रदाता पंजीकरण':'Set up service provider'} onPress={()=>onNavigate('provider')} />}
       {nativeProps && <NativeSellerOperations key={identity?.userId} {...nativeProps} refreshToken={sellerRefresh} />}
     </>}
     {nativeProps && (visibleScreen === 'seller' || sellerOwner === identity?.userId) &&
@@ -141,7 +143,8 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
         <NativeSellerCatalogue key={identity?.userId} {...nativeProps} webOrigin={webOrigin} nativeOnboarding refreshToken={sellerRefresh} />
       </View>}
     {visibleScreen === 'provider' && <>
-      {nativeProps ? <NativeAppointments {...nativeProps} audience="provider" /> : native && signInRow()}
+      {nativeProps ? <><NativeProviderSetup key={'provider:'+identity?.userId} {...nativeProps} onSeller={()=>onNavigate('seller')} /><NativeAppointments {...nativeProps} audience="provider" /></> : native && signInRow()}
+      {!nativeProps && openRow(hi?'सेवा प्रदाता पंजीकरण ऑनलाइन':'Set up service provider online','/seller/provider')}
       {openRow(hi ? 'सेवा प्रदाता का समय ऑनलाइन' : 'Open provider scheduling online', '/appointments#appointment-provider')}
     </>}
     {visibleScreen === 'review' && <>

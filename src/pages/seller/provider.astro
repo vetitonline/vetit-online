@@ -1,0 +1,70 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {loadProviderSetup} from '../../lib/seller/provider-setup.server.js';
+import {providerTypes,providerTypeLabels,type ProviderSetupStatus} from '../../lib/seller/provider-setup.js';
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+const auth=await authenticateApiRequest(Astro.request,Astro.cookies);
+if(auth.state==='unauthenticated')return Astro.redirect('/login?next=%2Fseller%2Fprovider',302);
+let data:ProviderSetupStatus|null=null;
+if(auth.state==='authenticated'){
+ try{data=await loadProviderSetup(auth.supabase,auth.user.id);}
+ catch{Astro.response.status=503;}
+}else Astro.response.status=503;
+---
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Service provider setup | Vetit Online</title></head><body><div class="page-shell"><SiteHeader sellerMode/><main class="seller-page seller-onboarding">
+<section class="seller-panel seller-form-panel"><h1>Service provider setup / सेवा प्रदाता पंजीकरण</h1><p><a href="/seller">Seller workspace</a> · <a href="/appointments#appointment-provider">Provider schedule</a></p>
+{!data?<p role="alert">Provider setup is temporarily unavailable. Please refresh.</p>:data.state==='needs_business'?<><p>Create your business first, then return to set up services before submitting it for verification.</p><a href="/seller/onboarding">Create seller business</a></>:data.state==='review_required'?<p role="alert">Existing ownership, locations or a verification application require review before setup. No replacement profile can be created here.</p>:data.state==='existing'?<>
+<h2>{data.business.displayName} · {providerTypeLabels[data.profile.providerType]}</h2><p>Profile: {data.profile.publishedStatus} · Credentials: {data.profile.credentialStatus}</p>
+{data.locations.map(location=><article><p>{[location.locality,location.city,location.stateRegion,location.postalCode].filter(Boolean).join(', ')||'Location details unavailable'}</p><p>{location.isActive?(location.isPublic?'Public location':'Private location'):'Inactive location'}</p></article>)}
+<a href={`/seller/review?kind=seller&subject=${data.business.id}`}>Business verification / सत्यापन</a>
+</>:data.state==='can_create'&&auth.state==='authenticated'?<>
+<h2>{data.business.displayName}</h2><p>Create a private India provider profile and first location before submitting your business for verification. No services or locations will be published by this action.</p>
+<form class="seller-form" id="provider-setup" data-business={data.business.id} data-actor={auth.user.id}>
+<fieldset data-fields>
+<label>Provider type<select name="providerType" required>{providerTypes.map(type=><option value={type}>{providerTypeLabels[type]}</option>)}</select></label>
+<label>Description (optional)<textarea name="biography" maxlength="1200" rows="3"></textarea></label>
+<label>Business street address (optional)<input name="addressLine1" maxlength="180" autocomplete="street-address"></label>
+<label>Area (optional)<input name="locality" maxlength="100"></label>
+<label>City / शहर<input name="city" required minlength="2" maxlength="100" autocomplete="address-level2"></label>
+<label>State or union territory / राज्य<input name="stateRegion" required minlength="2" maxlength="100" autocomplete="address-level1"></label>
+<label>Six-digit PIN code / पिन कोड<input name="postalCode" inputmode="numeric" pattern="[1-9][0-9]{5}" required maxlength="6" autocomplete="postal-code"></label>
+<p>Optional map coordinates for your business. Enter both or leave both blank. Do not enter private identity documents.</p>
+<label>Latitude (optional)<input name="latitude" inputmode="decimal" maxlength="14"></label>
+<label>Longitude (optional)<input name="longitude" inputmode="decimal" maxlength="14"></label>
+<button type="submit" class="button button-primary">Review provider setup</button></fieldset>
+<section data-review hidden><h2>Check provider details</h2><pre data-summary style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p>These details remain private until review.</p><button type="button" class="button button-primary" data-confirm>Confirm private provider setup</button> <button type="button" class="button button-secondary" data-edit>Edit details</button></section>
+<p role="status" aria-live="polite" data-status></p><a href="/seller/provider" data-refresh hidden>Refresh provider setup</a>
+</form></>:null}
+</section></main></div>
+<script>
+import {normalizeProviderSetup,projectProviderSetupReceipt,providerTypeLabels,type ProviderSetupDetails} from '../../lib/seller/provider-setup.js';
+const form=document.querySelector<HTMLFormElement>('#provider-setup');
+if(form){
+ const fields=form.querySelector<HTMLFieldSetElement>('[data-fields]')!,review=form.querySelector<HTMLElement>('[data-review]')!,summary=form.querySelector<HTMLElement>('[data-summary]')!,status=form.querySelector<HTMLElement>('[data-status]')!,confirm=form.querySelector<HTMLButtonElement>('[data-confirm]')!,edit=form.querySelector<HTMLButtonElement>('[data-edit]')!,refresh=form.querySelector<HTMLAnchorElement>('[data-refresh]')!;
+ let prepared:ProviderSetupDetails|null=null,pending=false,locked=false;
+ form.addEventListener('submit',event=>{
+  event.preventDefault();if(pending||locked||prepared)return;
+  try{
+   prepared=normalizeProviderSetup({...Object.fromEntries(new FormData(form)),businessId:form.dataset.business});
+   summary.textContent=[providerTypeLabels[prepared.providerType],prepared.biography,[prepared.addressLine1,prepared.locality,prepared.city,prepared.stateRegion,prepared.postalCode].filter(Boolean).join(', '),prepared.latitude===null?'Map coordinates not entered':`${prepared.latitude}, ${prepared.longitude}`].filter(Boolean).join('\n');
+   fields.disabled=true;review.hidden=false;status.textContent='';confirm.focus();
+  }catch(error){prepared=null;status.textContent=error instanceof Error?error.message:'Enter valid provider details.';}
+ });
+ edit.addEventListener('click',()=>{if(pending||locked)return;prepared=null;fields.disabled=false;review.hidden=true;summary.textContent='';status.textContent='';});
+ confirm.addEventListener('click',async()=>{
+  if(!prepared||pending||locked)return;pending=true;confirm.disabled=true;edit.disabled=true;status.textContent='Creating private provider profile…';
+  const body=prepared,controller=new AbortController(),timer=window.setTimeout(()=>controller.abort(),12000);
+  try{
+   const response=await fetch('/api/seller/provider-setup',{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',headers:{'content-type':'application/json','accept':'application/json','x-vetit-expected-user':form.dataset.actor??''},body:JSON.stringify(body),signal:controller.signal});
+   if(!response.ok||response.redirected)throw Error('unconfirmed');
+   const receipt=await response.json();if(receipt?.apiVersion!==1)throw Error('invalid');projectProviderSetupReceipt(receipt.data,body);
+   status.textContent='Private provider profile and location confirmed. No service has been published.';
+  }catch{status.textContent='Setup was not confirmed. Refresh the profile before attempting any further changes.';}
+  finally{window.clearTimeout(timer);locked=true;pending=false;prepared=null;summary.textContent='';review.hidden=true;fields.disabled=true;refresh.hidden=false;refresh.focus();}
+ });
+}
+</script>
+</body></html>

@@ -1,0 +1,13 @@
+import type {SellerOnboardingBusiness} from './onboarding.js';
+export type ProviderType='veterinary_clinic'|'veterinarian'|'groomer'|'daycare'|'boarding'|'trainer'|'walker'|'pet_sitter'|'transport'|'livestock_provider'|'other';
+export const providerTypes:ProviderType[];
+export const providerTypeLabels:Record<ProviderType,string>;
+export type ProviderSetupDetails={businessId:string;providerType:ProviderType;biography:string;addressLine1:string;locality:string;city:string;stateRegion:string;postalCode:string;latitude:number|null;longitude:number|null};
+export type ProviderSetupForm=Omit<ProviderSetupDetails,'latitude'|'longitude'>&{latitude:string;longitude:string};
+export type ProviderLocation={id:string;addressLine1:string;locality:string;city:string;stateRegion:string;postalCode:string;latitude:number|null;longitude:number|null;isActive:boolean;isPublic:boolean};
+export type ProviderProfile={providerType:ProviderType;biography:string;credentialStatus:'not_required'|'pending'|'verified'|'rejected';publishedStatus:'draft'|'published'|'suspended'};
+export type ProviderSetupStatus={state:'needs_business'|'review_required';business:null;profile:null;locations:[]}|{state:'can_create';business:SellerOnboardingBusiness;profile:null;locations:[]}|{state:'existing';business:SellerOnboardingBusiness;profile:ProviderProfile;locations:ProviderLocation[]};
+export type ProviderSetupReceipt=Extract<ProviderSetupStatus,{state:'existing'}>&{locationId:string;outcome:'created'|'reused'};
+export function normalizeProviderSetup(value:unknown):ProviderSetupDetails;
+export function projectProviderSetup(value:unknown):ProviderSetupStatus;
+export function projectProviderSetupReceipt(value:unknown,details?:unknown):ProviderSetupReceipt;

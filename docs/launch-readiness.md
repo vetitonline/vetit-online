@@ -254,3 +254,26 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   document handling and trusted screening evidence, role acceptance, complete
   builds and physical-device journeys remain launch gates. No hosted SQL,
   payment or production changes.
+
+### Private service provider setup checkpoint
+
+- Eligible sole owners can create their initial India service provider profile
+  and first business location from the seller website and shared iOS/Android
+  account workspace. Both remain private, with pending credentials and draft
+  publication status. The form supports the existing provider types, India PIN
+  validation and optional manually entered business coordinates (no device
+  location or private identity documents required).
+- The versioned Test-only SQL proposal creates both records atomically, binds
+  authorization to the authenticated owner and moderation lock, rejects
+  ambiguous/ineligible ownership and existing conflicting records, and makes an
+  exact repeated request idempotent. The API verifies the complete private
+  readback; web and native review before saving and refresh after uncertainty.
+- 100 focused local regression tests passed, including actual web client script,
+  shared iOS/Android component, authenticated API, provider discovery, seller
+  workflow, and native gateway. Isolated strict TypeScript checking passed for
+  the new native screen. A fresh loopback-only PostgreSQL CI rehearsal covers
+  atomicity, concurrency, RLS, owner restrictions and moderation conflicts.
+- Service offering creation, pricing/availability management, real credential
+  evidence and reviewer-authorized publication remain separate launch gates.
+  Hosted Test migration/runtime acceptance and real physical-device acceptance
+  are still required. No hosted SQL or production changes.

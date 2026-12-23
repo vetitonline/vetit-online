@@ -66,6 +66,15 @@ on:
       - 'tests/secure-native-auth.test.mjs'
       - 'tests/native-component-compatibility.test.mjs'
       - 'tests/native-seller-review.test.mjs'
+      - 'src/lib/seller/provider-setup*'
+      - 'src/pages/api/seller/provider-setup.ts'
+      - 'src/pages/seller/provider.astro'
+      - 'mobile/src/NativeProviderSetup.tsx'
+      - 'mobile/src/provider-setup.*'
+      - 'tests/native-provider-setup.test.mjs'
+      - 'tests/provider-setup.postgres.test.mjs'
+      - 'supabase/test-project/development/provider-setup-v1.proposal.sql'
+      - 'supabase/test-project/migrations/20261019102037_vetit_durable_moderation.sql'
       - 'src/lib/seller/onboarding*'
       - 'src/pages/api/seller/onboarding.ts'
       - 'mobile/src/seller-onboarding.*'
@@ -184,6 +193,8 @@ jobs:
         run: node --test tests/native-api-boundary.test.mjs tests/api-auth-verification.test.mjs tests/provider-profile.test.mjs tests/service-marketplace-discovery.test.mjs
       - name: Native seller onboarding and catalogue regression
         run: node --test tests/seller-onboarding-native.test.mjs tests/seller-business-route.test.mjs tests/seller-validation.test.mjs tests/native-seller-handoff.test.mjs tests/native-seller-catalogue.test.mjs
+      - name: Provider setup contract, API and native component regression
+        run: node --test tests/native-provider-setup.test.mjs
       - name: Seller verification and reviewer regression
         run: node --test tests/native-seller-review.test.mjs tests/moderation-api.test.mjs tests/moderation-mobile.test.mjs tests/moderation-panel.test.mjs tests/moderation-session-workspace.test.mjs tests/native-moderation-session.test.mjs tests/native-moderation-queue.test.mjs tests/native-component-compatibility.test.mjs tests/secure-native-auth.test.mjs
       - name: Native order component regression
@@ -233,3 +244,8 @@ jobs:
           "$pg_bin/psql" -X -w -v ON_ERROR_STOP=1 -d "$VETIT_APPOINTMENT_TEST_DATABASE_URL" -c 'create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;'
           node --test tests/appointment-lifecycle.postgres.test.mjs
           node --test tests/appointment-marketplace-smoke.postgres.test.mjs
+          # A separate empty database in the isolated loopback cluster.
+          "$pg_bin/createdb" -h 127.0.0.1 -p 53673 -U vetit_test vetit_disposable_provider_ci
+          export VETIT_PROVIDER_SETUP_TEST_DATABASE_URL="postgresql://vetit_test@127.0.0.1:53673/vetit_disposable_provider_ci"
+          export VETIT_PROVIDER_SETUP_DB_TESTS=1
+          node --test tests/provider-setup.postgres.test.mjs
