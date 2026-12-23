@@ -33,6 +33,7 @@ import { CatalogClientError, fetchCatalog, fetchCatalogWindow } from '../src/lib
 import type { FeaturedProduct, ProductAnimal, ProductCategory } from '../src/lib/marketplace/catalog-types';
 import * as Location from 'expo-location';
 import {createServiceDiscovery,SERVICE_RADII,type ServiceDiscoveryState} from './src/service-discovery.js';
+import {canRequestServiceAppointments,serviceAppointmentNotice} from '../src/lib/services/service-client.js';
 import { requestAppointmentSlots, formatAppointmentAvailability, AppointmentClientError } from '../src/lib/services/appointment-client.js';
 import type { AppointmentSlotResponse } from '../src/lib/services/appointment-client.js';
 import { appointmentTime } from './src/appointments.js';
@@ -447,7 +448,8 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
       <View style={styles.emptyBox}><Text style={styles.emptyTitle}>No matching services</Text><Text style={styles.muted}>{serviceResults.nearby?'Try a wider radius or search by city or postcode. Only published provider listings are shown.':'Try another city or postcode. Only published provider listings are shown.'}</Text></View> :
       <View style={styles.serviceList}>{serviceResults.data?.services.map((service) => {
         const times = availability[service.id]?.result;
-        const nativeBookingAllowed=!!nativeModeration&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(service.id);
+        const appointmentOptions=canRequestServiceAppointments(service);
+        const nativeBookingAllowed=appointmentOptions&&!!nativeModeration;
         return <View key={service.id} style={styles.serviceCard}>
         <Text style={styles.eyebrow}>{service.categoryName}</Text><Text style={styles.productTitle}>{service.title}</Text>
         <Text style={styles.sellerName}>{service.providerName}</Text>
@@ -455,17 +457,20 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
         <Text style={styles.muted}>{[service.locality, service.city].filter(Boolean).join(', ') || 'Location details not listed'}</Text>
         <Text style={styles.productPrice}>{service.pricePaise === null ? 'Price not listed' : new Intl.NumberFormat('en-IN', { style: 'currency', currency: service.currencyCode, maximumFractionDigits: 2 }).format(service.pricePaise / 100)}</Text>
         {service.distanceKm !== null && <Text style={styles.muted}>{service.distanceKm} km away</Text>}
+        {appointmentOptions&&<>
         <Pressable disabled={availability[service.id]?.loading} onPress={() => void checkAvailability(service.id)} style={[styles.secondaryButton, availability[service.id]?.loading && styles.buttonDisabled]} accessibilityRole="button" accessibilityLabel={`Check appointment availability for ${service.title}`}><Text style={styles.secondaryButtonText}>Check availability</Text></Pressable>
         {!!availability[service.id]?.message && <Text style={styles.muted} accessibilityLiveRegion="polite">{availability[service.id].message}</Text>}
         {times && <>
           <Text style={styles.muted} accessibilityLiveRegion="polite">{formatAppointmentAvailability(times, value => appointmentTime(value, language))}</Text>
           {times.slots.slice(1, 4).map(slot => <Text key={slot.id} style={styles.muted}>{appointmentTime(slot.startsAt, language)}</Text>)}
         </>}
-        {nativeBookingAllowed&&<Pressable onPress={()=>setBookingService(service.id)} style={styles.primaryButton} accessibilityRole="button"><Text style={styles.primaryButtonText}>Book appointment in app</Text></Pressable>}
+        {nativeBookingAllowed&&<Pressable onPress={()=>setBookingService(service.id)} style={styles.primaryButton} accessibilityRole="button" accessibilityLabel={`Book appointment in app for ${service.title}`}><Text style={styles.primaryButtonText}>Book appointment in app</Text></Pressable>}
         {nativeModeration&&nativeBookingAllowed&&bookingService===service.id&&!serviceResults.loading&&<NativeServiceBooking key={service.id} session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} serviceListingId={service.id} language={language}
           onSignIn={()=>{setBookingService(null);setAccountScreen('profile');setTab('account');}}
           onManage={()=>{setBookingService(null);setAccountScreen('appointments');setTab('account');}} onClose={()=>setBookingService(null)}/>}
-        <Pressable onPress={() => openWeb(`/appointments?service=${encodeURIComponent(service.id)}`)} style={styles.secondaryButton} accessibilityRole="button"><Text style={styles.secondaryButtonText}>Appointments and waiting list online</Text></Pressable>
+        {!nativeBookingAllowed&&<Pressable onPress={() => openWeb(`/appointments?service=${encodeURIComponent(service.id)}`)} style={styles.secondaryButton} accessibilityRole="button"><Text style={styles.secondaryButtonText}>Appointments and waiting list online</Text></Pressable>}
+        </>}
+        {!appointmentOptions&&<Text style={styles.muted}>{serviceAppointmentNotice(service)}</Text>}
         {/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(service.businessId)&&<Pressable accessibilityRole="button" onPress={()=>{setBookingService(null);setProviderDetail(service.businessId);}} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>View provider</Text></Pressable>}
       </View>; })}</View>}
     <Text style={styles.note}>Check availability and request appointments using your signed-in account. Appointment management requires the enabled Test service; online access remains available.</Text>

@@ -19,9 +19,9 @@ appId: ${EXPO_GO_APP_ID}
 - tapOn: 'Check appointment availability for ${VETIT_TEST_SERVICE_TITLE}'
 - assertVisible: 'Next available .*|No appointment times found.*'
 - scrollUntilVisible:
-    element: Appointments and waiting list online
+    element: 'Book appointment in app for ${VETIT_TEST_SERVICE_TITLE}'
     direction: DOWN
-- tapOn: Appointments and waiting list online
+- tapOn: 'Book appointment in app for ${VETIT_TEST_SERVICE_TITLE}'
 - extendedWaitUntil:
-    visible: Manage bookings and waiting-list offers with your signed-in Vetit account.
+    visible: Book an appointment
     timeout: 30000

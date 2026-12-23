@@ -4,6 +4,7 @@ import SiteHeader from '../components/SiteHeader.astro';
 import { formatPrice } from '../lib/marketplace/featured-products';
 import { getPublicServices } from '../lib/marketplace/services';
 import type { ServiceSearch } from '../lib/marketplace/services';
+import {canRequestServiceAppointments,serviceAppointmentNotice} from '../lib/services/service-client.js';
 import { normalizeServiceSearch, ServiceSearchError } from '../lib/services/service-search.js';
 
 let invalidSearch = false;
@@ -98,9 +99,11 @@ const selectedCategory = result.categories.find((item) => item.slug === category
                       <strong>{formatPrice(service.pricePaise, service.currencyCode)}</strong>
                       {service.durationMinutes && <span>{service.durationMinutes} min</span>}
                       {service.distanceKm !== null && <span>{service.distanceKm} km away</span>}
+                      {canRequestServiceAppointments(service) ? <>
                       <button class="button button-secondary small-button" type="button" data-slot-service-id={service.id}>Check availability</button>
                       <a class="button button-secondary small-button" href={`/appointments?service=${encodeURIComponent(service.id)}`}>Appointments and waiting list</a>
                       <p class="service-slot-status" data-slot-status={service.id} role="status" aria-live="polite"></p>
+                      </> : <span>{serviceAppointmentNotice(service)}</span>}
                       {service.providerSlug ? <a class="button button-secondary small-button" href={`/providers/${service.providerSlug}`}>View provider</a> : <span>Provider profile coming soon</span>}
                     </div>
                   </article>
@@ -122,7 +125,7 @@ const selectedCategory = result.categories.find((item) => item.slug === category
   </div>
   <script src="../../script.js"></script>
   <script>
-    import {requestServices} from '../lib/services/service-client.js';
+    import {requestServices,canRequestServiceAppointments,serviceAppointmentNotice} from '../lib/services/service-client.js';
     import {approximateServiceLocation} from '../lib/services/service-search.js';
     import { requestAppointmentSlots, formatAppointmentAvailability } from '../lib/services/appointment-client.js';
 
@@ -234,7 +237,8 @@ const selectedCategory = result.categories.find((item) => item.slug === category
                 link.textContent='View provider';
                 meta.append(link);
               }
-              addAvailabilityControl(meta, service.id);
+              if(canRequestServiceAppointments(service))addAvailabilityControl(meta, service.id);
+              else appendText(meta,'span','',serviceAppointmentNotice(service));
               card.append(details, meta);
               list.append(card);
             }

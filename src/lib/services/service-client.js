@@ -20,6 +20,15 @@ function endpoint(baseUrl) {
   return new URL('/api/services', url).toString();
 }
 
+// Only an explicit, valid public service capability may offer a booking action.
+const serviceIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export function canRequestServiceAppointments(service) {
+  return service?.appointmentRequired === true && typeof service.id === 'string' && serviceIdPattern.test(service.id);
+}
+export function serviceAppointmentNotice(service) {
+  return service?.appointmentRequired === false ? 'Appointment not required' : 'Appointment options not confirmed';
+}
+
 const nullableText=value=>value===null||typeof value==='string';
 function isResponse(value, input) {
   return value && typeof value === 'object' && value.apiVersion === 1
@@ -31,6 +40,7 @@ function isResponse(value, input) {
       && (service.distanceKm === null || input.latitude!==null && Number.isFinite(service.distanceKm) && service.distanceKm>=0 && service.distanceKm<=(input.radiusKm??25))
       && (service.pricePaise===null||Number.isSafeInteger(service.pricePaise)&&service.pricePaise>=0)
       && typeof service.currencyCode==='string' && /^[A-Z]{3}$/.test(service.currencyCode)
+      && (service.appointmentRequired==null || typeof service.appointmentRequired==='boolean')
       && (service.durationMinutes===null||Number.isSafeInteger(service.durationMinutes)&&service.durationMinutes>0))
     && value.categories.every(category => category !== null && typeof category === 'object' && !Array.isArray(category)
       && typeof category.slug === 'string' && typeof category.name === 'string' && nullableText(category.parentSlug)
@@ -67,5 +77,5 @@ export async function requestServices({ baseUrl = '', filters = {}, location = n
   if (!response.ok) throw new ServiceClientError(body.state === 'unconfigured' ? 'Service search is not configured.' : 'Service search is temporarily unavailable.', response.status);
   // Forward only the public fields declared by the shared API contract.
   const select=(row,keys)=>Object.fromEntries(keys.map(key=>[key,row[key]]));
-  return {apiVersion:1,state:body.state,truncated:body.truncated,services:body.services.map(row=>select(row,['id','businessId','title','description','categorySlug','categoryName','mode','city','locality','pricePaise','currencyCode','durationMinutes','providerName','providerSlug','distanceKm'])),categories:body.categories.map(row=>select(row,['slug','name','parentSlug','requiresProfessionalVerification','requiresLegalReview']))};
+  return {apiVersion:1,state:body.state,truncated:body.truncated,services:body.services.map(row=>({...select(row,['id','businessId','title','description','categorySlug','categoryName','mode','city','locality','pricePaise','currencyCode','durationMinutes','providerName','providerSlug','distanceKm']),appointmentRequired:row.appointmentRequired??null})),categories:body.categories.map(row=>select(row,['slug','name','parentSlug','requiresProfessionalVerification','requiresLegalReview']))};
 }

@@ -179,3 +179,18 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   locations and effective weekly hours. Native appointment entry stays
   in-app and remains subject to the existing signed-in booking workflow.
   Real device and hosted Test acceptance remain separate release gates.
+
+- 23 December: web manual and nearby search and the shared iOS/Android Services
+  screen now expose booking and slot controls only for an explicit appointment
+  requirement on a valid public service ID. Older API responses lacking the
+  field display unconfirmed appointment options rather than guessing. Native
+  booking is preferred without a duplicate browser action; the browser
+  fallback is only shown when native integration is absent. The provider
+  profile remains available independently. The existing verified booking
+  policy and signed-in review still govern requests. The physical Maestro
+  Services flow now expects native booking entry with Test native Auth
+  configured. 57 focused local tests passed, including mocked database
+  projection, actual web markup/browser-script logic and shared native
+  card interaction tests. Full builds, hosted Test and actual device
+  acceptance are not established by these isolated checks. No hosted
+  database or production changes.

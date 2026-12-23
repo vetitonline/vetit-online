@@ -8,7 +8,7 @@ export type ServiceCategory = { slug: string; name: string; parentSlug: string |
 export type PublicService = {
   id: string; businessId: string; title: string; description: string; categorySlug: string | null; categoryName: string;
   mode: string | null; city: string | null; locality: string | null; pricePaise: number | null; durationMinutes: number | null;
-  currencyCode: string; providerName: string; providerSlug: string | null; distanceKm: number | null;
+  appointmentRequired: boolean | null; currencyCode: string; providerName: string; providerSlug: string | null; distanceKm: number | null;
 };
 export type ServicesResult = { state: "unconfigured" | "available" | "error"; services: PublicService[]; categories: ServiceCategory[]; truncated: boolean };
 export type ServiceSearch = {
@@ -41,7 +41,7 @@ export async function getPublicServices(_request: Request, _cookies: AstroCookie
       businesses!inner(id, display_name, is_active, archived_at, verification_status),
       listing_prices!inner(amount_minor, currency_code, market_code, status, valid_from, valid_to, product_variant_id),
       listing_markets!inner(market_code, availability_status, compliance_status),
-      service_offerings(duration_minutes, delivery_mode, provider_location_id, provider_locations(city, locality, postal_code, country_code, latitude, longitude, is_public, is_active))
+      service_offerings!inner(duration_minutes, delivery_mode, appointment_required, provider_location_id, provider_locations(city, locality, postal_code, country_code, latitude, longitude, is_public, is_active))
     `).eq("kind", "service").eq("moderation_status", "published").is("archived_at", null)
       .eq("categories.moderation_status", "active").eq("businesses.is_active", true).is("businesses.archived_at", null)
       .eq("businesses.verification_status", "verified").eq("listing_prices.market_code", search.countryCode).eq("listing_prices.currency_code", market.currency_code)
@@ -70,14 +70,16 @@ export async function getPublicServices(_request: Request, _cookies: AstroCookie
       const business = Array.isArray(row.businesses) ? row.businesses[0] : row.businesses;
       const price = Array.isArray(row.listing_prices) ? row.listing_prices[0] : row.listing_prices;
       const offering = Array.isArray(row.service_offerings) ? row.service_offerings[0] : row.service_offerings;
-      const location = offering && (Array.isArray(offering.provider_locations) ? offering.provider_locations[0] : offering.provider_locations);
+      if (!offering) return [];
+      const location = (Array.isArray(offering.provider_locations) ? offering.provider_locations[0] : offering.provider_locations);
       const locationMatch = matchServiceLocation(location, search);
       if (!locationMatch.matches) return [];
       const city = location?.is_public && location.is_active && location.country_code === search.countryCode ? location.city : null;
       const locality = location?.is_public && location.is_active && location.country_code === search.countryCode ? location.locality : null;
       return [{ id: row.id, businessId: row.business_id, title: row.title, description: row.description ?? "", categorySlug: category?.slug ?? null,
         categoryName: categoryNames.get(category?.slug ?? "") ?? category?.name ?? "", mode: offering?.delivery_mode ?? null, city, locality,
-        pricePaise: price?.amount_minor ?? null, durationMinutes: offering?.duration_minutes ?? null, providerName: business?.display_name ?? "", providerSlug: row.business_id,
+        pricePaise: price?.amount_minor ?? null, durationMinutes: offering.duration_minutes ?? null,
+        appointmentRequired: typeof offering.appointment_required === "boolean" ? offering.appointment_required : null, providerName: business?.display_name ?? "", providerSlug: row.business_id,
         currencyCode: price?.currency_code ?? market.currency_code, distanceKm: locationMatch.distanceKm }];
     });
     if (search.latitude !== null) candidates.sort((a, b) => (a.distanceKm ?? Number.POSITIVE_INFINITY) - (b.distanceKm ?? Number.POSITIVE_INFINITY));

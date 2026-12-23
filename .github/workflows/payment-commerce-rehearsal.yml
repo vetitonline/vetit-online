@@ -81,6 +81,8 @@ on:
       - 'mobile/src/NativeServiceBooking.tsx'
       - 'tests/service-booking.test.mjs'
       - 'tests/service-discovery.test.mjs'
+      - 'tests/service-marketplace-discovery.test.mjs'
+      - 'mobile/.maestro/services.yml'
       - 'tests/service-client.test.mjs'
       - 'tests/service-search.test.mjs'
       - 'src/lib/services/service-client.*'
@@ -155,7 +157,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/vetit-pg" --ignore-scripts --no-audit --no-fund --no-save --package-lock=false pg@8.16.3 typescript@6.0.3
           ln -s "$RUNNER_TEMP/vetit-pg/node_modules" node_modules
       - name: Native Test API gateway and verified session integration
-        run: node --test tests/native-api-boundary.test.mjs tests/api-auth-verification.test.mjs tests/provider-profile.test.mjs
+        run: node --test tests/native-api-boundary.test.mjs tests/api-auth-verification.test.mjs tests/provider-profile.test.mjs tests/service-marketplace-discovery.test.mjs
       - name: Native order component regression
         run: node --test tests/native-buyer-orders.test.mjs tests/native-catalogue-assistant.test.mjs tests/native-language-preference.test.mjs tests/native-appointment-notifications.test.mjs tests/native-customer-appointments.test.mjs tests/native-service-booking.test.mjs tests/native-account.test.mjs tests/native-provider-profile.test.mjs
       - name: Web order-page script regression

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { requestServices, ServiceClientError } from '../src/lib/services/service-client.js';
+import { requestServices, ServiceClientError, canRequestServiceAppointments, serviceAppointmentNotice } from '../src/lib/services/service-client.js';
 
 const responseBody = { apiVersion: 1, state: 'available', services: [], categories: [], truncated: false };
 
@@ -43,9 +43,9 @@ test('web and mobile discovery reject null service/category entries through the 
 });
 
 
-const service={id:'synthetic-service',businessId:'synthetic-business',title:'Synthetic grooming',description:'Fixture',
+const service={id:'10000000-0000-4000-8000-000000000001',businessId:'synthetic-business',title:'Synthetic grooming',description:'Fixture',
   categorySlug:'grooming',categoryName:'Grooming',mode:null,city:'Pune',locality:null,pricePaise:50000,currencyCode:'INR',
-  durationMinutes:30,providerName:'Fixture provider',providerSlug:null,distanceKm:2};
+  durationMinutes:30,appointmentRequired:true,providerName:'Fixture provider',providerSlug:null,distanceKm:2};
 test('coordinate requests are private public-data reads and unexpected private fields are never forwarded',async()=>{
   const result=await requestServices({baseUrl:'https://vetit.example',location:{latitude:18.5,longitude:73.9,radiusKm:10},
     fetchImpl:async(url,init)=>{
@@ -65,4 +65,19 @@ test('service clients reject redirected responses, invalid prices, out-of-radius
   for(const baseUrl of ['https://vetit.example/other','https://vetit.example/?q=1','https://vetit.example/#fragment']){
     await assert.rejects(()=>requestServices({baseUrl,fetchImpl:async()=>{throw Error('unexpected network');}}),/origin/);
   }
+});
+
+test('explicit appointment capability survives manual and nearby discovery; legacy omissions cannot enable booking',async()=>{
+  const booked={...service,distanceKm:null};
+  const walkIn={...booked,id:'10000000-0000-4000-8000-000000000002',appointmentRequired:false};
+  const legacy={...booked,id:'10000000-0000-4000-8000-000000000003'};delete legacy.appointmentRequired;
+  for(const location of [null,{latitude:18.5,longitude:73.9,radiusKm:10}]){
+    const r=await requestServices({location,fetchImpl:async()=>Response.json({...responseBody,services:[booked,walkIn,legacy]})});
+    assert.deepEqual(r.services.map(s=>s.appointmentRequired),[true,false,null]);
+    assert.deepEqual(r.services.map(canRequestServiceAppointments),[true,false,false]);
+    assert.equal(serviceAppointmentNotice(r.services[1]),'Appointment not required');
+    assert.equal(serviceAppointmentNotice(r.services[2]),'Appointment options not confirmed');
+  }
+  assert.equal(canRequestServiceAppointments({...booked,id:'not-a-listing'}),false);
+  for(const appointmentRequired of ['true',1,{}])await assert.rejects(()=>requestServices({fetchImpl:async()=>Response.json({...responseBody,services:[{...booked,appointmentRequired}]})}),/unsupported response/);
 });
