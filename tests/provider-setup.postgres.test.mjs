@@ -72,4 +72,36 @@ test('provider setup uses real atomic private profile/location creation on compo
   assert.equal(await sql("select count(*) from public.provider_profiles where published_status<>'draft' or credential_verification_status<>'pending';"),'0');
   assert.equal(await sql('select count(*) from public.provider_locations where is_public;'),'0');
  });
+ await apply('test-project/development/provider-service-draft-v1.proposal.sql');
+ await t.test('real service draft is atomic, priced in INR, appointment-only and idempotent',async()=>{
+  const cat=uid(101),dog=uid(102),catSpecies=uid(103);
+  await sql(`insert into public.markets(country_code,currency_code,market_status) values ('IN','INR','active') on conflict(country_code) do update set currency_code='INR',market_status='active';
+    insert into public.categories(id,name,slug,kind) values ('${cat}','Synthetic grooming','test-grooming','service');
+    insert into public.animal_species(id,display_name,slug) values ('${dog}','Synthetic dog','test-dog'),('${catSpecies}','Synthetic cat','test-cat');
+    insert into public.category_species(category_id,species_id) values ('${cat}','${dog}');`);
+  const location=await sql(`select id from public.provider_locations where business_id='${bid(1)}';`);
+  const otherLocation=await sql(`select id from public.provider_locations where business_id='${bid(6)}';`);
+  const params=(business=bid(1),price=125050,loc=location,species=dog,title='Synthetic grooming session')=>`'${business}','${title}','Private grooming draft','${cat}',array['${species}'::uuid],${price},30,'${loc}','at_provider'`;
+  const create=(actor,...args)=>as(actor,`select public.create_provider_service_draft_v1(${params(...args)});`).then(JSON.parse);
+  const [a,b]=await Promise.all([create(uid(1)),create(uid(1))]);
+  assert.deepEqual([a.outcome,b.outcome].sort(),['created','reused']);assert.equal(a.listingId,b.listingId);
+  assert.equal(a.amountMinor,125050);assert.equal(a.durationMinutes,30);assert.equal(a.status,'draft');assert.equal(a.appointmentRequired,true);
+  const listing=a.listingId;
+  assert.equal(await sql(`select count(*) from public.listings where id='${listing}' and moderation_status='draft' and kind='service';`),'1');
+  assert.equal(await sql(`select count(*) from public.listing_prices where listing_id='${listing}' and amount_minor=125050 and currency_code='INR' and status='active';`),'1');
+  assert.equal(await sql(`select count(*) from public.service_offerings where listing_id='${listing}' and appointment_required and duration_minutes=30 and provider_location_id='${location}';`),'1');
+  assert.equal(await sql(`select count(*) from public.listing_markets where listing_id='${listing}' and compliance_status='pending';`),'1');
+  assert.equal(await as(uid(1),`select count(*) from public.listings where id='${listing}';`),'1');
+  assert.equal(await as(uid(2),`select count(*) from public.listings where id='${listing}';`),'0');
+  assert.equal(await sql(`set role anon; select count(*) from public.listings where id='${listing}';`),'0');
+  await assert.rejects(create(uid(1),bid(1),125051),/Existing service details require review/);
+  await assert.rejects(create(uid(1),bid(1),125050,otherLocation),/Owned active service location required/);
+  await assert.rejects(create(uid(1),bid(1),125050,location,catSpecies),/Invalid service taxonomy/);
+  await assert.rejects(create(uid(2),bid(1)),/Active sole owner required/);
+  await assert.rejects(create(uid(2),bid(2)),/Eligible India provider required/);
+  await assert.rejects(sql(`set role anon; select public.create_provider_service_draft_v1(${params()});`),/permission denied/i);
+  assert.equal(await sql(`select count(*) from public.listings where kind='service';`),'1');
+  assert.equal(await sql(`select count(*) from public.listing_prices where listing_id='${listing}';`),'1');
+ });
+
 });

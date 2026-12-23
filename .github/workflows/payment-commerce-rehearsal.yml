@@ -67,6 +67,13 @@ on:
       - 'tests/native-component-compatibility.test.mjs'
       - 'tests/native-seller-review.test.mjs'
       - 'src/lib/seller/provider-setup*'
+      - 'src/lib/seller/provider-services*'
+      - 'src/pages/api/seller/provider-services.ts'
+      - 'src/pages/seller/services.astro'
+      - 'mobile/src/NativeProviderServices.tsx'
+      - 'mobile/src/provider-services.*'
+      - 'tests/native-provider-services.test.mjs'
+      - 'supabase/test-project/development/provider-service-draft-v1.proposal.sql'
       - 'src/pages/api/seller/provider-setup.ts'
       - 'src/pages/seller/provider.astro'
       - 'mobile/src/NativeProviderSetup.tsx'
@@ -194,7 +201,7 @@ jobs:
       - name: Native seller onboarding and catalogue regression
         run: node --test tests/seller-onboarding-native.test.mjs tests/seller-business-route.test.mjs tests/seller-validation.test.mjs tests/native-seller-handoff.test.mjs tests/native-seller-catalogue.test.mjs
       - name: Provider setup contract, API and native component regression
-        run: node --test tests/native-provider-setup.test.mjs
+        run: node --test tests/native-provider-setup.test.mjs tests/native-provider-services.test.mjs
       - name: Seller verification and reviewer regression
         run: node --test tests/native-seller-review.test.mjs tests/moderation-api.test.mjs tests/moderation-mobile.test.mjs tests/moderation-panel.test.mjs tests/moderation-session-workspace.test.mjs tests/native-moderation-session.test.mjs tests/native-moderation-queue.test.mjs tests/native-component-compatibility.test.mjs tests/secure-native-auth.test.mjs
       - name: Native order component regression

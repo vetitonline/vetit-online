@@ -1,0 +1,34 @@
+import {loadProviderSetup} from './provider-setup.server.js';
+import {SellerOnboardingError} from './onboarding.js';
+import {normalizeServiceDraft,projectProviderServices,validateServiceSelection,projectServiceDraftReceipt} from './provider-services.js';
+const fail=status=>{throw new SellerOnboardingError(status);};
+const empty=state=>({state,business:null,locations:[],categories:[],animals:[],services:[]});
+async function rows(query,max){const {data,error,count}=await query.limit(max+1);if(error||!Array.isArray(data)||!Number.isSafeInteger(count)||count!==data.length||count>max)fail(503);return data;}
+export async function loadProviderServices(client,userId){
+ const setup=await loadProviderSetup(client,userId);
+ if(setup.state!=='existing')return empty(setup.state==='review_required'?'review_required':'setup_required');
+ if(setup.profile.publishedStatus==='suspended'||setup.profile.credentialStatus==='rejected')return empty('review_required');
+ const locations=setup.locations.filter(x=>x.isActive).map(x=>({id:x.id,label:[x.locality,x.city,x.stateRegion,x.postalCode].filter(Boolean).join(', ')||'Business location'}));
+ if(!locations.length)return empty('review_required');
+ const business=setup.business;
+ const [categories,animals,links,listings,market]=await Promise.all([
+  rows(client.from('categories').select('id,name,kind,moderation_status',{count:'exact'}).in('kind',['service','both']).eq('moderation_status','active').order('name'),500),
+  rows(client.from('animal_species').select('id,display_name,is_active',{count:'exact'}).eq('is_active',true).order('display_name'),200),
+  rows(client.from('category_species').select('category_id,species_id',{count:'exact'}),4000),
+  rows(client.from('listings').select('id,business_id,kind,title,moderation_status,archived_at',{count:'exact'}).eq('business_id',business.id).eq('kind','service').is('archived_at',null).order('updated_at',{ascending:false}),100),
+  client.from('markets').select('country_code,currency_code,market_status').eq('country_code','IN').maybeSingle(),
+ ]);
+ if(market.error)fail(503);
+ if(market.data?.country_code!=='IN'||market.data.currency_code!=='INR'||market.data.market_status!=='active')return empty('review_required');
+ if(categories.some(x=>!['service','both'].includes(x.kind)||x.moderation_status!=='active')||animals.some(x=>x.is_active!==true)||listings.some(x=>x.business_id!==business.id||x.kind!=='service'||x.archived_at!==null))fail(503);
+ return projectProviderServices({state:'ready',business,locations,categories:categories.map(c=>({id:c.id,label:c.name,speciesIds:links.filter(x=>x.category_id===c.id).map(x=>x.species_id)})),animals:animals.map(a=>({id:a.id,label:a.display_name})),services:listings.map(l=>({id:l.id,title:l.title,status:l.moderation_status}))});
+}
+export async function createProviderService(client,userId,input){
+ const d=normalizeServiceDraft(input);validateServiceSelection(d,await loadProviderServices(client,userId));
+ const {data,error}=await client.rpc('create_provider_service_draft_v1',{p_business:d.businessId,p_title:d.title,p_description:d.description,p_category:d.categoryId,p_species:d.speciesIds,p_price:d.amountMinor,p_duration:d.durationMinutes,p_location:d.locationId,p_delivery:d.deliveryMode});
+ if(error)fail(error.code==='42501'?403:['21000','23505','40001','40P01'].includes(error.code)?409:['22023','23514','22P02'].includes(error.code)?422:503);
+ const receipt=projectServiceDraftReceipt(data,d);
+ const after=await loadProviderServices(client,userId);
+ if(after.state!=='ready'||after.business.id!==d.businessId||!after.services.some(x=>x.id===receipt.listingId&&x.title===d.title&&x.status==='draft'))fail(503);
+ return receipt;
+}

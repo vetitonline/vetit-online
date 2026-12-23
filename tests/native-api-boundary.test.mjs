@@ -28,7 +28,7 @@ test('native Test API accepts exactly the implemented signed client methods, nev
   ['GET','/api/buyer/cart?view=saved'],['POST','/api/buyer/cart?view=saved'],
   ['GET','/api/appointments'],['GET','/api/appointments?view=notifications'],['GET','/api/appointments?businessId='+id],
   ['POST','/api/appointments'],['POST','/api/buyer/appointments'],['POST','/api/checkout/quote'],
-  ['GET','/api/seller/catalogue'],['POST','/api/seller/catalogue'],['GET','/api/seller/onboarding'],['POST','/api/seller/onboarding'],['GET','/api/seller/provider-setup'],['POST','/api/seller/provider-setup'],['GET','/api/seller/operations'],
+  ['GET','/api/seller/catalogue'],['POST','/api/seller/catalogue'],['GET','/api/seller/onboarding'],['POST','/api/seller/onboarding'],['GET','/api/seller/provider-setup'],['POST','/api/seller/provider-setup'],['GET','/api/seller/provider-services'],['POST','/api/seller/provider-services'],['GET','/api/seller/operations'],
   ['POST','/api/seller/fulfilments'],['POST','/api/catalog/assistant'],
  ];
  for(const [method,path] of routes){
@@ -39,7 +39,7 @@ test('native Test API accepts exactly the implemented signed client methods, nev
  }
  for(const [method,path] of [
   ['GET','/admin'],['POST','/api/auth/otp'],['GET','/login'],['GET','/api/admin/review-queue'],
-  ['POST','/api/seller/inventory'],['POST','/api/seller/product'],['POST','/api/seller/business'],['PATCH','/api/seller/onboarding'],['DELETE','/api/seller/onboarding'],['PATCH','/api/seller/provider-setup'],['DELETE','/api/seller/provider-setup'],
+  ['POST','/api/seller/inventory'],['POST','/api/seller/product'],['POST','/api/seller/business'],['PATCH','/api/seller/onboarding'],['DELETE','/api/seller/onboarding'],['PATCH','/api/seller/provider-setup'],['DELETE','/api/seller/provider-setup'],['PATCH','/api/seller/provider-services'],['DELETE','/api/seller/provider-services'],
   ['DELETE','/api/buyer/addresses'],['DELETE','/api/buyer/cart?view=saved'],['POST','/api/buyer/cart'],
   ['GET','/api/buyer/cart?view=legacy'],['GET','/api/buyer/cart?view=saved&view=legacy'],
   ['POST','/api/buyer/orders'],['GET','/api/catalog/assistant'],['POST','/api/catalog'],

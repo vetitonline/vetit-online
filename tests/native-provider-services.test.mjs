@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+import * as contract from '../src/lib/seller/provider-services.js';
+import * as server from '../src/lib/seller/provider-services.server.js';
+import * as security from '../src/lib/api/request-security.js';
+import * as jsonBody from '../src/lib/api/json-body.js';
+import {requestProviderServices} from '../src/lib/seller/provider-services-client.js';
+import {createNativeProviderServices} from '../mobile/src/provider-services.js';
+import {nativeTestApiRejection} from '../src/lib/api/native-test-boundary.ts';
+import {mountNativeComponent,drainNativeTasks} from './native-component-harness.mjs';
+const id=n=>'20000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const actor=id(1),other=id(2),business=id(3),location=id(4),category=id(5),dog=id(6),cat=id(7),listing=id(8),origin='https://test.example.invalid',token='synthetic.header.signature';
+const details={businessId:business,title:'Dog grooming',description:'Brush and wash',categoryId:category,speciesIds:[dog],amountMinor:125050,durationMinutes:30,locationId:location,deliveryMode:'at_provider'};
+const owner={id:business,displayName:'Synthetic business',businessType:'company',verificationStatus:'pending'};
+const ready={state:'ready',business:owner,locations:[{id:location,label:'Pune'}],categories:[{id:category,label:'Grooming',speciesIds:[dog]}],animals:[{id:dog,label:'Dogs'},{id:cat,label:'Cats'}],services:[]};
+const receipt={apiVersion:1,...details,listingId:listing,status:'draft',appointmentRequired:true,outcome:'created'};
+const existing={...ready,services:[{id:listing,title:details.title,status:'draft'}]};
+function database({membership=true,profile=true,market=true,badReceipt=false,suspended=false,foreign=false}={}){
+ let saved=false;const calls=[];
+ const rows=name=>{
+  switch(name){
+   case 'business_memberships':return membership?[{profile_id:actor,business_id:business,member_role:'owner',membership_status:'active'}]:[];
+   case 'businesses':return[{id:business,display_name:owner.displayName,business_type:'company',verification_status:'pending',is_active:true,archived_at:null,country_code:'IN'}];
+   case 'provider_profiles':return profile?[{business_id:business,provider_type:'groomer',biography:'',credential_verification_status:'pending',published_status:suspended?'suspended':'draft'}]:[];
+   case 'provider_locations':return profile?[{id:location,business_id:business,address_line1:'PRIVATE ADDRESS',city:'Pune',country_code:'IN',timezone:'Asia/Kolkata',latitude:null,longitude:null,is_active:true,is_public:false}]:[];
+   case 'categories':return [{id:category,name:'Grooming',kind:'service',moderation_status:'active'}];
+   case 'animal_species':return [{id:dog,display_name:'Dogs',is_active:true},{id:cat,display_name:'Cats',is_active:true}];
+   case 'category_species':return [{category_id:category,species_id:dog}];
+   case 'markets':return market?[{country_code:'IN',currency_code:'INR',market_status:'active'}]:[];
+   case 'listings':return saved?[{id:listing,business_id:foreign?other:business,kind:'service',title:details.title,moderation_status:'draft',archived_at:null,private:'DO_NOT_RETURN'}]:[];
+   default:throw Error(name);
+  }
+ };
+ return {calls,client:{from(name){const q={};for(const op of ['select','eq','in','is','order','limit'])q[op]=(...args)=>{calls.push({name,op,args});return q;};q.then=(r,j)=>Promise.resolve({data:rows(name),count:rows(name).length,error:null}).then(r,j);q.maybeSingle=async()=>({data:rows(name)[0]??null,error:null});return q;},
+ async rpc(name,args){calls.push({name,args});if(name==='moderation_status')return{data:{case:null,events:[]}};assert.equal(name,'create_provider_service_draft_v1');assert.equal(args.p_price,details.amountMinor);saved=true;return{data:badReceipt?{...receipt,status:'published'}:receipt};}}};
+}
+test('strict input, decimal INR conversion, dynamic taxonomy and receipt verification',()=>{
+ assert.equal(contract.rupeesToMinor('1250.50'),125050);assert.equal(contract.rupeesToMinor('0.01'),1);assert.equal(contract.rupeesToMinor('999999.99'),99999999);
+ for(const price of ['0','-1','1e5','1.001','1000000','Infinity','1,000'])assert.throws(()=>contract.rupeesToMinor(price));
+ assert.deepEqual(contract.validateServiceSelection(details,ready),details);
+ for(const input of [{...details,businessId:other},{...details,locationId:other},{...details,speciesIds:[cat]},{...details,speciesIds:[dog,dog]},{...details,durationMinutes:0},{...details,deliveryMode:'unknown'},{...details,status:'published'},{...details,amountMinor:Infinity}])assert.throws(()=>contract.validateServiceSelection(input,ready));
+ assert.deepEqual(contract.projectServiceDraftReceipt(receipt,details),receipt);
+ for(const value of [{...receipt,status:'published'},{...receipt,amountMinor:1},{...receipt,appointmentRequired:false},{...receipt,locationId:other}])assert.throws(()=>contract.projectServiceDraftReceipt(value,details));
+});
+test('read and create are sole-owner scoped, no private address, exact receipt and verified draft readback',async()=>{
+ const f=database();assert.deepEqual(await server.loadProviderServices(f.client,actor),ready);assert.deepEqual(await server.createProviderService(f.client,actor,details),receipt);assert.deepEqual(await server.loadProviderServices(f.client,actor),existing);
+ for(const opts of [{membership:false},{profile:false},{market:false},{suspended:true}]){const g=database(opts);await assert.rejects(server.createProviderService(g.client,actor,details));assert.equal(g.calls.filter(x=>x.name==='create_provider_service_draft_v1').length,0);}
+ for(const opts of [{badReceipt:true},{foreign:true}])await assert.rejects(server.createProviderService(database(opts).client,actor,details));
+});
+function routes(f,auth){
+ const source=readFileSync(new URL('../src/pages/api/seller/provider-services.ts',import.meta.url),'utf8');
+ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const mods={'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>auth.value==='authenticated'?{state:auth.value,user:{id:actor},supabase:f.client}:{state:auth.value}},'../../../lib/api/request-security.js':security,'../../../lib/api/json-body.js':jsonBody,'../../../lib/seller/provider-services.server.js':server};
+ const exp={};new Function('require','exports',compiled)(n=>{assert.ok(n in mods,n);return mods[n];},exp);return exp;
+}
+const endpoint='/api/seller/provider-services';
+const request=(method='GET',body,headers={},path=endpoint)=>new Request(origin+path,{method,headers:{authorization:'Bearer '+token,...(method==='POST'?{'content-type':'application/json'}:{}),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
+test('actual route and native Test gateway enforce identity, origins, exact path, bounded JSON and no-store',async()=>{
+ const f=database(),auth={value:'unauthenticated'},r=routes(f,auth),ctx=request=>({request,cookies:{}});
+ assert.equal((await r.GET(ctx(request()))).status,401);auth.value='authenticated';
+ for(const method of ['GET','POST']){
+  assert.equal(nativeTestApiRejection(request(method)),undefined);
+  assert.equal(nativeTestApiRejection(new Request(origin+endpoint,{method}))?.status,401);
+  assert.equal(nativeTestApiRejection(request(method,undefined,{},endpoint+'?user='+other))?.status,400);
+  assert.equal((await r[method](ctx(request(method,method==='POST'?details:undefined,{'x-vetit-expected-user':other})))).status,401);
+ }
+ assert.equal((await r.POST(ctx(request('POST',details,{'sec-fetch-site':'cross-site'})))).status,403);
+ assert.equal((await r.POST(ctx(request('POST',{...details,description:'x'.repeat(17000)})))).status,413);
+ assert.equal((await r.POST(ctx(request('POST',{...details,status:'published'})))).status,400);assert.equal(f.calls.length,0);
+ const read=await r.GET(ctx(request()));assert.equal(read.headers.get('cache-control'),'private, no-store');assert.deepEqual((await read.json()).data,ready);
+ const write=await r.POST(ctx(request('POST',details)));assert.deepEqual((await write.json()).data,receipt);
+});
+function session(){let userId=actor;const listeners=new Set();return{snapshot:()=>userId?{userId}:null,getSession:async()=>({userId,accessToken:token}),subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);},change(v){userId=v;for(const f of listeners)f(v?{userId:v}:null);}};}
+test('native uncertain write recovers by read only; switch account invalidates late result',async()=>{
+ const s=session(),states=[];let writes=0,committed=false;
+ const c=createNativeProviderServices({session:s,apiBaseUrl:origin,testApiOrigin:origin,render:v=>states.push(v),request:async args=>{if(!args.details)return committed?existing:ready;writes++;committed=true;throw Error('lost receipt');}});
+ await c.load();assert.equal(c.prepare(details),true);await Promise.all([c.confirm(),c.confirm()]);assert.equal(writes,1);assert.equal(states.at(-1).phase,'uncertain');await c.confirm();await c.load();assert.equal(writes,1);assert.deepEqual(states.at(-1).data,existing);c.dispose();
+ let resolve;const d=createNativeProviderServices({session:s,apiBaseUrl:origin,testApiOrigin:origin,render:v=>states.push(v),request:async args=>args.details?new Promise(r=>resolve=r):ready});
+ await d.load();d.prepare(details);const pending=d.confirm();await drainNativeTasks();s.change(other);resolve(receipt);await pending;assert.equal(states.at(-1).data,null);d.dispose();
+});
+for(const os of ['ios','android'])test('actual '+os+' service draft uses dynamic category, species, location and review with one authenticated write',async()=>{
+ const s=session(),f=database(),r=routes(f,{value:'authenticated'});
+ const fetchImpl=async(url,init)=>{assert.equal(url,origin+endpoint);assert.equal(init.credentials,'omit');assert.equal(init.redirect,'error');assert.equal(init.headers['x-vetit-expected-user'],actor);const req=new Request(url,init);return nativeTestApiRejection(req)??r[req.method]({request:req,cookies:{}});};
+ const ui=mountNativeComponent('NativeProviderServices.tsx','NativeProviderServices',{session:s,apiBaseUrl:origin,testApiOrigin:origin,language:'en'},{'./provider-services.js':{createNativeProviderServices:opts=>createNativeProviderServices({...opts,request:args=>requestProviderServices({...args,fetchImpl})})},'../../src/lib/seller/provider-services.js':contract},{Platform:{OS:os}});
+ const settle=async()=>{for(let i=0;i<4;i++){await new Promise(r=>setImmediate(r));await drainNativeTasks();ui.render();}};
+ try{
+  await settle();ui.input('Service name',details.title);ui.input('Description (optional)',details.description);ui.input('Price (INR ₹)','1250.50');ui.input('Duration (minutes)','30');
+  ui.button('Grooming').props.onPress();ui.render();assert.equal(ui.button('Cats'),undefined);ui.button('Dogs').props.onPress();ui.render();ui.button('Pune').props.onPress();ui.render();
+  ui.button('Review service draft').props.onPress();ui.render();assert.match(ui.text(),/Check service draft/);assert.match(ui.text(),/1250.50/);assert.equal(f.calls.filter(x=>x.name==='create_provider_service_draft_v1').length,0);
+  const confirm=ui.button('Confirm private service draft');confirm.props.onPress();confirm.props.onPress();await settle();
+  assert.match(ui.text(),/Private service draft confirmed/);assert.equal(f.calls.filter(x=>x.name==='create_provider_service_draft_v1').length,1);assert.deepEqual(ui.openedLinks,[]);
+  ui.appState('background');assert.doesNotMatch(ui.text(),/Dog grooming/);
+ }finally{ui.unmount();}
+});
+test('web actual script filters species and requires review; duplicate and uncertain writes lock until refresh',async()=>{
+ const source=readFileSync(new URL('../src/pages/seller/services.astro',import.meta.url),'utf8');
+ assert.match(source,/Cache-Control','private, no-store/);assert.match(source,/authenticateApiRequest/);
+ const compiled=ts.transpileModule(source.match(/<script>([\s\S]+?)<\/script>/)[1],{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ for(const success of [true,false]){
+  const handlers={},elements={};for(const key of ['fields','review','summary','status','confirm','edit','refresh'])elements[key]={hidden:true,disabled:false,textContent:'',focus(){},addEventListener(event,fn){handlers[key+':'+event]=fn;}};
+  const categoryChoice={value:category,selectedOptions:[{dataset:{species:JSON.stringify([dog])},textContent:'Grooming'}],addEventListener(event,fn){handlers[event]=fn;}};
+  const labels=[dog,cat].map((id,i)=>{const input={value:id,checked:i===0,disabled:false};return{dataset:{animal:id},textContent:i===0?'Dogs':'Cats',hidden:false,input,querySelector:()=>input};});
+  const form={dataset:{business,actor},querySelector:key=>key==='[name=categoryId]'?categoryChoice:key==='[name=locationId]'?{selectedOptions:[{textContent:'Pune'}]}:elements[key.slice(6,-1)],querySelectorAll:()=>labels,addEventListener(event,fn){handlers[event]=fn;}};
+  class MockFormData{get(key){return key==='rupees'?'1250.50':details[key];}getAll(){return [dog];}}
+  let writes=0;const fetchImpl=async(url,options)=>{writes++;assert.equal(url,endpoint);assert.deepEqual(JSON.parse(options.body),details);return new Response(JSON.stringify({apiVersion:1,data:success?receipt:{...receipt,status:'published'}}));};
+  new Function('require','exports','document','FormData','window','fetch',compiled)(()=>contract,{}, {querySelector:()=>form},MockFormData,{setTimeout,clearTimeout},fetchImpl);
+  assert.equal(labels[1].hidden,true);assert.equal(labels[1].input.disabled,true);
+  handlers.submit({preventDefault(){}});assert.equal(writes,0);assert.match(elements.summary.textContent,/1250.50/);assert.equal(elements.review.hidden,false);
+  await Promise.all([handlers['confirm:click'](),handlers['confirm:click']()]);assert.equal(writes,1);assert.match(elements.status.textContent,success?/Private service draft confirmed/:/Refresh and check/);assert.equal(elements.refresh.hidden,false);await handlers['confirm:click']();assert.equal(writes,1);
+ }
+});

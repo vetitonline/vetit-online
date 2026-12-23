@@ -3,7 +3,7 @@ import test from 'node:test';
 import {drainNativeTasks, mountNativeComponent} from './native-component-harness.mjs';
 
 const modules = Object.fromEntries(
- ['NativeSignIn','NativeModeration','ModerationWorkspace','NativeBuyerOrders','NativeAddressBook','NativeAppointments','NativeCustomerAppointments','NativeAppointmentNotifications','NativeSellerCatalogue','NativeSellerOperations','NativeSellerOnboarding','NativeProviderSetup']
+ ['NativeSignIn','NativeModeration','ModerationWorkspace','NativeBuyerOrders','NativeAddressBook','NativeAppointments','NativeCustomerAppointments','NativeAppointmentNotifications','NativeSellerCatalogue','NativeSellerOperations','NativeSellerOnboarding','NativeProviderSetup','NativeProviderServices']
   .map(name => [`./${name}`, {[name]: name}]),
 );
 
@@ -50,7 +50,7 @@ for (const platform of ['ios','android']) {
   f.ui.button('‹ Back to account').props.onPress();f.ui.render();
   f.press('Notifications');assert.ok(f.find('NativeAppointmentNotifications'));
   f.ui.button('‹ Back to account').props.onPress();f.ui.render();
-  f.press('Provider schedule');assert.equal(f.find('NativeAppointments').props.audience,'provider');assert.ok(f.find('NativeProviderSetup'));
+  f.press('Provider schedule');assert.equal(f.find('NativeAppointments').props.audience,'provider');assert.ok(f.find('NativeProviderSetup'));assert.ok(f.find('NativeProviderServices'));
   assert.deepEqual(f.opened,[]);f.ui.unmount();
  });
 }

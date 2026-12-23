@@ -277,3 +277,32 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   evidence and reviewer-authorized publication remain separate launch gates.
   Hosted Test migration/runtime acceptance and real physical-device acceptance
   are still required. No hosted SQL or production changes.
+
+### Private provider service listings and pricing checkpoint
+
+- Eligible sole owners with an active India provider location can create a
+  private appointment-service draft in the web seller workspace and shared
+  iOS/Android provider screen. Live taxonomy, category-linked species, exact
+  INR paise (including fractional rupees), duration, location and delivery
+  mode are validated both at the API and in the database transaction. No
+  devices or personal identity documents are needed.
+- The forward-only Test proposal reuses the durable service-save transaction,
+  explicitly marks appointment-required, retains pending market compliance,
+  and verifies the resulting draft, offering, price and taxonomy together.
+  One case-insensitive service name per business, a stable non-Latin-safe
+  slug and a business lock make exact retries idempotent; conflicting details
+  never overwrite existing work. The initial private workspace is bounded at
+  100 active listings; editing and larger catalogues need later management.
+- Authenticated web and native routes remain account-bound and no-store;
+  review is required before any write, and uncertainty only allows a fresh
+  read before another explicit request. The device gateway admits only
+  GET/POST for the versioned private route.
+- 126 focused local tests passed across service creation/discovery/booking,
+  provider setup, seller review, native navigation and API boundaries.
+  Strict TypeScript checking of the new native screen passed. The isolated
+  PostgreSQL CI fixture additionally exercises the real service transaction,
+  concurrent creation, INR price, appointment flag, RLS and tamper resistance.
+- Service draft editing, image handling, reviewer-authorized submission and
+  provider credential/publication, availability management, hosted Test and
+  full physical-device acceptance remain launch gates. No hosted SQL or
+  production changes.

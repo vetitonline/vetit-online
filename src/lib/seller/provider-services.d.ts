@@ -1,0 +1,13 @@
+import type {SellerOnboardingBusiness} from './onboarding.js';
+export type DeliveryMode='at_provider'|'mobile'|'remote'|'farm_visit';
+export const deliveryModes:DeliveryMode[];
+export const deliveryLabels:Record<DeliveryMode,string>;
+export type ServiceDraft={businessId:string;title:string;description:string;categoryId:string;speciesIds:string[];amountMinor:number;durationMinutes:number;locationId:string;deliveryMode:DeliveryMode};
+export type ServiceOption={id:string;label:string};
+export type ProviderServices={state:'setup_required'|'review_required';business:null;locations:[];categories:[];animals:[];services:[]}|{state:'ready';business:SellerOnboardingBusiness;locations:ServiceOption[];categories:(ServiceOption&{speciesIds:string[]})[];animals:ServiceOption[];services:{id:string;title:string;status:'draft'|'submitted'|'published'|'rejected'}[]};
+export type ServiceDraftReceipt=ServiceDraft&{apiVersion:1;listingId:string;status:'draft';appointmentRequired:true;outcome:'created'|'reused'};
+export function normalizeServiceDraft(v:unknown):ServiceDraft;
+export function rupeesToMinor(v:string):number;
+export function projectProviderServices(v:unknown):ProviderServices;
+export function validateServiceSelection(v:unknown,w:unknown):ServiceDraft;
+export function projectServiceDraftReceipt(v:unknown,d?:unknown):ServiceDraftReceipt;
