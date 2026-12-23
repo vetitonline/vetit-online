@@ -81,6 +81,7 @@ on:
       - 'supabase/test-project/appointment-*.proposal.sql'
       - 'supabase/test-project/20261009000000_vetit_marketplace_baseline.sql'
       - 'supabase/test-project/20261009010000_business_private_fields.sql'
+      - 'supabase/test-project/development/20261205104935_test_catalogue_anon_membership_policy_dependencies.sql'
       - 'supabase/test-project/20261009100000_vetit_buyer_cart_inventory_fulfilment.sql'
       - 'supabase/test-project/20261009110000_vetit_service_booking_transaction.sql'
       - 'supabase/migrations/20261008092024_vetit_seller_backend_foundation.sql'

@@ -70,6 +70,7 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     'migrations/20261008092024_vetit_seller_backend_foundation.sql',
     'migrations/20261008210707_vetit_seller_security_hardening.sql',
     'test-project/20261009010000_business_private_fields.sql',
+    'test-project/development/20261205104935_test_catalogue_anon_membership_policy_dependencies.sql',
     'test-project/20261009100000_vetit_buyer_cart_inventory_fulfilment.sql',
     'test-project/20261009110000_vetit_service_booking_transaction.sql',
     'test-project/appointment-lifecycle.proposal.sql',
