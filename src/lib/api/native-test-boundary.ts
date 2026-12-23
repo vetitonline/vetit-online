@@ -1,21 +1,45 @@
 import {parseBearerAccessToken} from '../supabase/auth-token.js';
+import {serviceLocationPostStatus} from './public-service-request.js';
 
 const publicReads = new Set(['/api/catalog', '/api/catalog/window', '/api/services', '/api/services/slots']);
-const sessionReads = new Set(['/api/moderation-session', '/api/moderation', '/api/buyer/orders', '/api/appointments', '/api/seller/catalogue']);
-const sessionWrites = new Set(['/api/moderation', '/api/checkout/quote', '/api/appointments', '/api/buyer/appointments', '/api/seller/catalogue']);
-
-/** Restrict the separate device-facing Test deployment before any page or RPC runs. */
+const signedMethods = new Map<string,readonly string[]>([
+  ['/api/moderation-session',['GET']],
+  ['/api/moderation',['GET','POST']],
+  ['/api/buyer/orders',['GET']],
+  ['/api/buyer/addresses',['GET','POST','PATCH']],
+  ['/api/buyer/cart',['GET','POST']],
+  ['/api/appointments',['GET','POST']],
+  ['/api/buyer/appointments',['POST']],
+  ['/api/checkout/quote',['POST']],
+  ['/api/seller/catalogue',['GET','POST']],
+  ['/api/seller/operations',['GET']],
+  ['/api/seller/fulfilments',['POST']],
+  // The route remains disabled unless provider, quota and auth are configured.
+  ['/api/catalog/assistant',['POST']],
+]);
+const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const reject=(status:number,error:string)=>Response.json({error},{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+/** Restrict the separate device-facing Test deployment before any page or RPC runs.
+ * Only exact paths and implemented methods; syntactically valid bearers are
+ * admitted to the handler, never considered authenticated by this boundary. */
 export function nativeTestApiRejection(request: Request): Response | undefined {
-  const {pathname} = new URL(request.url);
-  const path = pathname.replace(/\/$/, '');
-  if (request.method === 'GET' && publicReads.has(path)) return;
-
-  const supportsMethod = request.method === 'GET' && sessionReads.has(path) ||
-    request.method === 'POST' && sessionWrites.has(path);
-  const headers = {'Cache-Control': 'private, no-store'};
-  if (!supportsMethod) return Response.json({error: 'Not found'}, {status: 404, headers});
-  if (!parseBearerAccessToken(request.headers.get('authorization'))) {
-    return Response.json({error: 'Test bearer session required'}, {status: 401, headers});
+  const url=new URL(request.url);
+  const path=url.pathname.replace(/\/$/,'');
+  const method=request.method;
+  if(method==='GET'&&publicReads.has(path))return;
+  if(method==='POST'&&path==='/api/services'){
+    const status=serviceLocationPostStatus(request);
+    return status?reject(status,'Invalid location search request'):undefined;
   }
-  // Each allowed route still verifies the bearer with Test Auth and applies its normal roles and RLS.
+  // Public policy quote is separate from the private dashboard. No mixed
+  // query, duplicate identifier, provider or notification scope is admitted.
+  if(method==='GET'&&path==='/api/appointments'&&url.searchParams.has('serviceListingId')){
+    const id=url.searchParams.get('serviceListingId');
+    return url.searchParams.size===1&&id!==null&&uuid.test(id)?undefined:reject(400,'Invalid service policy request');
+  }
+  if(!signedMethods.get(path)?.includes(method))return reject(404,'Not found');
+  // The native saved-cart client uses only this versioned, expected-account
+  // guarded view. Legacy cart methods remain outside the device API.
+  if(path==='/api/buyer/cart'&&(url.searchParams.size!==1||url.searchParams.get('view')!=='saved'))return reject(404,'Not found');
+  if(!parseBearerAccessToken(request.headers.get('authorization')))return reject(401,'Test bearer session required');
 }

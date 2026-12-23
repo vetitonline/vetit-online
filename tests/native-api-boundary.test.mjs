@@ -1,0 +1,137 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+import {nativeTestApiRejection} from '../src/lib/api/native-test-boundary.ts';
+import {serviceLocationPostStatus} from '../src/lib/api/public-service-request.js';
+import {readJsonBody} from '../src/lib/api/json-body.js';
+import * as search from '../src/lib/services/service-search.js';
+import {requestServices} from '../src/lib/services/service-client.js';
+import {createServiceDiscovery} from '../mobile/src/service-discovery.js';
+import * as lifecycle from '../src/lib/services/appointment-lifecycle.js';
+import * as notices from '../src/lib/services/appointment-notifications.js';
+import {getAppointmentPolicy,getAppointmentDashboard,getAppointmentNotifications} from '../src/lib/services/appointment-lifecycle-client.js';
+const origin='https://isolated-test.example.invalid',id='10000000-0000-4000-8000-000000000001',token='synthetic.header.signature';
+const req=(path,method='GET',headers={},body)=>new Request(origin+path,{method,headers,...(body===undefined?{}:{body})});
+const check=(path,method='GET',headers={})=>nativeTestApiRejection(req(path,method,headers));
+const bearer={authorization:'Bearer '+token};
+const status=(path,method,headers)=>check(path,method,headers)?.status;
+function compile(path,deps){
+ const output=ts.transpileModule(readFileSync(new URL('../'+path,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const exports={};new Function('require','exports',output)(name=>{assert.ok(Object.hasOwn(deps,name),'Unexpected dependency: '+name);return deps[name];},exports);return exports;
+}
+
+test('native Test API accepts exactly the implemented signed client methods, never cookies alone',()=>{
+ const routes=[
+  ['GET','/api/moderation-session'],['GET','/api/moderation'],['POST','/api/moderation'],
+  ['GET','/api/buyer/orders'],['GET','/api/buyer/addresses'],['POST','/api/buyer/addresses'],['PATCH','/api/buyer/addresses'],
+  ['GET','/api/buyer/cart?view=saved'],['POST','/api/buyer/cart?view=saved'],
+  ['GET','/api/appointments'],['GET','/api/appointments?view=notifications'],['GET','/api/appointments?businessId='+id],
+  ['POST','/api/appointments'],['POST','/api/buyer/appointments'],['POST','/api/checkout/quote'],
+  ['GET','/api/seller/catalogue'],['POST','/api/seller/catalogue'],['GET','/api/seller/operations'],
+  ['POST','/api/seller/fulfilments'],['POST','/api/catalog/assistant'],
+ ];
+ for(const [method,path] of routes){
+  assert.equal(check(path,method,bearer),undefined,path);
+  for(const headers of [{},{cookie:'synthetic=1'},{authorization:'Bearer invalid',cookie:'synthetic=1'}]){
+   const r=check(path,method,headers);assert.equal(r?.status,401,path);assert.equal(r.headers.get('cache-control'),'private, no-store');
+  }
+ }
+ for(const [method,path] of [
+  ['GET','/admin'],['POST','/api/auth/otp'],['GET','/login'],['GET','/api/admin/review-queue'],
+  ['POST','/api/seller/inventory'],['POST','/api/seller/product'],['POST','/api/seller/business'],
+  ['DELETE','/api/buyer/addresses'],['DELETE','/api/buyer/cart?view=saved'],['POST','/api/buyer/cart'],
+  ['GET','/api/buyer/cart?view=legacy'],['GET','/api/buyer/cart?view=saved&view=legacy'],
+  ['POST','/api/buyer/orders'],['GET','/api/catalog/assistant'],['POST','/api/catalog'],
+  ['GET','/api/seller/operations/extra'],['GET','/api/seller%2foperations'],['OPTIONS','/api/services']
+ ])assert.equal(status(path,method,bearer),404,path);
+});
+
+test('only a single valid service ID makes appointment policy public; dashboard and notifications remain private',()=>{
+ for(const path of ['/api/catalog','/api/catalog/window','/api/services?city=Pune','/api/services/slots?serviceListingId='+id,'/api/appointments?serviceListingId='+id])assert.equal(check(path),undefined);
+ for(const q of ['serviceListingId=bad','serviceListingId=','serviceListingId='+id+'&serviceListingId='+id,'serviceListingId='+id+'&view=notifications','serviceListingId='+id+'&businessId='+id])
+  assert.equal(status('/api/appointments?'+q,'GET'),400);
+ assert.equal(status('/api/appointments','GET'),401);
+ assert.equal(status('/api/appointments?view=notifications','GET'),401);
+ assert.equal(status('/api/appointments?serviceListingId='+id,'POST'),401);
+});
+
+test('public nearby search passes only same-origin or native JSON POST, not coordinate URLs or cross-site input',()=>{
+ const json={'content-type':'application/json'};
+ for(const h of [json,{...json,origin},{...json,'sec-fetch-site':'same-origin'}])assert.equal(check('/api/services','POST',h),undefined);
+ assert.equal(status('/api/services?latitude=1','POST',json),400);
+ assert.equal(status('/api/services','POST',{}),415);
+ assert.equal(status('/api/services','POST',{'content-type':'text/plain'}),415);
+ assert.equal(status('/api/services','POST',{...json,origin:'https://unrelated.example.invalid'}),403);
+ assert.equal(status('/api/services','POST',{...json,'sec-fetch-site':'cross-site'}),403);
+});
+
+test('actual native nearby controller reaches actual route through the Test gateway and receives uncached projected data',async()=>{
+ const calls=[],states=[];
+ const route=compile('src/pages/api/services/index.ts',{
+  '../../../lib/api/public-service-request.js':{serviceLocationPostStatus},
+  '../../../lib/api/json-body.js':{readJsonBody},
+  '../../../lib/marketplace/services':{getPublicServices:async(_req,_cookies,input)=>{calls.push(input);return{state:'available',services:[],categories:[],truncated:false};}},
+  '../../../lib/services/service-search.js':search
+ });
+ const fetchImpl=async(url,init)=>{
+  const request=new Request(url,init);const denied=nativeTestApiRejection(request);
+  if(denied)return denied;
+  assert.equal(request.headers.get('authorization'),null);assert.equal(request.headers.get('cookie'),null);
+  const response=await route[request.method]({request,cookies:{},url:new URL(url)});
+  if(request.method==='POST')assert.equal(response.headers.get('cache-control'),'no-store');
+  return response;
+ };
+ const controller=createServiceDiscovery({baseUrl:origin,requestPermission:async()=>({granted:true}),getPosition:async()=>({coords:{latitude:19.123456,longitude:72.987654}}),render:s=>states.push(s),read:args=>requestServices({...args,fetchImpl})});
+ await controller.nearby('grooming',10);
+ assert.equal(states.at(-1).stage,'ready');assert.equal(calls.length,1);
+ assert.deepEqual([calls[0].latitude,calls[0].longitude,calls[0].radiusKm],[19.123,72.988,10]);
+ // The handler must reject even when middleware is not active.
+ for(const [path,headers,body,expected] of [
+  ['/api/services?latitude=19',{'content-type':'application/json'},'{}',400],
+  ['/api/services',{'content-type':'application/json',origin:'https://other.example.invalid'},'{}',403],
+  ['/api/services',{'content-type':'text/plain'},'{}',415],
+  ['/api/services',{'content-type':'application/json'},'{}',400],
+  ['/api/services',{'content-type':'application/json'},JSON.stringify({latitude:10}),400],
+  ['/api/services',{'content-type':'application/json'},JSON.stringify({latitude:19,longitude:72,unused:'x'.repeat(4096)}),413],
+ ]){
+  const request=req(path,'POST',headers,body);
+  const response=await route.POST({request,cookies:{}});assert.equal(response.status,expected,path);assert.equal(response.headers.get('cache-control'),'no-store');
+ }
+ assert.equal(calls.length,1);controller.dispose();
+});
+
+test('actual appointment client gets policy through gateway; synthetic bearer still requires real handler verification',async()=>{
+ let verified=0,rpc=0;
+ const quote={title:'Synthetic clinic',priceMinor:25000,currencyCode:'INR',policy:lifecycle.INITIAL_APPOINTMENT_POLICY};
+ const route=compile('src/pages/api/appointments.ts',{
+  '@supabase/supabase-js':{createClient:()=>({})},
+  '../../lib/supabase/config':{getSupabasePublicConfig:()=>({url:'https://fixture.invalid',publishableKey:'fixture'})},
+  '../../lib/supabase/api-auth':{authenticateApiRequest:async()=>{verified++;return{state:'unauthenticated'};}},
+  '../../lib/api/request-security.js':{isSameOriginMutation:()=>true},
+  '../../lib/api/json-body.js':{readJsonBody},
+  '../../lib/services/appointment-lifecycle.js':lifecycle,
+  '../../lib/services/appointment-notifications.js':notices,
+  '../../lib/services/appointment-lifecycle-api':{appointmentRpcStatus:()=>503,callAppointmentLifecycle:async(_c,name,args)=>{rpc++;assert.equal(name,'appointment_lifecycle_policy');assert.equal(args.p_service_listing_id,id);return{data:quote};}},
+ });
+ const fetchImpl=async(url,init)=>{const request=new Request(url,init);return nativeTestApiRejection(request)??route[request.method]({request,cookies:{},url:new URL(url)});};
+ assert.deepEqual(await getAppointmentPolicy(id,{baseUrl:origin,fetchImpl}),quote);
+ assert.equal(rpc,1);assert.equal(verified,0);
+ await assert.rejects(()=>getAppointmentDashboard({baseUrl:origin,accessToken:token,fetchImpl}),e=>e.status===401);
+ await assert.rejects(()=>getAppointmentNotifications({baseUrl:origin,accessToken:token,expectedUserId:id,fetchImpl}),e=>e.status===401);
+ assert.equal(verified,2);assert.equal(rpc,1);
+ const malformed=req('/api/appointments?serviceListingId='+id+'&view=notifications');
+ assert.equal((await route.GET({request:malformed,cookies:{},url:new URL(malformed.url)})).status,400);
+ assert.equal(rpc,1);
+});
+
+test('actual public service reader creates an anonymous client without account cookies or persisted sessions',async()=>{
+ let clientCalls=0;
+ const select=()=>({select, in(){return this;},eq(){return this;},order(){return Promise.resolve({data:[]});},maybeSingle(){return Promise.resolve({data:null});}});
+ const mod=compile('src/lib/marketplace/services.ts',{
+  '@supabase/supabase-js':{createClient:(url,key,options)=>{clientCalls++;assert.equal(url,'https://fixture.invalid');assert.equal(key,'public-key');assert.deepEqual(options,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});return{from:select};}},
+  '../supabase/config':{getSupabasePublicConfig:()=>({url:'https://fixture.invalid',publishableKey:'public-key'})},
+  '../services/service-search.js':search
+ });
+ const result=await mod.getPublicServices(req('/api/services','GET',{cookie:'synthetic-private-session',authorization:'Bearer '+token}),{},{});assert.equal(clientCalls,1);assert.deepEqual(result,{state:'available',services:[],categories:[],truncated:false});
+});

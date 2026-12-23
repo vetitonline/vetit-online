@@ -15,6 +15,7 @@ export const prerender = false;
 export const GET: APIRoute = async ({ request, cookies, url }) => {
   const service = url.searchParams.get('serviceListingId');
   if (service !== null) {
+    if(url.searchParams.size!==1)return json('invalid_request',400);
     try {
       const serviceId = appointmentId(service);
       const config = getSupabasePublicConfig();

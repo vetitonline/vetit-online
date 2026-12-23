@@ -1,5 +1,6 @@
 import type { AstroCookies } from "astro";
-import { createSupabaseServerClient } from "../supabase/server";
+import {createClient} from "@supabase/supabase-js";
+import type {Database} from "../supabase/database.types";
 import { getSupabasePublicConfig } from "../supabase/config";
 import { matchServiceLocation, normalizeServiceSearch } from "../services/service-search.js";
 
@@ -18,11 +19,13 @@ export type ServiceSearch = {
 const unavailable = (state: ServicesResult["state"], categories: ServiceCategory[] = []): ServicesResult => ({ state, services: [], categories, truncated: false });
 
 /** Read public service categories and published, verified provider listings from the shared marketplace schema. */
-export async function getPublicServices(request: Request, cookies: AstroCookies, filters: ServiceSearch = {}): Promise<ServicesResult> {
-  if (!getSupabasePublicConfig()) return unavailable("unconfigured");
+export async function getPublicServices(_request: Request, _cookies: AstroCookies, filters: ServiceSearch = {}): Promise<ServicesResult> {
+  const config=getSupabasePublicConfig();
+  if (!config) return unavailable("unconfigured");
   try {
     const search = normalizeServiceSearch(filters);
-    const supabase = createSupabaseServerClient({ request, cookies });
+    // Public, cacheable results must not depend on a caller's account.
+    const supabase=createClient<Database>(config.url,config.publishableKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
     const [{ data: categoryRows, error: categoryError }, { data: market, error: marketError }] = await Promise.all([
       supabase.from("categories").select("id, slug, name, parent_id, moderation_status").in("kind", ["service", "both"]).eq("moderation_status", "active").order("sort_order"),
       supabase.from("markets").select("currency_code, market_status").eq("country_code", search.countryCode).maybeSingle(),
