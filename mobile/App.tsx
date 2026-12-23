@@ -9,6 +9,7 @@ import {useNativeTestAuth} from './src/use-native-test-auth';
 import {NativeCheckoutReview} from './src/NativeCheckoutReview';
 import {NativeSavedCart} from './src/NativeSavedCart';
 import {NativeServiceBooking} from './src/NativeServiceBooking';
+import {NativeProviderProfile} from './src/NativeProviderProfile';
 import {ProductPhoto} from './src/ProductPhoto';
 import {NativeCatalogueAssistant} from './src/NativeCatalogueAssistant';
 import {ShopSelectionMenu} from './src/ShopSelectionMenu';
@@ -108,6 +109,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const [cartMessage, setCartMessage] = useState('');
   const [tab, setTab] = useState<Tab>('home');
   const [accountScreen, setAccountScreen] = useState<AccountScreen | null>(null);
+  const [providerDetail,setProviderDetail]=useState<string|null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -116,6 +118,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
         setDetailKey(null);
         return true;
       }
+      if(tab==='services'&&providerDetail){setProviderDetail(null);return true;}
       if (tab === 'home') return false;
       if (tab === 'account' && accountScreen) {
         setAccountScreen(null);
@@ -125,7 +128,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
       return true;
     });
     return () => subscription.remove();
-  }, [accountScreen, detailKey, tab]);
+  }, [accountScreen, detailKey, tab,providerDetail]);
   const [query, setQuery] = useState('');
   const [animalSlug, setAnimalSlug] = useState('');
   const [categorySlug, setCategorySlug] = useState('');
@@ -234,7 +237,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     return () => controller.abort();
   }, [detailKey, detailReload]);
 
-  useEffect(()=>{setBookingService(null);},[tab,appliedServiceLocation,serviceCategory,serviceReload]);
+  useEffect(()=>{setBookingService(null);setProviderDetail(null);},[tab,appliedServiceLocation,serviceCategory,serviceReload]);
   useEffect(() => {
     if(tab!=='services')return;
     const controller=createServiceDiscovery({
@@ -416,7 +419,9 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     {nativeModeration&&<NativeSavedCart session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} preview={cart.map(line=>({listingId:line.product.id,variantId:line.variant?.id,quantity:line.quantity,title:line.variant?line.product.title+' · '+line.variant.label:line.product.title}))} language={language} onSignIn={()=>{setDetailKey(null);setAccountScreen('profile');setTab('account');}}/>}
   </>;
 
-  const renderServices = () => <>
+  const renderServices = () => providerDetail?<NativeProviderProfile key={providerDetail} businessId={providerDetail} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language}
+    onClose={()=>setProviderDetail(null)} renderBooking={nativeModeration?(id,close)=><NativeServiceBooking key={id} session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} serviceListingId={id} language={language}
+      onSignIn={()=>{setProviderDetail(null);setAccountScreen('profile');setTab('account');}} onManage={()=>{setProviderDetail(null);setAccountScreen('appointments');setTab('account');}} onClose={close}/>:undefined}/>:<>
     <Text style={styles.pageTitle}>Pet & vet services</Text>
     <Text style={styles.muted}>Find published, verified veterinary, grooming, boarding, daycare, training and livestock services by location.</Text>
     <TextInput value={serviceCity} onChangeText={setServiceCity} placeholder="City" placeholderTextColor={colors.muted} style={styles.input} accessibilityLabel="Service city" />
@@ -461,7 +466,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
           onSignIn={()=>{setBookingService(null);setAccountScreen('profile');setTab('account');}}
           onManage={()=>{setBookingService(null);setAccountScreen('appointments');setTab('account');}} onClose={()=>setBookingService(null)}/>}
         <Pressable onPress={() => openWeb(`/appointments?service=${encodeURIComponent(service.id)}`)} style={styles.secondaryButton} accessibilityRole="button"><Text style={styles.secondaryButtonText}>Appointments and waiting list online</Text></Pressable>
-        <Pressable onPress={() => openWeb(`/providers/${encodeURIComponent(service.providerSlug || service.businessId)}`)} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>View provider</Text></Pressable>
+        {/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(service.businessId)&&<Pressable accessibilityRole="button" onPress={()=>{setBookingService(null);setProviderDetail(service.businessId);}} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>View provider</Text></Pressable>}
       </View>; })}</View>}
     <Text style={styles.note}>Check availability and request appointments using your signed-in account. Appointment management requires the enabled Test service; online access remains available.</Text>
   </>;

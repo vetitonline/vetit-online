@@ -26,6 +26,10 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
   const url=new URL(request.url);
   const path=url.pathname.replace(/\/$/,'');
   const method=request.method;
+  if(method==='GET'&&path==='/api/services/provider'){
+    const id=url.searchParams.get('businessId');
+    return url.searchParams.size===1&&id!==null&&uuid.test(id)?undefined:reject(400,'Invalid provider profile request');
+  }
   if(method==='GET'&&publicReads.has(path))return;
   if(method==='POST'&&path==='/api/services'){
     const status=serviceLocationPostStatus(request);

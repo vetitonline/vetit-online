@@ -1,65 +1,24 @@
 ---
 import '../../../styles.css';
 import { formatPrice } from '../../lib/marketplace/featured-products';
-import { createSupabaseServerClient } from '../../lib/supabase/server';
-import { getSupabasePublicConfig } from '../../lib/supabase/config';
+import {getPublicProviderProfile} from '../../lib/marketplace/provider-profile';
+import type {PublicProviderProfile} from '../../lib/services/provider-profile.js';
+import {ProviderProfileError} from '../../lib/services/provider-profile.js';
 import SiteHeader from '../../components/SiteHeader.astro';
 
-const businessId = Astro.params.slug ?? '';
-let profile: { provider_type: string; biography: string | null; contact_email: string | null; contact_phone: string | null } | null = null;
-let business: { id: string; display_name: string } | null = null;
-let listings: Array<{ id: string; title: string; category: string; duration: number | null; amountMinor: number | null; currencyCode: string }> = [];
-let locations: Array<{ address_line1: string | null; locality: string | null; city: string | null }> = [];
-let availability: Array<{ service_listing_id: string; weekday: number; start_local_time: string; end_local_time: string; timezone: string }> = [];
-let loadError = false;
-
-if (!getSupabasePublicConfig()) loadError = true;
-else {
-  try {
-    const supabase = createSupabaseServerClient({ request: Astro.request, cookies: Astro.cookies });
-    const { data: foundBusiness, error: businessError } = await supabase.from('businesses').select('id, display_name').eq('id', businessId).eq('is_active', true).is('archived_at', null).eq('verification_status', 'verified').maybeSingle();
-    if (businessError) throw businessError;
-    business = foundBusiness;
-    if (business) {
-      const { data: foundProfile, error: profileError } = await supabase.from('provider_profiles').select('provider_type, biography, contact_email, contact_phone').eq('business_id', business.id).eq('published_status', 'published').eq('credential_verification_status', 'verified').maybeSingle();
-      if (profileError) throw profileError;
-      profile = foundProfile;
-      if (profile) {
-        const { data: rows, error: listingError } = await supabase.from('listings').select('id, title, categories(name), service_offerings(duration_minutes, provider_location_id), listing_markets!inner(market_code, availability_status, compliance_status)').eq('business_id', business.id).eq('kind', 'service').eq('moderation_status', 'published').is('archived_at', null).eq('listing_markets.market_code', 'IN').eq('listing_markets.availability_status', 'available').eq('listing_markets.compliance_status', 'approved').order('created_at', { ascending: false });
-        if (listingError) throw listingError;
-        const ids = (rows ?? []).map((row) => row.id);
-        if (ids.length) {
-          const [{ data: prices, error: priceError }, { data: rules, error: rulesError }] = await Promise.all([
-            supabase.from('listing_prices').select('listing_id, amount_minor, currency_code').in('listing_id', ids).eq('market_code', 'IN').eq('status', 'active').is('product_variant_id', null).lte('valid_from', new Date().toISOString()).or(`valid_to.is.null,valid_to.gt.${new Date().toISOString()}`, { referencedTable: 'listing_prices' }).order('valid_from', { ascending: false }),
-            supabase.from('service_availability_rules').select('service_listing_id, weekday, start_local_time, end_local_time, timezone').in('service_listing_id', ids).eq('active_status', true).order('weekday'),
-          ]);
-          if (priceError) throw priceError;
-          if (rulesError) throw rulesError;
-          availability = rules ?? [];
-          listings = (rows ?? []).map((row) => {
-            const category = Array.isArray(row.categories) ? row.categories[0] : row.categories;
-            const offering = Array.isArray(row.service_offerings) ? row.service_offerings[0] : row.service_offerings;
-            const price = prices?.find((candidate) => candidate.listing_id === row.id);
-            return { id: row.id, title: row.title, category: category?.name ?? '', duration: offering?.duration_minutes ?? null, amountMinor: price?.amount_minor ?? null, currencyCode: price?.currency_code ?? 'INR' };
-          });
-          const locationIds = [...new Set((rows ?? []).flatMap((row) => {
-            const offering = Array.isArray(row.service_offerings) ? row.service_offerings[0] : row.service_offerings;
-            return offering?.provider_location_id ? [offering.provider_location_id] : [];
-          }))];
-          if (locationIds.length) {
-            const { data, error } = await supabase.from('provider_locations').select('address_line1, locality, city').in('id', locationIds).eq('is_public', true).eq('is_active', true);
-            if (error) throw error;
-            locations = data ?? [];
-          }
-        }
-      }
-    }
-  } catch (error) {
-    console.error('[providers] Could not load a public provider profile.', error instanceof Error ? error.message : 'Unknown Supabase error');
-    loadError = true;
-  }
+let result:PublicProviderProfile|null=null;
+let loadError=false;
+try{
+  const value=await getPublicProviderProfile(Astro.params.slug??'');
+  if(value.state==='available')result=value;
+  else Astro.response.status=404;
+}catch(error){
+  loadError=!(error instanceof ProviderProfileError&&error.status===400);
+  Astro.response.status=loadError?503:404;
 }
-if (!profile || !business) Astro.response.status = 404;
+Astro.response.headers.set('Cache-Control','no-store');
+const profile=result?.profile, business=result?.business;
+const listings=result?.listings??[],locations=result?.locations??[],availability=result?.availability??[],truncated=result?.truncated??false;
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const timeText = (value: string) => value.slice(0, 5);
 ---
@@ -81,8 +40,9 @@ const timeText = (value: string) => value.slice(0, 5);
       <section class="provider-information"><h2>Contact</h2>{profile.contact_phone && <p><a href={`tel:${profile.contact_phone}`}>{profile.contact_phone}</a></p>}{profile.contact_email && <p><a href={`mailto:${profile.contact_email}`}>{profile.contact_email}</a></p>}{!profile.contact_phone && !profile.contact_email && <p>Public contact details have not been listed.</p>}</section>
       <section class="provider-information"><h2>Services offered</h2>{listings.length ? <div class="service-listings">{listings.map((listing) => {
         const hours = availability.filter((rule) => rule.service_listing_id === listing.id);
-        return <article class="service-listing-card"><div><h3>{listing.title}</h3><p>{listing.category}</p>{listing.duration && <p>{listing.duration} minutes</p>}<div class="provider-hours">{hours.length ? hours.map((rule) => <p>{weekdays[rule.weekday]} · {timeText(rule.start_local_time)}–{timeText(rule.end_local_time)} ({rule.timezone})</p>) : <p>Opening hours not listed.</p>}</div></div><div class="service-listing-meta"><strong>{formatPrice(listing.amountMinor, listing.currencyCode)}</strong><a class="button button-secondary small-button" href={`/appointments?service=${encodeURIComponent(listing.id)}`}>Appointments and waiting list</a></div></article>;
+        return <article class="service-listing-card"><div><h3>{listing.title}</h3><p>{listing.category}</p>{listing.duration && <p>{listing.duration} minutes</p>}<div class="provider-hours">{hours.length ? hours.map((rule) => <p>{weekdays[rule.weekday]} · {timeText(rule.start_local_time)}–{timeText(rule.end_local_time)} ({rule.timezone})</p>) : <p>Opening hours not listed.</p>}</div></div><div class="service-listing-meta"><strong>{formatPrice(listing.amountMinor, listing.currencyCode)}</strong>{listing.appointmentRequired&&<a class="button button-secondary small-button" href={`/appointments?service=${encodeURIComponent(listing.id)}`}>Appointments and waiting list</a>}</div></article>;
       })}</div> : <p>No public service listings are available for this provider yet.</p>}</section>
+      {truncated&&<p class="service-booking-note">Showing a limited set of published service details.</p>}<p class="service-booking-note">Weekly hours are not confirmed appointment availability.</p>
       <p class="service-booking-note">Provider ratings and reviews are not available yet.</p><p class="service-booking-note">Appointment management requires sign-in and an enabled provider policy. This profile does not confirm an appointment.</p>
     </> : <p class="product-empty-state">This provider profile was not found or is not public.</p>}
     <a class="button button-secondary small-button" href="/services">Browse services</a>

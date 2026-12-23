@@ -172,3 +172,10 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   readers. Its fixture checks passed, but real PostgreSQL/pg are unavailable
   in this environment; database, privileges, provider and device acceptance
   remain unverified. No hosted changes.
+
+- 23 December: shared anonymous provider profile reader now serves the web
+  provider page and the native Services profile view. Scope is verified,
+  published India services, current INR pricing, public active provider
+  locations and effective weekly hours. Native appointment entry stays
+  in-app and remains subject to the existing signed-in booking workflow.
+  Real device and hosted Test acceptance remain separate release gates.
