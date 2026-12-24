@@ -1,0 +1,15 @@
+export type ServicePhotoUpload={businessId:string;listingId:string;expectedRevision:string;objectId:string;contentType:string};
+export type ServicePhoto={id:string;path:string;objectId:string;contentType:string;extension:string;uploaded:boolean;visibility:'visible'|'hidden'|'rejected';retryable:boolean};
+export type ServicePhotoState={listingId:string;title:string;status:'draft'|'submitted'|'published'|'rejected';revision:string|null;images:ServicePhoto[]};
+export type ServicePhotoSummary={reserved:number;uploaded:number;pending:number;canUpload:boolean};
+export type ServicePhotoReceipt={apiVersion:1;listingId:string;imageId:string;uploaded:true};
+export const MAX_SERVICE_PHOTO_BYTES:number;
+export function servicePhotoExtension(mime:unknown):string|null;
+export function normalizeServicePhotoUpload(v:unknown):ServicePhotoUpload;
+export function servicePhotoPath(v:unknown):string;
+export function projectServicePhotoStates(v:unknown,businessId:string):ServicePhotoState[];
+export function summarizeServicePhotos(state:ServicePhotoState):ServicePhotoSummary;
+export function projectServicePhotoSummary(v:unknown):ServicePhotoSummary;
+export function hasServicePhotoSignature(bytes:Uint8Array,mime:string):boolean;
+export function readServicePhotoBytes(request:Request):Promise<Uint8Array>;
+export function projectServicePhotoReceipt(v:unknown,details:unknown):ServicePhotoReceipt;

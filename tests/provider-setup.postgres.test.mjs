@@ -139,4 +139,38 @@ test('provider setup uses real atomic private profile/location creation on compo
   await assert.rejects(edit(uid(1),ok.revision,160000),/Service draft changed; refresh/);
  });
 
+ await apply('test-project/development/provider-service-photos-v1.proposal.sql');
+ await t.test('real service photo reservations, retry, storage access and five-slot cap remain private',async()=>{
+  const listing=await sql("select id from public.listings where title='Additional draft';");
+  const read=(actor=uid(1))=>as(actor,`select public.read_provider_service_photos_v1('${bid(1)}','${listing}');`).then(JSON.parse).then(x=>x[0]);
+  const reserve=(rev,object=uid(201),ext='png',actor=uid(1))=>as(actor,`select public.reserve_provider_service_photo_v1('${bid(1)}','${listing}','${rev}','${object}','${ext}');`).then(JSON.parse);
+  const before=await read();assert.match(before.revision,/^[a-f0-9]{64}$/);assert.deepEqual(before.images,[]);
+  await assert.rejects(read(uid(2)),/Eligible sole provider owner required/);
+  await assert.rejects(reserve(before.revision,uid(201),'png',uid(2)),/Eligible sole provider owner required/);
+  await assert.rejects(sql(`set role anon; select public.read_provider_service_photos_v1('${bid(1)}','${listing}');`),/permission denied/i);
+  await assert.rejects(as(uid(1),`select public.reserve_seller_service_image('${listing}','${uid(201)}','png');`),/permission denied/i);
+  const first=await reserve(before.revision),path=`${bid(1)}/${listing}/${uid(201)}.png`;
+  assert.equal(first.path,path);assert.equal(first.listingId,listing);
+  const pending=await read();assert.notEqual(pending.revision,before.revision);
+  assert.deepEqual(pending.images,[{id:first.imageId,path,uploaded:false,visibility:'visible'}]);
+  await assert.rejects(reserve(before.revision),/Service photos changed; refresh/);
+  assert.deepEqual(await reserve(pending.revision),first);
+  await assert.rejects(reserve(pending.revision,uid(201),'webp'),/Photo reservation format changed; refresh/);
+  await sql("insert into storage.buckets(id,name,public) values('listing-images','listing-images',false) on conflict(id) do nothing;");
+  const insert=(actor,objectPath)=>as(actor,`insert into storage.objects(bucket_id,name,owner) values ('listing-images','${objectPath}','${actor}');`);
+  await assert.rejects(insert(uid(2),path),/row-level security/i);
+  await assert.rejects(insert(uid(1),`${bid(1)}/${listing}/${uid(299)}.png`),/row-level security/i);
+  await insert(uid(1),path);
+  const saved=await read();assert.equal(saved.images[0].uploaded,true);assert.notEqual(saved.revision,pending.revision);
+  assert.equal(await as(uid(1),`select count(*) from storage.objects where name='${path}';`),'1');
+  assert.equal(await as(uid(2),`select count(*) from storage.objects where name='${path}';`),'0');
+  assert.equal(await sql(`set role anon; select count(*) from storage.objects where name='${path}';`),'0');
+  await assert.rejects(reserve(saved.revision),/Uploaded photos cannot be overwritten/);
+  for(let i=202;i<=205;i++)await reserve((await read()).revision,uid(i));
+  const full=await read();assert.equal(full.images.length,5);assert.equal(full.images.filter(i=>i.uploaded).length,1);
+  await assert.rejects(reserve(full.revision,uid(206)),/at most five images/i);
+  assert.equal((await read()).status,'draft');
+  assert.equal(await sql(`select count(*) from public.listings where id='${listing}' and moderation_status='published';`),'0');
+ });
+
 });

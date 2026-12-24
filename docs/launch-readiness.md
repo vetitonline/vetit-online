@@ -335,3 +335,36 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   publication approval, recurring opening rules/appointment slot generation.
   Hosted Test fixture activation, full builds and real device verification
   still gate the India launch candidate.
+
+### Private service photo management checkpoint
+
+- Web providers can explicitly review and upload JPEG, PNG, WebP or AVIF
+  photographs to the existing private listing-images bucket. Five reserved
+  slots per service, 3 MiB per upload, bounded stream and file-signature
+  identification, owner and expected-account checks, canonical immutable
+  object keys, revision guard, no overwrite, no automatic retry. The
+  server confirms actual storage-object presence before reporting success.
+  A lost or failed upload is recovered by refreshing and explicitly
+  selecting the existing pending slot; no new slot is consumed on retry.
+- The shared iOS/Android provider workspace shows uploaded and pending
+  counts and opens an explicit protected HTTPS web photo manager. The
+  handoff does not pass credentials and is blocked for unsaved service
+  details. Native selection/upload needs a separately tested native media
+  picker; do not claim it is implemented. The browser can require sign-in.
+- Apply the forward-only Test photo proposal after the service-edit
+  proposal and historical fixtures using the old reservation RPC. The
+  new wrapper removes its direct execute grant; existing storage RLS,
+  bucket restrictions and moderation evidence remain authoritative. File
+  signatures are type identification, not full decoding, sanitization
+  or trusted image screening. Successful upload does not publish a service.
+- 140 focused regression tests passed; the final guarded mobile handoff
+  and photo tests passed again, as did strict TypeScript checking of the
+  shared provider screen. The disposable PostgreSQL fixture checks
+  actual owner scope, legacy grant removal, storage-row RLS, stale
+  revision, exact retry, no overwrite and five slots. Hosted Test storage
+  uploads, protected browser and physical iPhone/Android verification
+  still require acceptance evidence. No hosted migration or production
+  deployment is part of this checkpoint.
+- Next: service review submission and provider credentials/publication,
+  recurring availability and appointment slot generation, followed by
+  populated end-to-end acceptance across the three platforms.

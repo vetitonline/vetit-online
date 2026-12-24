@@ -1,0 +1,79 @@
+-- TEST ONLY, after provider-service-edit-v1. Keep uploads private and reuse the
+-- existing storage policies; never grant publication, replace bytes or cancel
+-- an uploaded object. A failed upload can resume its existing reservation.
+begin;
+create or replace function vetit_provider_services.photo_snapshot(p_business uuid,p_listing uuid)
+returns jsonb language sql stable set search_path='' as $$
+ select jsonb_build_object('listingId',l.id,'title',l.title,'status',l.moderation_status,
+  'revision',case when l.moderation_status='draft' and not exists(select 1 from vetit_moderation.cases where subject_kind='service' and subject_id=l.id and is_current)
+   then vetit_moderation.fingerprint('service',l.id) else null end,
+  'images',coalesce((select jsonb_agg(jsonb_build_object(
+   'id',i.id,'path',i.storage_object_path,'visibility',i.visibility_status,
+   'uploaded',exists(select 1 from storage.objects o where o.bucket_id='listing-images' and o.name=i.storage_object_path)
+  ) order by i.sort_order,i.id) from public.listing_images i where i.listing_id=l.id),'[]'::jsonb))
+ from public.listings l where l.id=p_listing and l.business_id=p_business and l.kind='service' and l.archived_at is null
+$$;
+revoke all on function vetit_provider_services.photo_snapshot(uuid,uuid) from public,anon,authenticated,service_role;
+
+create or replace function vetit_provider_services.read_photos(p_business uuid,p_listing uuid default null)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare result jsonb;
+begin
+ perform vetit_provider_services.require_owner(p_business);
+ if (select count(*) from public.listings where business_id=p_business and kind='service' and archived_at is null)>100 then raise exception 'Service workspace limit reached.' using errcode='21000';end if;
+ select coalesce(jsonb_agg(vetit_provider_services.photo_snapshot(p_business,l.id) order by l.id),'[]'::jsonb) into result
+ from public.listings l where l.business_id=p_business and l.kind='service' and l.archived_at is null and (p_listing is null or l.id=p_listing);
+ return result;
+end;$$;
+revoke all on function vetit_provider_services.read_photos(uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function vetit_provider_services.read_photos(uuid,uuid) to authenticated;
+create or replace function public.read_provider_service_photos_v1(p_business uuid,p_listing uuid default null)
+returns jsonb language sql stable security invoker set search_path='' as $$
+ select vetit_provider_services.read_photos(p_business,p_listing)
+$$;
+revoke all on function public.read_provider_service_photos_v1(uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.read_provider_service_photos_v1(uuid,uuid) to authenticated;
+
+create or replace function vetit_provider_services.reserve_photo(p_business uuid,p_listing uuid,p_revision text,p_object uuid,p_extension text)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare path_text text; snapshot jsonb; result_path text; image_id uuid; existing public.listing_images%rowtype;
+begin
+ if p_listing is null or p_object is null or p_revision is null or p_revision !~ '^[a-f0-9]{64}$' or p_extension is null or p_extension not in ('jpg','png','webp','avif') then raise exception 'Invalid photo request.' using errcode='22023';end if;
+ perform vetit_provider_services.require_owner(p_business);
+ perform id from public.profiles where id=auth.uid() for update;
+ perform vetit_moderation.lock_subject('seller',p_business);
+ perform profile_id from public.business_memberships where profile_id=auth.uid() and business_id=p_business and member_role='owner' and membership_status='active' for share;
+ if not found then raise exception 'Eligible sole provider owner required.' using errcode='42501';end if;
+ perform vetit_provider_services.require_owner(p_business);
+ if not exists(select 1 from public.listings where id=p_listing and business_id=p_business and kind='service' and moderation_status='draft' and archived_at is null) then raise exception 'Private service draft required.' using errcode='42501';end if;
+ perform vetit_moderation.lock_subject('service',p_listing);
+ snapshot:=vetit_provider_services.photo_snapshot(p_business,p_listing);
+ if snapshot->>'revision' is distinct from p_revision then raise exception 'Service photos changed; refresh.' using errcode='40001';end if;
+ path_text:=p_business::text||'/'||p_listing::text||'/'||p_object::text||'.'||p_extension;
+ if exists(select 1 from storage.objects where bucket_id='listing-images' and name=path_text) then raise exception 'Uploaded photos cannot be overwritten.' using errcode='21000';end if;
+ select * into existing from public.listing_images where listing_id=p_listing and storage_object_path=path_text;
+ if found then
+  if existing.visibility_status<>'visible' then raise exception 'Photo requires review.' using errcode='42501';end if;
+  image_id:=existing.id;
+ else
+  -- An object identifier cannot be reused for another format on this listing.
+  if exists(select 1 from public.listing_images where listing_id=p_listing and split_part(split_part(storage_object_path,'/',3),'.',1)=p_object::text) then raise exception 'Photo reservation format changed; refresh.' using errcode='21000';end if;
+  result_path:=public.reserve_seller_service_image(p_listing,p_object,p_extension);
+  if result_path is distinct from path_text then raise exception 'Photo reservation unconfirmed.' using errcode='40001';end if;
+  select id into image_id from public.listing_images where listing_id=p_listing and storage_object_path=path_text;
+ end if;
+ if image_id is null then raise exception 'Photo reservation unconfirmed.' using errcode='40001';end if;
+ return jsonb_build_object('apiVersion',1,'listingId',p_listing,'imageId',image_id,'path',path_text);
+end;$$;
+revoke all on function vetit_provider_services.reserve_photo(uuid,uuid,text,uuid,text) from public,anon,authenticated,service_role;
+grant execute on function vetit_provider_services.reserve_photo(uuid,uuid,text,uuid,text) to authenticated;
+create or replace function public.reserve_provider_service_photo_v1(p_business uuid,p_listing uuid,p_revision text,p_object uuid,p_extension text)
+returns jsonb language sql security invoker set search_path='' as $$
+ select vetit_provider_services.reserve_photo(p_business,p_listing,p_revision,p_object,p_extension)
+$$;
+revoke all on function public.reserve_provider_service_photo_v1(uuid,uuid,text,uuid,text) from public,anon,authenticated,service_role;
+grant execute on function public.reserve_provider_service_photo_v1(uuid,uuid,text,uuid,text) to authenticated;
+-- The wrapper runs the existing implementation under its owner. Direct legacy
+-- reservations would bypass the new revision and sole-provider restrictions.
+revoke execute on function public.reserve_seller_service_image(uuid,uuid,text) from public,anon,authenticated,service_role;
+commit;

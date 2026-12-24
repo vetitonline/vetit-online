@@ -6,7 +6,7 @@ import type {NativeModerationSession} from './moderation-session.js';
 const blank=()=>({title:'',description:'',categoryId:'',speciesIds:[] as string[],rupees:'',durationMinutes:'30',locationId:'',deliveryMode:'at_provider' as DeliveryMode});
 const idle:ProviderServicesView={phase:'idle',data:null,review:null,receipt:null,message:null};
 const hiDelivery={at_provider:'प्रदाता के स्थान पर',mobile:'मोबाइल सेवा',remote:'दूरस्थ परामर्श',farm_visit:'फार्म पर सेवा'};
-export function NativeProviderServices({session,apiBaseUrl,testApiOrigin,language='en'}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string}){
+export function NativeProviderServices({session,apiBaseUrl,testApiOrigin,language='en',onPhotos}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string;onPhotos?:(listingId:string)=>void}){
  const hi=language==='hi',t=(en:string,h:string)=>hi?h:en,labels=hi?hiDelivery:deliveryLabels;
  const source=apiBaseUrl+'|'+testApiOrigin,actor=session.snapshot()?.userId??null;
  const [stored,setStored]=useState({session,source,actor,value:idle}),[form,setForm]=useState(blank),[issue,setIssue]=useState(''),[categorySearch,setCategorySearch]=useState(''),[editing,setEditing]=useState<EditableService|null>(null);
@@ -27,6 +27,7 @@ export function NativeProviderServices({session,apiBaseUrl,testApiOrigin,languag
  const ready=state.phase==='ready'?state.data:null;
  const selection=ready?.state==='ready'?ready.categories.find(x=>x.id===form.categoryId):null;
  const reviewDetails=state.review?(isServiceEdit(state.review)?state.review.details:state.review):null;
+ const hasUnsavedForm=editing!==null||JSON.stringify(form)!==JSON.stringify(blank());
  const startEdit=(edit:EditableService)=>{const d=edit.details;setEditing(edit);setForm({title:d.title,description:d.description,categoryId:d.categoryId,speciesIds:d.speciesIds,rupees:(d.amountMinor/100).toFixed(2),durationMinutes:String(d.durationMinutes),locationId:d.locationId,deliveryMode:d.deliveryMode});setIssue('');setCategorySearch('');};
  return <View style={{gap:8,borderTopWidth:1,borderColor:'#ddd',paddingTop:10}}>
   <Text accessibilityRole="header" style={{fontWeight:'700'}}>{t('Service listings','सेवा सूची')}</Text>
@@ -38,11 +39,11 @@ export function NativeProviderServices({session,apiBaseUrl,testApiOrigin,languag
   {state.phase==='uncertain'&&<Text accessibilityRole="alert">{t('Draft was not confirmed. Refresh and check your service list before submitting again.','ड्राफ्ट की पुष्टि नहीं हुई। दोबारा भेजने से पहले सूची जाँचें।')}</Text>}
   {state.phase==='saving'&&<Text accessibilityLiveRegion="polite">{t('Saving private service draft…','निजी सेवा ड्राफ्ट बना रहे हैं…')}</Text>}
   {ready?.state==='ready'&&<>
-   {ready.services.map(item=><View key={item.id}><Text style={{fontWeight:'600'}}>{item.title}</Text><Text>{t('Status','स्थिति')}: {item.status}</Text>{item.edit&&button(t('Edit '+item.title,item.title+' संपादित करें'),()=>startEdit(item.edit!))}</View>)}
+   {ready.services.map(item=><View key={item.id}><Text style={{fontWeight:'600'}}>{item.title}</Text><Text>{t('Status','स्थिति')}: {item.status}</Text>{item.photos&&<Text>{`${item.photos.uploaded}/5 ${t('photos uploaded','फ़ोटो अपलोड')}`}{item.photos.pending>0?` · ${item.photos.pending} ${t('pending','लंबित')}`:''}</Text>}{item.photos&&onPhotos&&button(t('Manage photos online: '+item.title,item.title+' फ़ोटो ऑनलाइन प्रबंधित करें'),()=>{if(hasUnsavedForm){setIssue(t('Save or discard your service draft before opening photos.','फ़ोटो खोलने से पहले सेवा ड्राफ्ट सहेजें या रद्द करें।'));return;}onPhotos(item.id);})}{item.edit&&button(t('Edit '+item.title,item.title+' संपादित करें'),()=>startEdit(item.edit!))}</View>)}
    {!ready.services.length&&<Text>{t('No service listings yet.','अभी कोई सेवा सूची नहीं है।')}</Text>}
    {state.receipt&&<Text accessibilityLiveRegion="polite">{t('Private service draft confirmed. Not published or available for booking.','निजी सेवा ड्राफ्ट की पुष्टि हुई। अभी प्रकाशित या बुकिंग के लिए उपलब्ध नहीं है।')}</Text>}
    <Text accessibilityRole="header">{editing?t('Edit private service draft','निजी सेवा ड्राफ्ट संपादित करें'):t('New appointment service','नई अपॉइंटमेंट सेवा')}</Text>
-   {editing&&button(t('Cancel draft editing','ड्राफ्ट संपादन रद्द करें'),()=>{setEditing(null);setForm(blank());setIssue('');})}
+   {hasUnsavedForm&&button(editing?t('Cancel draft editing','ड्राफ्ट संपादन रद्द करें'):t('Discard unsaved details','न सहेजे गए विवरण रद्द करें'),()=>{setEditing(null);setForm(blank());setIssue('');setCategorySearch('');})}
    {field('title',t('Service name','सेवा का नाम'),160)}
    {field('description',t('Description (optional)','विवरण (वैकल्पिक)'),5000)}
    <Text>{t('Service category','सेवा श्रेणी')}</Text>

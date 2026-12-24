@@ -21,8 +21,9 @@ const snapshot={listingId:listing,revision,details};
 const editDetails={...details,title:'Updated grooming',amountMinor:140050,durationMinutes:45};
 const editRequest={listingId:listing,expectedRevision:revision,details:editDetails};
 const editReceipt={apiVersion:1,listingId:listing,revision:nextRevision,details:editDetails,status:'draft',outcome:'updated'};
-const existing={...ready,services:[{id:listing,title:details.title,status:'draft',edit:snapshot}]};
-const updated={...ready,services:[{id:listing,title:editDetails.title,status:'draft',edit:{listingId:listing,revision:nextRevision,details:editDetails}}]};
+const photoSummary={reserved:0,uploaded:0,pending:0,canUpload:true};
+const existing={...ready,services:[{id:listing,title:details.title,status:'draft',photos:photoSummary,edit:snapshot}]};
+const updated={...ready,services:[{id:listing,title:editDetails.title,status:'draft',photos:photoSummary,edit:{listingId:listing,revision:nextRevision,details:editDetails}}]};
 function database({membership=true,profile=true,market=true,badReceipt=false,suspended=false,foreign=false}={}){
  let saved=false,edited=false;const calls=[];
  const rows=name=>{
@@ -40,7 +41,7 @@ function database({membership=true,profile=true,market=true,badReceipt=false,sus
   }
  };
  return {calls,client:{from(name){const q={};for(const op of ['select','eq','in','is','order','limit'])q[op]=(...args)=>{calls.push({name,op,args});return q;};q.then=(r,j)=>Promise.resolve({data:rows(name),count:rows(name).length,error:null}).then(r,j);q.maybeSingle=async()=>({data:rows(name)[0]??null,error:null});return q;},
- async rpc(name,args){calls.push({name,args});if(name==='moderation_status')return{data:{case:null,events:[]}};if(name==='read_provider_service_drafts_v1')return {data:saved?[edited?updated.services[0].edit:snapshot]:[]};if(name==='edit_provider_service_draft_v1'){assert.equal(args.p_revision,revision);assert.equal(args.p_listing,listing);assert.equal(args.p_price,editDetails.amountMinor);edited=true;return {data:editReceipt};}assert.equal(name,'create_provider_service_draft_v1');assert.equal(args.p_price,details.amountMinor);saved=true;return{data:badReceipt?{...receipt,status:'published'}:receipt};}}};
+ async rpc(name,args){calls.push({name,args});if(name==='moderation_status')return{data:{case:null,events:[]}};if(name==='read_provider_service_drafts_v1')return {data:saved?[edited?updated.services[0].edit:snapshot]:[]};if(name==='read_provider_service_photos_v1')return{data:saved?[{listingId:listing,title:edited?editDetails.title:details.title,status:'draft',revision:edited?nextRevision:revision,images:[]}]:[]};if(name==='edit_provider_service_draft_v1'){assert.equal(args.p_revision,revision);assert.equal(args.p_listing,listing);assert.equal(args.p_price,editDetails.amountMinor);edited=true;return {data:editReceipt};}assert.equal(name,'create_provider_service_draft_v1');assert.equal(args.p_price,details.amountMinor);saved=true;return{data:badReceipt?{...receipt,status:'published'}:receipt};}}};
 }
 test('strict input, decimal INR conversion, dynamic taxonomy and receipt verification',()=>{
  assert.equal(contract.rupeesToMinor('1250.50'),125050);assert.equal(contract.rupeesToMinor('0.01'),1);assert.equal(contract.rupeesToMinor('999999.99'),99999999);
@@ -93,14 +94,14 @@ test('native uncertain write recovers by read only; switch account invalidates l
 for(const os of ['ios','android'])test('actual '+os+' service draft uses dynamic category, species, location and review with one authenticated write',async()=>{
  const s=session(),f=database(),r=routes(f,{value:'authenticated'});
  const fetchImpl=async(url,init)=>{assert.equal(url,origin+endpoint);assert.equal(init.credentials,'omit');assert.equal(init.redirect,'error');assert.equal(init.headers['x-vetit-expected-user'],actor);const req=new Request(url,init);return nativeTestApiRejection(req)??r[req.method]({request:req,cookies:{}});};
- const ui=mountNativeComponent('NativeProviderServices.tsx','NativeProviderServices',{session:s,apiBaseUrl:origin,testApiOrigin:origin,language:'en'},{'./provider-services.js':{createNativeProviderServices:opts=>createNativeProviderServices({...opts,request:args=>requestProviderServices({...args,fetchImpl})})},'../../src/lib/seller/provider-services.js':contract},{Platform:{OS:os}});
+ const photoHandoffs=[];const ui=mountNativeComponent('NativeProviderServices.tsx','NativeProviderServices',{session:s,apiBaseUrl:origin,testApiOrigin:origin,language:'en',onPhotos:id=>photoHandoffs.push(id)},{'./provider-services.js':{createNativeProviderServices:opts=>createNativeProviderServices({...opts,request:args=>requestProviderServices({...args,fetchImpl})})},'../../src/lib/seller/provider-services.js':contract},{Platform:{OS:os}});
  const settle=async()=>{for(let i=0;i<4;i++){await new Promise(r=>setImmediate(r));await drainNativeTasks();ui.render();}};
  try{
   await settle();ui.input('Service name',details.title);ui.input('Description (optional)',details.description);ui.input('Price (INR ₹)','1250.50');ui.input('Duration (minutes)','30');
   ui.button('Grooming').props.onPress();ui.render();assert.equal(ui.button('Cats'),undefined);ui.button('Dogs').props.onPress();ui.render();ui.button('Pune').props.onPress();ui.render();
   ui.button('Review service draft').props.onPress();ui.render();assert.match(ui.text(),/Check service draft/);assert.match(ui.text(),/1250.50/);assert.equal(f.calls.filter(x=>x.name==='create_provider_service_draft_v1').length,0);
   const confirm=ui.button('Confirm private service draft');confirm.props.onPress();confirm.props.onPress();await settle();
-  assert.match(ui.text(),/Private service draft confirmed/);assert.equal(f.calls.filter(x=>x.name==='create_provider_service_draft_v1').length,1);assert.deepEqual(ui.openedLinks,[]);
+  assert.match(ui.text(),/Private service draft confirmed/);assert.equal(f.calls.filter(x=>x.name==='create_provider_service_draft_v1').length,1);assert.deepEqual(ui.openedLinks,[]);assert.deepEqual(photoHandoffs,[]);assert.match(ui.text(),/0\/5 photos uploaded/);ui.input('Service name','Unsaved');ui.button('Manage photos online: '+details.title).props.onPress();ui.render();assert.deepEqual(photoHandoffs,[]);assert.match(ui.text(),/Save or discard your service draft/);ui.button('Discard unsaved details').props.onPress();ui.render();ui.button('Manage photos online: '+details.title).props.onPress();assert.deepEqual(photoHandoffs,[listing]);
   ui.appState('background');assert.doesNotMatch(ui.text(),/Dog grooming/);
  }finally{ui.unmount();}
 });

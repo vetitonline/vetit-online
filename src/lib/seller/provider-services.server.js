@@ -1,3 +1,5 @@
+import {readProviderServicePhotos} from './provider-service-photos.server.js';
+import {summarizeServicePhotos} from './provider-service-photos.js';
 import {loadProviderSetup} from './provider-setup.server.js';
 import {SellerOnboardingError} from './onboarding.js';
 import {normalizeServiceDraft,projectProviderServices,validateServiceSelection,projectServiceDraftReceipt,projectEditableService,normalizeServiceEdit,validateProviderServiceRequest,projectServiceEditReceipt} from './provider-services.js';
@@ -28,7 +30,9 @@ export async function loadProviderServices(client,userId){
   editable=data.map(projectEditableService);
   if(new Set(editable.map(e=>e.listingId)).size!==editable.length||editable.some(e=>e.details.businessId!==business.id||!listings.some(l=>l.id===e.listingId&&l.title===e.details.title&&l.moderation_status==='draft')))fail(409);
  }
- return projectProviderServices({state:'ready',business,locations,categories:categories.map(c=>({id:c.id,label:c.name,speciesIds:links.filter(x=>x.category_id===c.id).map(x=>x.species_id)})),animals:animals.map(a=>({id:a.id,label:a.display_name})),services:listings.map(l=>({id:l.id,title:l.title,status:l.moderation_status,...(editable.some(e=>e.listingId===l.id)?{edit:editable.find(e=>e.listingId===l.id)}:{})}))});
+ const photoStates=listings.length?await readProviderServicePhotos(client,business.id):[];
+ if(photoStates.length!==listings.length||listings.some(l=>!photoStates.some(p=>p.listingId===l.id&&p.title===l.title&&p.status===l.moderation_status)))fail(409);
+ return projectProviderServices({state:'ready',business,locations,categories:categories.map(c=>({id:c.id,label:c.name,speciesIds:links.filter(x=>x.category_id===c.id).map(x=>x.species_id)})),animals:animals.map(a=>({id:a.id,label:a.display_name})),services:listings.map(l=>({id:l.id,title:l.title,status:l.moderation_status,photos:summarizeServicePhotos(photoStates.find(p=>p.listingId===l.id)),...(editable.some(e=>e.listingId===l.id)?{edit:editable.find(e=>e.listingId===l.id)}:{})}))});
 }
 export async function createProviderService(client,userId,input){
  const d=normalizeServiceDraft(input);validateServiceSelection(d,await loadProviderServices(client,userId));

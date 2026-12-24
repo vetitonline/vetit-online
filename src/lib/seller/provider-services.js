@@ -1,3 +1,4 @@
+import {projectServicePhotoSummary} from './provider-service-photos.js';
 import {isSellerUuid} from './validation.js';
 import {SellerOnboardingError,projectSellerOnboardingStatus} from './onboarding.js';
 export const deliveryModes=['at_provider','mobile','remote','farm_visit'];
@@ -30,7 +31,8 @@ export function projectProviderServices(v){
  });
  const services=collection(v.services,100,row=>{
   if(!object(row)||!['draft','submitted','published','rejected'].includes(row.status))fail();
-  const result={id:id(row.id),title:text(row.title,1,160),status:row.status};
+  const result={id:id(row.id),title:text(row.title,1,160),status:row.status,...(row.photos===undefined?{}:{photos:projectServicePhotoSummary(row.photos)})};
+  if(row.status!=='draft'&&result.photos?.canUpload)fail();
   if(row.edit!==undefined){const edit=projectEditableService(row.edit);if(row.status!=='draft'||edit.listingId!==result.id||edit.details.businessId!==business.id||edit.details.title!==result.title)fail();return{...result,edit};}
   return result;
  });

@@ -1,0 +1,82 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {isSellerUuid} from '../../lib/seller/validation.js';
+import {loadProviderPhotoWorkspace} from '../../lib/seller/provider-service-photos.server.js';
+import type {ServicePhotoState} from '../../lib/seller/provider-service-photos.js';
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+const listing=Astro.url.searchParams.get('listing');
+const valid=isSellerUuid(listing);
+const returnPath=valid?'/seller/service-photos?listing='+encodeURIComponent(listing!):'/seller/services';
+const auth=await authenticateApiRequest(Astro.request,Astro.cookies);
+if(auth.state==='unauthenticated')return Astro.redirect('/login?next='+encodeURIComponent(returnPath),302);
+let workspace:Awaited<ReturnType<typeof loadProviderPhotoWorkspace>>|null=null;
+const previews=new Map<string,string>();
+if(valid&&auth.state==='authenticated'){
+ try{
+  workspace=await loadProviderPhotoWorkspace(auth.supabase,auth.user.id,listing!);
+  await Promise.all(workspace.state.images.filter(i=>i.uploaded&&i.visibility==='visible').map(async i=>{
+   try{const result=await auth.supabase.storage.from('listing-images').createSignedUrl(i.path,120);
+    if(!result.error&&typeof result.data?.signedUrl==='string'&&new URL(result.data.signedUrl).protocol==='https:')previews.set(i.id,result.data.signedUrl);
+   }catch{/* Missing preview does not imply missing upload. */}
+  }));
+ }catch(error){Astro.response.status=(error as {status?:number})?.status===403?403:503;}
+}else Astro.response.status=valid?503:400;
+const state:ServicePhotoState|undefined=workspace?.state;
+const retryable=state?.images.filter(i=>i.retryable)??[];
+---
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Service photos | Vetit Online</title></head><body><div class="page-shell"><SiteHeader sellerMode/><main class="seller-page seller-onboarding"><section class="seller-panel seller-form-panel">
+<p><a href="/seller/services">Service listings</a></p>
+<h1>Service photos</h1>
+{!state||!workspace||auth.state!=='authenticated'?<p role="alert">This private service photo workspace is unavailable. Return to your service listings or refresh.</p>:<>
+<h2>{state.title}</h2><p>{state.status} · {state.images.length}/5 photo slots reserved</p>
+{state.images.length?<ul class="service-photo-list">{state.images.map((i,n)=><li>
+{previews.has(i.id)&&<img src={previews.get(i.id)} alt={`Service photo ${n+1}`} referrerpolicy="no-referrer" loading="lazy" width="160" height="120"/>}
+<strong>Photo {n+1}</strong> · {i.visibility!=='visible'?'Requires review':i.uploaded?(previews.has(i.id)?'Uploaded':'Uploaded; preview unavailable'):'Pending upload'}
+</li>)}</ul>:<p>No photos reserved yet.</p>}
+{state.revision&&(state.images.length<5||retryable.length>0)?<form class="seller-form" id="service-photo" data-actor={auth.user.id} data-business={workspace.business.id} data-listing={state.listingId} data-revision={state.revision}>
+<p>Choose a JPEG, PNG, WebP or AVIF photo, up to 3 MB. Photos remain private while the listing is a draft. Photos and publication require separate review.</p>
+<fieldset data-fields>
+<label>Photo slot<select name="slot" required>{state.images.length<5&&<option value="new">New photo</option>}{retryable.map((i,n)=><option value={i.objectId} data-mime={i.contentType}>Retry pending photo {state.images.indexOf(i)+1} ({i.extension.toUpperCase()})</option>)}</select></label>
+<label>Choose photo<input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/avif" required/></label>
+<button type="submit" class="button button-primary">Review photo</button></fieldset>
+<section data-review hidden><h3>Confirm private photo upload</h3><p data-summary></p>
+<button type="button" class="button button-primary" data-confirm>Upload photo</button> <button type="button" class="button button-secondary" data-edit>Choose another file</button></section>
+<p role="status" aria-live="polite" data-status></p><a href={returnPath} data-refresh hidden>Refresh photo status</a>
+</form>:<p>{state.revision?'All available slots are reserved.':'Photo uploads are unavailable for this listing status.'}</p>}
+</>}
+</section></main></div>
+<script>
+import {MAX_SERVICE_PHOTO_BYTES,servicePhotoExtension,normalizeServicePhotoUpload,projectServicePhotoReceipt,type ServicePhotoUpload} from '../../lib/seller/provider-service-photos.js';
+const form=document.querySelector<HTMLFormElement>('#service-photo');
+if(form){
+ const fields=form.querySelector<HTMLFieldSetElement>('[data-fields]')!,review=form.querySelector<HTMLElement>('[data-review]')!,summary=form.querySelector<HTMLElement>('[data-summary]')!,status=form.querySelector<HTMLElement>('[data-status]')!,confirm=form.querySelector<HTMLButtonElement>('[data-confirm]')!,edit=form.querySelector<HTMLButtonElement>('[data-edit]')!,refresh=form.querySelector<HTMLAnchorElement>('[data-refresh]')!;
+ const slot=form.querySelector<HTMLSelectElement>('[name=slot]')!,photo=form.querySelector<HTMLInputElement>('[name=photo]')!;
+ let prepared:{file:File;details:ServicePhotoUpload}|null=null,pending=false,locked=false;
+ form.addEventListener('submit',event=>{
+  event.preventDefault();if(pending||locked||prepared)return;
+  try{
+   const file=photo.files?.[0];if(!file||!file.size||file.size>MAX_SERVICE_PHOTO_BYTES||!servicePhotoExtension(file.type))throw Error('Select a supported photo up to 3 MB.');
+   if(slot.value!=='new'&&slot.selectedOptions[0]?.dataset.mime!==file.type)throw Error('Retry with a photo in the same file format.');
+   const details=normalizeServicePhotoUpload({businessId:form.dataset.business,listingId:form.dataset.listing,expectedRevision:form.dataset.revision,objectId:slot.value==='new'?crypto.randomUUID():slot.value,contentType:file.type});
+   prepared={file,details};summary.textContent=file.name+' · '+Math.ceil(file.size/1024)+' KB';fields.disabled=true;review.hidden=false;status.textContent='';confirm.focus();
+  }catch(error){prepared=null;status.textContent=error instanceof Error?error.message:'Choose a valid photo.';}
+ });
+ edit.addEventListener('click',()=>{if(pending||locked)return;prepared=null;fields.disabled=false;review.hidden=true;summary.textContent='';status.textContent='';});
+ confirm.addEventListener('click',async()=>{
+  if(!prepared||pending||locked)return;pending=true;confirm.disabled=true;edit.disabled=true;status.textContent='Uploading private photo…';
+  const {file,details}=prepared,controller=new AbortController(),timer=window.setTimeout(()=>controller.abort(),20000);
+  try{
+   const response=await fetch('/api/seller/service-photo',{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',headers:{'content-type':details.contentType,'accept':'application/json','x-vetit-expected-user':form.dataset.actor??'','x-vetit-business':details.businessId,'x-vetit-listing':details.listingId,'x-vetit-revision':details.expectedRevision,'x-vetit-object':details.objectId},body:file,signal:controller.signal});
+   if(!response.ok||response.redirected)throw Error('unconfirmed');const receipt=await response.json();if(receipt?.apiVersion!==1)throw Error('invalid');projectServicePhotoReceipt(receipt.data,details);
+   status.textContent='Private photo upload confirmed. Not published.';
+  }catch{status.textContent='Upload was not confirmed. Refresh to check whether it completed or a pending slot needs retrying.';}
+  finally{window.clearTimeout(timer);locked=true;pending=false;prepared=null;review.hidden=true;summary.textContent='';fields.disabled=true;refresh.hidden=false;refresh.focus();}
+ });
+}
+</script>
+<style>#service-photo [hidden]{display:none!important}.service-photo-list{padding-left:1.2rem}.service-photo-list li{margin-bottom:.9rem}.service-photo-list img{display:block;object-fit:cover;border-radius:8px;margin-bottom:.3rem;max-width:100%}</style>
+</body></html>
