@@ -78,3 +78,30 @@ denials, stock bounds, audit rollback, concurrent reservation/adjustment and
 stale-revision conflicts, then run authenticated web and physical iOS/Android
 acceptance. Preserve the flag-off state until approved; no hosted database
 change, flag activation or deployment was performed.
+
+## First default-location stock record
+The gated operations workspace on web and the shared native screen now lists
+only active product variants of eligible sellers that have no default-location
+inventory row. A separate Test-only candidate RPC returns at most 25 choices
+plus a continuation indicator; after creating a row, refresh to see further
+eligible variants. An explicit positive quantity review is required. No
+existing stock row, named warehouse, reservation, buyer information or payment
+is modified.
+
+The unapplied `seller-initial-stock.proposal.sql` candidate authenticates and
+locks the eligible business, variant and membership. It inserts the first
+default-location row under the existing unique NULLS NOT DISTINCT constraint
+and records a movement in the same transaction. A concurrent or repeated
+creation returns conflict without changing the existing row. The shared
+account-bound readback must match exact stock ID, count, zero reservations and
+revision. No automatic retry; uncertain outcomes require refresh. The new
+`VETIT_TEST_INITIAL_STOCK_ACTIONS` flag is independent of the stock adjustment
+flag and defaults false; the read RPC is not called when disabled.
+
+Local evidence: `npm run test:seller-initial-stock` passed 11 new tests;
+the 30 stock-adjustment and 35 fulfilment regressions passed. Focused strict
+TypeScript passed for both web scripts, the native forms/screen and RPC type
+contract. SQL checks are static; full Astro build and actual database execution,
+concurrent creation and audit rollback in an isolated restore, authenticated
+Test role acceptance and real-device acceptance remain pending. No hosted
+change or deployment. Review legacy RPC permissions before any enablement.

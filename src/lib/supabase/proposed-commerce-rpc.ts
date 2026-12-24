@@ -21,6 +21,10 @@ type ProposedCommerceRpcs = {
     args: { p_business_id: string; p_product_variant_id: string; p_quantity_on_hand: number; p_stock_location: string | null };
     returns: string;
   };
+  initialize_seller_inventory: {
+    args: {p_business_id:string;p_variant_id:string;p_quantity_on_hand:number};
+    returns: import('../seller/inventory-actions.js').InventoryReceipt;
+  };
   adjust_reviewed_seller_inventory: {
     args: import('../seller/inventory-actions.js').InventoryRpcArgs;
     returns: import('../seller/inventory-actions.js').InventoryReceipt;

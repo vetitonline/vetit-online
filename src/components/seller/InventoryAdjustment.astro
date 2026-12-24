@@ -39,7 +39,8 @@ const {row,actorId}=Astro.props;
   });
   refresh.addEventListener('click',event=>{event.preventDefault();location.reload();});
   form.addEventListener('submit',async event=>{
-   event.preventDefault();if(busy||!command||apply.disabled)return;const confirmed=command;busy=true;
+   event.preventDefault();if(busy||document.documentElement?.dataset.stockMutation||!command||apply.disabled)return;const confirmed=command;busy=true;
+   if(document.documentElement)document.documentElement.dataset.stockMutation='adjust';
    for(const other of forms)other.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.disabled=true);
    result.textContent='Checking and saving stock…';const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
    try{

@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {AppState,Pressable,Text,View} from 'react-native';
 import {createNativeSellerOperations,type SellerOperationsState} from './seller-operations.js';
 import type {NativeModerationSession} from './moderation-session.js';
+import {NativeInitialStock} from './NativeInitialStock';
 import {NativeInventoryAdjustment} from './NativeInventoryAdjustment';
 import {NativeFulfilmentAction} from './NativeFulfilmentAction';
 import {orderStatusLabel} from '../../src/lib/marketplace/workspace-copy.js';
@@ -43,6 +44,7 @@ export function NativeSellerOperations({session,apiBaseUrl,testApiOrigin,languag
     {state.data.inventoryActions&&row.updated_at&&<NativeInventoryAdjustment key={row.id+row.updated_at+row.quantity_on_hand+':'+row.quantity_reserved} row={row} language={language} onConfirm={quantityOnHand=>void host.current?.adjustStock({reviewedRow:row,quantityOnHand})}/>}
    </View>)}
    {state.data.inventory.more&&<Text>{c.more}</Text>}
+   {state.data.initialStock&&<View style={{gap:8}}><Text accessibilityRole="header">{language==='hi'?'शुरुआती स्टॉक':'Set initial stock'}</Text>{sectionMessage(state.data.initialStock)&&<Text>{sectionMessage(state.data.initialStock)}</Text>}{state.data.initialStock.rows.map(candidate=><NativeInitialStock key={candidate.variantId} candidate={candidate} language={language} onConfirm={quantityOnHand=>void host.current?.initializeStock({candidate,quantityOnHand})}/>)}{state.data.initialStock.more&&<Text>{language==='hi'?'पहले 25 विकल्प। अधिक देखने के लिए रीफ़्रेश करें।':'First 25 eligible variants. Refresh after setting stock to see more.'}</Text>}</View>}
    <Text accessibilityRole="header">{c.orders}</Text>
    {!state.data.forwardActions&&<Text>{language==='hi'?'इस वातावरण में शिपमेंट अपडेट चालू नहीं हैं।':'Shipment status updates are not enabled in this environment.'}</Text>}
    {sectionMessage(state.data.fulfilments)&&<Text>{sectionMessage(state.data.fulfilments)}</Text>}

@@ -1,0 +1,16 @@
+import type {InventoryReceipt} from './inventory-actions.js';
+export type InitialStockCandidate={businessId:string;variantId:string;title:string;sku:string|null;businessName:string};
+export type InitialStockReview={action:'initialize';businessId:string;variantId:string;expectedActorId:string;quantityOnHand:number;confirmed:true};
+export type InitialStockSection={state:'available'|'restricted'|'unavailable';rows:InitialStockCandidate[];more:boolean};
+type RpcArgs={p_business_id:string;p_variant_id:string;p_quantity_on_hand:number};
+export function allowTestInitialStock(url:string|undefined,flag:string|undefined):boolean;
+export function normalizeInitialStockCandidate(row:unknown):InitialStockCandidate;
+export function normalizeInitialStockSection(section:unknown):InitialStockSection;
+export function readInitialStockCandidates(client:any,eligible:string[]):Promise<InitialStockSection>;
+export function prepareInitialStock(candidate:InitialStockCandidate,actor:string,count:number):InitialStockReview;
+export function normalizeInitialStockReview(value:unknown):InitialStockReview;
+export function reviewedInitialStock(data:unknown,command:InitialStockReview):boolean;
+export function normalizeInitialStockReceipt(value:unknown,command:InitialStockReview):InventoryReceipt;
+export function verifiedInitialStock(data:unknown,command:InitialStockReview,receipt:unknown):boolean;
+export function executeInitialStock(options:{input:unknown;actorId:string;enabled:boolean;invoke:(args:RpcArgs)=>Promise<{data:unknown;error:{code:string}|null}>}):Promise<{status:number;body:unknown}>;
+export function requestInitialStock(c:InitialStockReview,options:{baseUrl:string;accessToken?:string;signal?:AbortSignal;fetchImpl?:typeof fetch}):Promise<InventoryReceipt>;

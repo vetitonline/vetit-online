@@ -3,13 +3,14 @@ import {normalizeSellerOperations} from '../../src/lib/seller/operations-contrac
 import {nextFulfilmentStatus,normalizeForwardFulfilment,requestForwardFulfilment} from '../../src/lib/seller/fulfilment-actions.js';
 
 import {requestSellerOperations as readSellerOperationsApi} from '../../src/lib/seller/operations-client.js';
+import {prepareInitialStock,reviewedInitialStock,verifiedInitialStock,requestInitialStock} from '../../src/lib/seller/initial-stock.js';
 import {prepareInventoryReview,reviewedInventory,verifiedInventoryOutcome,requestInventoryAdjustment} from '../../src/lib/seller/inventory-actions.js';
 import {reviewedShipment,verifiedShipmentOutcome} from '../../src/lib/seller/packing-list.js';
 export async function requestSellerOperations(options){
  if(typeof options.accessToken!=='string'||!options.accessToken)throw Error('Invalid session');
  return readSellerOperationsApi(options);
 }
-export function createNativeSellerOperations({session,apiBaseUrl,testApiOrigin,render,read=requestSellerOperations,write=requestForwardFulfilment,writeInventory=requestInventoryAdjustment,readTimeoutMs=5000,writeTimeoutMs=8000}) {
+export function createNativeSellerOperations({session,apiBaseUrl,testApiOrigin,render,read=requestSellerOperations,write=requestForwardFulfilment,writeInventory=requestInventoryAdjustment,writeInitialStock=requestInitialStock,readTimeoutMs=5000,writeTimeoutMs=8000}) {
  let owner=session.snapshot()?.userId??null, epoch=0, disposed=false, controller, latest=null, busy=false;
  const invalidate=()=>{epoch++;controller?.abort();controller=undefined;latest=null;busy=false;};
  const clear=()=>{if(!disposed){invalidate();render({phase:'signin'});}};
@@ -68,6 +69,12 @@ export function createNativeSellerOperations({session,apiBaseUrl,testApiOrigin,r
   if(!reviewedInventory(latest,command))return;
   return runMutation(command,fresh=>reviewedInventory(fresh,command),writeInventory,(fresh,receipt)=>verifiedInventoryOutcome(fresh,command,receipt));
  }
+ async function initializeStock({candidate,quantityOnHand}){
+  if(disposed||busy||!owner||!latest)return;
+  let command;try{command=prepareInitialStock(candidate,owner,quantityOnHand);}catch{return;}
+  if(!reviewedInitialStock(latest,command))return;
+  return runMutation(command,fresh=>reviewedInitialStock(fresh,command),writeInitialStock,(fresh,receipt)=>verifiedInitialStock(fresh,command,receipt));
+ }
  async function runMutation(command,preflight,send,verify){
   invalidate();busy=true;
   const generation=epoch,initial=owner,current=new AbortController();controller=current;
@@ -95,5 +102,5 @@ export function createNativeSellerOperations({session,apiBaseUrl,testApiOrigin,r
    if(epoch===generation){busy=false;if(controller===current)controller=undefined;}
   }
  }
- return {load,advance,adjustStock,clear,dispose(){disposed=true;invalidate();unsubscribe();}};
+ return {load,advance,adjustStock,initializeStock,clear,dispose(){disposed=true;invalidate();unsubscribe();}};
 }

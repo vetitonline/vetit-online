@@ -615,3 +615,17 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   Focused strict TypeScript checks passed. Full Astro build, database execution
   in an isolated restore, authenticated Test acceptance, real-device acceptance,
   and live payment/carrier integration remain outstanding.
+
+### First default-location seller stock
+- Added initial stock setup in the same web and native seller operations
+  workspace: active authorized variants missing default stock, positive-count
+  confirmation, exact authenticated readback and no automatic retry. A bounded
+  list of 25 candidates refreshes after creation. The unapplied SQL candidate
+  inserts only a new default-location row and audit movement; the existing
+  unique constraint prevents concurrent creation from overwriting stock.
+- Separate capability defaults off via `VETIT_TEST_INITIAL_STOCK_ACTIONS`.
+  Eleven new focused local checks passed; 30 stock and 35 fulfilment
+  regression checks passed. Focused strict TypeScript passed. SQL execution
+  and transactional rollback/concurrency acceptance, full Astro build, hosted
+  Test role acceptance, physical iOS/Android acceptance and legacy grant
+  transition remain pending. No hosted write, migration or deployment.

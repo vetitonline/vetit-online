@@ -1,3 +1,4 @@
+import {normalizeInitialStockSection} from './initial-stock.js';
 import {inventoryRevision} from './inventory-actions.js';
 import {normalizePackingList} from './packing-list.js';
 const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
@@ -30,5 +31,5 @@ export function normalizeSellerOperations(body) {
   if(new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Duplicate operations rows');
   return {state:value.state,rows,more:value.more};
  }
- return {apiVersion:1,forwardActions:body.forwardActions===true,inventoryActions:body.inventoryActions===true,inventory:section(body.inventory,stock),fulfilments:section(body.fulfilments,fulfilment)};
+ return {apiVersion:1,forwardActions:body.forwardActions===true,inventoryActions:body.inventoryActions===true,...(body.initialStock!==undefined?{initialStock:normalizeInitialStockSection(body.initialStock)}:{}),inventory:section(body.inventory,stock),fulfilments:section(body.fulfilments,fulfilment)};
 }

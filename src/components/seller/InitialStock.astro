@@ -1,0 +1,50 @@
+---
+import type {InitialStockCandidate} from '../../lib/seller/initial-stock.js';
+interface Props {candidate:InitialStockCandidate;actorId:string}
+const {candidate,actorId}=Astro.props;
+---
+<details><summary>{candidate.title} · {candidate.sku??candidate.variantId} · {candidate.businessName}</summary>
+ <form data-initial-stock data-candidate={JSON.stringify(candidate)} data-actor={actorId} class="seller-business-form">
+  <label>Initial quantity at default stock location<input name="quantity" type="number" min="1" max="10000000" step="1" required/></label>
+  <button type="button" data-review disabled>Review initial stock</button>
+  <div data-confirmation hidden><p data-summary></p><button data-apply type="submit" disabled>Create stock record</button><button data-back type="button">Back to edit</button></div>
+  <p data-result role="status" aria-live="polite"></p>
+  <a href="/seller#seller-operations" data-refresh hidden>Reload and review stock</a>
+ </form>
+</details>
+<script>
+ import {stockCountInput} from '../../lib/seller/inventory-actions.js';
+ import {prepareInitialStock,reviewedInitialStock,verifiedInitialStock,requestInitialStock,type InitialStockReview,type InitialStockCandidate} from '../../lib/seller/initial-stock.js';
+ import {requestSellerOperations} from '../../lib/seller/operations-client.js';
+ const forms=Array.from(document.querySelectorAll<HTMLFormElement>('[data-initial-stock]'));
+ let busy=false;
+ for(const form of forms){
+  const candidate:InitialStockCandidate=JSON.parse(form.dataset.candidate??'null');
+  const input=form.elements.namedItem('quantity') as HTMLInputElement,review=form.querySelector<HTMLButtonElement>('[data-review]')!,apply=form.querySelector<HTMLButtonElement>('[data-apply]')!,back=form.querySelector<HTMLButtonElement>('[data-back]')!,panel=form.querySelector<HTMLElement>('[data-confirmation]')!,summary=form.querySelector<HTMLElement>('[data-summary]')!,result=form.querySelector<HTMLElement>('[data-result]')!,refresh=form.querySelector<HTMLAnchorElement>('[data-refresh]')!;
+  let command:InitialStockReview|null=null;
+  function clear(){command=null;input.disabled=false;review.disabled=false;apply.disabled=true;panel.hidden=true;}
+  clear();input.addEventListener('input',()=>{if(!busy)clear();});back.addEventListener('click',()=>{if(!busy)clear();});
+  review.addEventListener('click',()=>{
+   if(busy)return;
+   try{const n=stockCountInput(input.value);if(n===null)throw Error();command=prepareInitialStock(candidate,form.dataset.actor??'',n);summary.textContent='Create '+n+' on hand at the default location, reserved: 0. Existing stock cannot be replaced.';input.disabled=true;review.disabled=true;apply.disabled=false;panel.hidden=false;result.textContent='';}
+   catch{result.textContent='Enter a positive whole-number quantity.';}
+  });
+  refresh.addEventListener('click',event=>{event.preventDefault();location.reload();});
+  form.addEventListener('submit',async event=>{
+   event.preventDefault();if(busy||document.documentElement.dataset.stockMutation||!command||apply.disabled)return;
+   const confirmed=command;busy=true;document.documentElement.dataset.stockMutation='initial';
+   for(const other of forms)other.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.disabled=true);
+   const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;result.textContent='Checking and creating stock…';
+   try{
+    await Promise.race([(async()=>{
+     const opts={baseUrl:location.origin,expectedUserId:confirmed.expectedActorId,signal:controller.signal};
+     const before=await requestSellerOperations(opts);if(controller.signal.aborted||!reviewedInitialStock(before,confirmed))throw Error();
+     const receipt=await requestInitialStock(confirmed,opts);if(controller.signal.aborted)throw Error();
+     const after=await requestSellerOperations(opts);if(controller.signal.aborted||!verifiedInitialStock(after,confirmed,receipt))throw Error();
+    })(),new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error());},15000);})]);
+    location.reload();
+   }catch{result.textContent='Creation not confirmed. Reload and review current stock before another change.';refresh.hidden=false;}
+   finally{if(timer!==undefined)clearTimeout(timer);}
+  });
+ }
+</script>

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import * as initial from '../src/lib/seller/initial-stock.js';
 import * as stock from '../src/lib/seller/inventory-actions.js';
 import {TEST_SUPABASE_ORIGIN} from '../src/lib/supabase/test-endpoints.js';
 import {normalizeSellerOperations} from '../src/lib/seller/operations-contract.js';
@@ -50,7 +51,7 @@ test('actual Test inventory HTTP route checks same origin, exact flag and verifi
  const code=readFileSync(new URL('../src/pages/api/seller/inventory.ts',import.meta.url),'utf8').replaceAll('import.meta.env','env');
  const output=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  let writes=0,who=actor,authenticated=true;const env={PUBLIC_SUPABASE_URL:TEST_SUPABASE_ORIGIN,VETIT_TEST_INVENTORY_ACTIONS:'true'},exports={};
- const modules={'../../../lib/seller/inventory-actions.js':stock,'../../../lib/api/json-body.js':{readJsonBody},'../../../lib/api/request-security.js':{isSameOriginMutation},'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>authenticated?{state:'authenticated',user:{id:who},supabase:{}}:{state:'unauthenticated'}},'../../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(_client,name,args)=>{writes++;assert.equal(name,'adjust_reviewed_seller_inventory');assert.equal(args.p_stock_id,stockId);return{data:receipt,error:null};}}};
+ const modules={'../../../lib/seller/initial-stock.js':initial,'../../../lib/seller/inventory-actions.js':stock,'../../../lib/api/json-body.js':{readJsonBody},'../../../lib/api/request-security.js':{isSameOriginMutation},'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>authenticated?{state:'authenticated',user:{id:who},supabase:{}}:{state:'unauthenticated'}},'../../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(_client,name,args)=>{writes++;assert.equal(name,'adjust_reviewed_seller_inventory');assert.equal(args.p_stock_id,stockId);return{data:receipt,error:null};}}};
  new Function('require','exports','env',output)(name=>modules[name],exports,env);
  const post=(body=command,headers={},path='/api/seller/inventory')=>exports.POST({request:new Request(origin+path,{method:'POST',headers:{'content-type':'application/json','x-vetit-expected-user':actor,origin,...headers},body:JSON.stringify(body)}),cookies:{}});
  assert.equal((await post()).status,200);

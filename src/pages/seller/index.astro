@@ -6,6 +6,8 @@ import { formatPrice } from '../../lib/marketplace/featured-products';
 import { getSupabasePublicConfig } from '../../lib/supabase/config';
 import { sellerListingState, filterSellerProducts } from '../../lib/seller/workspace.js';
 import SellerReviewStatus from '../../components/seller/SellerReviewStatus.astro';
+import InitialStock from '../../components/seller/InitialStock.astro';
+import {allowTestInitialStock} from '../../lib/seller/initial-stock.js';
 import InventoryAdjustment from '../../components/seller/InventoryAdjustment.astro';
 import {allowTestInventoryActions} from '../../lib/seller/inventory-actions.js';
 import FulfilmentAction from '../../components/seller/FulfilmentAction.astro';
@@ -33,7 +35,8 @@ const canCatalog = (businessId: string) => ['owner', 'admin', 'catalog_manager']
 const query = Astro.url.searchParams;
 const filters = {status:query.get('status') ?? '',business:query.get('business') ?? '',query:query.get('q')?.slice(0,160) ?? ''};
 const visibleProducts = filterSellerProducts(dashboard?.products ?? [],filters);
-const operations = dashboard?.user ? await readSellerOperations(dashboard.supabase, dashboard.memberships) : null;
+const initialStockActions=allowTestInitialStock(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_INITIAL_STOCK_ACTIONS);
+const operations = dashboard?.user ? await readSellerOperations(dashboard.supabase, dashboard.memberships,initialStockActions) : null;
 const inventoryActions = allowTestInventoryActions(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_INVENTORY_ACTIONS);
 const forwardActions = allowTestFulfilmentActions(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_FULFILMENT_ACTIONS);
 const variantNames = new Map((dashboard?.variants ?? []).map(variant => [variant.id, variant.seller_sku]));
@@ -91,6 +94,7 @@ const businessNames = new Map((dashboard?.businesses ?? []).map(business => [bus
           </li>)}</ul> : <p>No stock records are available for your businesses.</p>}
           {operations.inventory.more && <p>Showing the 25 most recently updated stock records.</p>}
         </> : <p>{operations.inventory.state === 'restricted' ? 'An operations role is required to see stock.' : 'Stock records could not be loaded.'}</p>}
+        {operations.initialStock&&dashboard?.user&&<section><h3>Set initial stock</h3>{operations.initialStock.state==='available'?operations.initialStock.rows.length?<ul>{operations.initialStock.rows.map(candidate=><li><InitialStock candidate={candidate} actorId={dashboard.user!.id}/></li>)}</ul>:<p>No eligible variants without default stock.</p>:<p>Initial stock options are unavailable.</p>}{operations.initialStock.more&&<p>First 25 eligible variants. Refresh after setting stock to see more.</p>}</section>}
         <h3>Recent fulfilments</h3>
         {!forwardActions && <p>Shipment status updates are not enabled in this environment.</p>}
         {operations.fulfilments.state === 'available' ? <>

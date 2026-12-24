@@ -2,13 +2,13 @@ import {readSellerOperations} from './operations.js';
 import {normalizeSellerOperations} from './operations-contract.js';
 
 /** Only use the authenticated, RLS-bound request client. No buyer personal data. */
-export async function loadSellerOperations(supabase, userId) {
+export async function loadSellerOperations(supabase, userId, initialStock=false) {
  const {data:memberships,error,count} = await supabase.from('business_memberships')
   .select('business_id,member_role,profile_id,membership_status',{count:'exact'})
   .eq('profile_id',userId).eq('membership_status','active').limit(101);
  if (error || !Array.isArray(memberships) || count !== memberships.length || count > 100
      || memberships.some(row=>row.profile_id!==userId || row.membership_status!=='active')) throw Error('Membership unavailable');
- const result = await readSellerOperations(supabase,memberships);
+ const result = await readSellerOperations(supabase,memberships,initialStock);
  const rows = [...result.inventory.rows,...result.fulfilments.rows];
  const ids = new Set(rows.map(row=>row.business_id));
  const variantIds = [...new Set(result.inventory.rows.map(row=>row.product_variant_id))];
@@ -30,7 +30,7 @@ export async function loadSellerOperations(supabase, userId) {
    }
   } catch { /* Show the verified variant ID instead. */ }
  }
- return normalizeSellerOperations({apiVersion:1,
+ return normalizeSellerOperations({apiVersion:1,...(result.initialStock?{initialStock:result.initialStock}:{}),
   inventory:{...result.inventory,rows:result.inventory.rows.map(row=>({...row,business_name:names.get(row.business_id)??null,
    seller_sku:variants.get(row.product_variant_id)?.business===row.business_id?variants.get(row.product_variant_id).sku:null}))},
   fulfilments:{...result.fulfilments,rows:result.fulfilments.rows.map(row=>({...row,business_name:names.get(row.business_id)??null}))},
@@ -39,7 +39,7 @@ export async function loadSellerOperations(supabase, userId) {
 
 /** Shared private API response. Expected identity is a consistency guard only;
  * access is always derived from the independently verified Auth user. */
-export async function sellerOperationsResponse(request, auth, forwardActions, load=loadSellerOperations, inventoryActions=false) {
+export async function sellerOperationsResponse(request, auth, forwardActions, load=loadSellerOperations, inventoryActions=false, initialStock=false) {
  const json=(body,status=200)=>new Response(JSON.stringify(body),{
   status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Vary':'Authorization, Cookie'},
  });
@@ -47,6 +47,6 @@ export async function sellerOperationsResponse(request, auth, forwardActions, lo
  if(auth.state!=='authenticated')return json({state:'unauthorized'},401);
  const expected=request.headers.get('x-vetit-expected-user');
  if(expected!==null&&expected!==auth.user.id)return json({state:'unauthorized'},401);
- try{return json({...await load(auth.supabase,auth.user.id),forwardActions:forwardActions===true,inventoryActions:inventoryActions===true});}
+ try{return json({...await load(auth.supabase,auth.user.id,initialStock),forwardActions:forwardActions===true,inventoryActions:inventoryActions===true});}
  catch{return json({state:'unavailable'},503);}
 }
