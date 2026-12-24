@@ -219,7 +219,7 @@ jobs:
         run: |
           node --test tests/payment-inbox-durability.test.mjs tests/payable-checkout.test.mjs tests/razorpay-payment-foundation.test.mjs tests/buyer-order-history.test.mjs tests/catalogue-assistant.test.mjs tests/global-locales.test.mjs
           node --test tests/seller-operations.test.mjs tests/seller-operations-native.test.mjs tests/seller-fulfilment-actions.test.mjs
-          node --test tests/appointment-notifications.test.mjs tests/customer-appointments.test.mjs tests/appointment-client.test.mjs tests/appointment-slots.test.mjs tests/customer-slot-calendar.test.mjs tests/service-booking.test.mjs
+          node --test tests/appointment-notifications.test.mjs tests/customer-appointments.test.mjs tests/appointment-client.test.mjs tests/appointment-slots.test.mjs tests/service-booking.test.mjs
           node --test tests/service-discovery.test.mjs tests/service-client.test.mjs tests/service-search.test.mjs
           node docs/offline/payment-commerce-rehearsal.mjs --check-fixtures
           node docs/offline/payment-inbox-race.mjs --check-fixture
@@ -231,6 +231,8 @@ jobs:
           test ! -e node_modules
           npm install --prefix "$RUNNER_TEMP/vetit-pg" --ignore-scripts --no-audit --no-fund --no-save --package-lock=false pg@8.16.3 typescript@6.0.3
           ln -s "$RUNNER_TEMP/vetit-pg/node_modules" node_modules
+      - name: Customer date calendar route and browser regression
+        run: node --test tests/customer-slot-calendar.test.mjs
       - name: Native Test API gateway and verified session integration
         run: node --test tests/native-api-boundary.test.mjs tests/api-auth-verification.test.mjs tests/provider-profile.test.mjs tests/service-marketplace-discovery.test.mjs
       - name: Native seller onboarding and catalogue regression
