@@ -424,6 +424,30 @@ test('provider setup uses real atomic private profile/location creation on compo
   const reopened=await appointment(owner,{action:'reopenSlot',slotId:conflict.slotId});assert.equal(reopened.status,'available');
   await appointment(owner,{action:'blockSlot',slotId:conflict.slotId});
 
+  // A busy provider can publish and manage exact windows beyond the summary cap.
+  const probeBatch=(command,who=owner)=>as(who,`select public.appointment_provider_batch_probe('${business}','${JSON.stringify(command)}'::jsonb);`).then(JSON.parse);
+  const calendar=(date,cursor=null,slotId=null,who=owner)=>as(who,`select public.appointment_provider_calendar('${business}','${date}',${cursor?"'"+cursor.afterStart+"'":"null"},${cursor?"'"+cursor.afterId+"'":"null"},${slotId?"'"+slotId+"'":"null"});`).then(JSON.parse);
+  await sql(`insert into public.appointment_slots(service_listing_id,starts_at,ends_at,lifecycle_resource_key) select '${scheduleListing}','${instant(day(10),'09:00')}','${instant(day(10),'09:30')}','cap_'||i from generate_series(1,201) i;`);
+  const capped=await availability();assert.equal(capped.truncated,true);assert.equal(capped.servicesTruncated,false);assert.equal(capped.slotsTruncated,true);assert.equal(capped.slots.length,200);
+  const blockedProbe=await probeBatch(batch(scheduleListing,[day(3)]));assert.equal(blockedProbe.windowAllowed,false);
+  const allDay=[];let cursor=null,pages=0;
+  do{const page=await calendar(day(10),cursor);assert.equal(page.actorId,owner);assert.equal(page.businessId,business);assert.equal(page.localDate,day(10));assert.ok(page.slots.length<=50);allDay.push(...page.slots);cursor=page.nextCursor;assert.equal(page.hasMore,Boolean(cursor));pages++;assert.ok(pages<=5);}while(cursor);
+  assert.equal(pages,5);assert.equal(allDay.length,201);assert.equal(new Set(allDay.map(s=>s.id)).size,201);
+  const hidden=allDay.find(s=>!capped.slots.some(x=>x.id===s.id));assert.ok(hidden);
+  const hiddenConflict=await probeBatch(batch(scheduleListing,[day(10)],hidden.resourceKey));assert.equal(hiddenConflict.conflict,true);assert.equal(hiddenConflict.matches[0].id,hidden.id);
+  const freshBatch=batch(scheduleListing,[day(11),day(12)],'new_room');const freshProbe=await probeBatch(freshBatch);assert.equal(freshProbe.conflict,false);assert.equal(freshProbe.windowAllowed,true);assert.deepEqual(freshProbe.matches,[]);
+  await assert.rejects(probeBatch(freshBatch,uid(2)),/Provider management is not permitted/);
+  await assert.rejects(calendar(day(10),null,hidden.id,uid(2)),/Provider management is not permitted/);
+  await assert.rejects(sql(`set role anon; select public.appointment_provider_calendar('${business}','${day(10)}');`),/permission denied/);
+  await assert.rejects(sql(`set role anon; select public.appointment_provider_batch_probe('${business}','${JSON.stringify(freshBatch)}'::jsonb);`),/permission denied/);
+  await assert.rejects(calendar(day(11),null,hidden.id),/Provider slot not found/);
+  assert.equal(await slotCount(),210); // probes never write
+  const scalableReceipt=await appointment(owner,freshBatch);assert.equal(scalableReceipt.count,8);assert.equal(await slotCount(),218);
+  const verifiedProbe=await probeBatch(freshBatch);assert.equal(verifiedProbe.conflict,true);assert.deepEqual(verifiedProbe.matches.map(s=>s.id),scalableReceipt.slots.map(s=>s.slotId));
+  assert.equal((await calendar(day(10),null,hidden.id)).slots[0].id,hidden.id);
+  await appointment(owner,{action:'blockSlot',slotId:hidden.id});assert.equal((await calendar(day(10),null,hidden.id)).slots[0].status,'cancelled');
+  await appointment(owner,{action:'reopenSlot',slotId:hidden.id});assert.equal((await calendar(day(10),null,hidden.id)).slots[0].status,'available');
+
   // Suspension immediately removes the public location even before a flag cleanup.
   await sql(`update public.provider_profiles set published_status='suspended' where business_id='${business}';`);
   assert.equal(await anonCount('provider_profiles'),'0');assert.equal(await anonCount('provider_locations'),'0');
@@ -432,7 +456,8 @@ test('provider setup uses real atomic private profile/location creation on compo
   // new allocations, including held offers and the original booking RPC.
   assert.equal(await publicSlots(),0);await assert.rejects(quote(),/Service policy is unavailable/);
   const suspendedAvailability=await availability();assert.equal(suspendedAvailability.services.find(s=>s.id===scheduleListing).canSchedule,false);
-  assert.equal(suspendedAvailability.slots.length,9); // owner history stays available
+  assert.equal(suspendedAvailability.slots.length,200); // bounded summary; exact owner history stays available
+  assert.equal((await probeBatch(freshBatch)).service.canSchedule,false);assert.equal((await probeBatch(freshBatch)).matches.length,8);assert.equal((await calendar(day(10),null,hidden.id)).slots[0].canReopen,false);
 
   await assert.rejects(appointment(owner,batch(scheduleListing,[day(7)])),/Verified provider and published service required/);
   await assert.rejects(appointment(owner,{action:'reopenSlot',slotId:conflict.slotId}),/Verified provider and published service required/);
@@ -448,10 +473,7 @@ test('provider setup uses real atomic private profile/location creation on compo
   const service=JSON.parse(await as(owner,`select public.moderation_status('service','${listing}');`)).case;
   // The previous service is now stale because the provider itself changed.
   await assert.rejects(asReviewer(`select public.moderation_decide('${service.caseId}',${service.version},'approve','${uid(430)}',array[]::text[],'','');`),/changed|screening|activation/i);
-  // The bounded projection must disclose truncation instead of silently dropping
-  // records; the planner refuses a new batch in this incomplete view.
-  await sql(`insert into public.appointment_slots(service_listing_id,starts_at,ends_at,lifecycle_resource_key) select '${scheduleListing}','${instant(day(10),'09:00')}','${instant(day(10),'09:30')}','cap_'||i from generate_series(1,201) i;`);
-  const capped=await availability();assert.equal(capped.truncated,true);assert.equal(capped.slots.length,200);
+
 
  });
 

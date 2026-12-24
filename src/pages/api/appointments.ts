@@ -5,8 +5,8 @@ import { getSupabasePublicConfig } from '../../lib/supabase/config';
 import { authenticateApiRequest } from '../../lib/supabase/api-auth';
 import { isSameOriginMutation } from '../../lib/api/request-security.js';
 import { readJsonBody } from '../../lib/api/json-body.js';
-import { AppointmentLifecycleError, appointmentActorMatches, appointmentId, normalizeAppointmentCommand, projectAvailabilityBatchReceipt } from '../../lib/services/appointment-lifecycle.js';
-import {projectProviderAvailability} from '../../lib/services/provider-availability.js';
+import { AppointmentLifecycleError, appointmentActorMatches, appointmentId, normalizeAppointmentCommand, normalizeAvailabilityBatch, projectAvailabilityBatchReceipt } from '../../lib/services/appointment-lifecycle.js';
+import {projectProviderAvailability,projectProviderBatchProbe,normalizeProviderCalendarQuery,projectProviderCalendar} from '../../lib/services/provider-availability.js';
 import {projectAppointmentNotifications} from '../../lib/services/appointment-notifications.js';
 import { appointmentRpcStatus, callAppointmentLifecycle } from '../../lib/services/appointment-lifecycle-api';
 const json = (state: string, status: number, data?: unknown) => new Response(JSON.stringify({ apiVersion: 1, state, ...(data ? { data } : {}) }), {
@@ -34,6 +34,16 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
   try {
     const business = url.searchParams.get('businessId');
     const view=url.searchParams.get('view');
+    if(view==='availabilityCalendar'){
+      const params=url.searchParams;
+      const keys=['view','businessId','localDate','afterStart','afterId','slotId'];
+      if(!business||!params.has('localDate')||[...params.keys()].some(k=>!keys.includes(k)||params.getAll(k).length!==1))return json('invalid_request',422);
+      const businessId=appointmentId(business);
+      const query=normalizeProviderCalendarQuery({localDate:params.get('localDate'),afterStart:params.get('afterStart'),afterId:params.get('afterId'),slotId:params.get('slotId')});
+      const result=await callAppointmentLifecycle(auth.supabase,'appointment_provider_calendar',{p_business_id:businessId,p_local_date:query.localDate,p_after_start:query.afterStart,p_after_id:query.afterId,p_slot_id:query.slotId});
+      if(result.error)return json('unavailable',appointmentRpcStatus(result.error.code));
+      return json('available',200,projectProviderCalendar(result.data,businessId,auth.user.id,query));
+    }
     if(view==='availability'){
       if(!business||url.searchParams.size!==2)return json('invalid_request',422);
       const businessId=appointmentId(business);
@@ -58,6 +68,15 @@ export const POST: APIRoute = async ({ request, cookies }) => {
   const body = await readJsonBody(request, 8192);
   if (!body.ok) return json('invalid_request', body.status);
   try {
+    const params=new URL(request.url).searchParams;
+    if(params.size){
+      if(params.size!==2||params.get('view')!=='availabilityBatch'||!params.get('businessId'))return json('invalid_request',422);
+      if(request.headers.get('x-vetit-expected-user')!==auth.user.id)return json('unauthorized',401);
+      const businessId=appointmentId(params.get('businessId')),command=normalizeAvailabilityBatch(body.value);
+      const result=await callAppointmentLifecycle(auth.supabase,'appointment_provider_batch_probe',{p_business_id:businessId,p_command:command});
+      if(result.error)return json('unavailable',appointmentRpcStatus(result.error.code));
+      return json('available',200,projectProviderBatchProbe(result.data,businessId,auth.user.id,command));
+    }
     const command = normalizeAppointmentCommand(body.value);
     if(command.action==='scheduleBatch'&&request.headers.get('x-vetit-expected-user')!==auth.user.id)return json('unauthorized',401);
     const result = await callAppointmentLifecycle(auth.supabase, 'appointment_lifecycle_command', { p_command: command });

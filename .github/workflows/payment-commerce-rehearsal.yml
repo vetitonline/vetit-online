@@ -85,6 +85,8 @@ on:
       - 'tests/provider-availability.test.mjs'
       - 'tests/provider-batch-ui.test.mjs'
       - 'src/lib/services/provider-availability*'
+      - 'src/lib/services/provider-calendar*'
+      - 'mobile/src/NativeProviderCalendar.tsx'
       - 'src/pages/appointments.astro'
       - 'mobile/src/NativeAvailabilityBatch.tsx'
       - 'mobile/src/NativeProviderSchedule.tsx'

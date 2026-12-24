@@ -80,15 +80,16 @@ $$;
 alter policy appointment_slots_read_available on public.appointment_slots
  using (status='available' and starts_at>now() and vetit_appointments.public_slot_visible(id));
 
--- Bounded batch, India-local dates and times, one named resource. The entire
--- transaction succeeds or rolls back including any waiting-list offers.
-create function vetit_appointments.schedule_batch(p_command jsonb,p_service uuid,p_business uuid)
-returns jsonb language plpgsql set search_path='' as $$
+-- One strict window expansion for both the read-only targeted probe and the
+-- atomic write. Readback can still inspect windows after eligibility changes.
+create function vetit_appointments.batch_windows(p_command jsonb)
+returns table(starts_at timestamptz,ends_at timestamptz)
+language plpgsql stable set search_path='' as $$
 declare local_day date; day_text text; first_day date; last_day date;
  start_local time; end_local time; start_at timestamptz; end_at timestamptz; t timestamptz;
- duration integer; step interval; resource text; dates date[]:='{}';
- starts timestamptz[]:='{}'; slot uuid; receipt jsonb:='[]'::jsonb;
+ duration integer; step interval; dates date[]:='{}'; n integer:=0;
 begin
+ if p_command is null or jsonb_typeof(p_command) is distinct from 'object' or p_command->>'action' is distinct from 'scheduleBatch' then raise exception 'Invalid appointment batch.' using errcode='22023';end if;
  if exists(select 1 from jsonb_object_keys(p_command) k where k not in ('action','serviceListingId','localDates','startLocalTime','endLocalTime','resourceKey','expectedDurationMinutes'))
  or jsonb_typeof(p_command->'localDates') is distinct from 'array'
  or jsonb_typeof(p_command->'expectedDurationMinutes') is distinct from 'number'
@@ -100,9 +101,9 @@ begin
   raise exception 'Invalid appointment batch.' using errcode='22023';
  end if;
  if jsonb_array_length(p_command->'localDates') not between 1 and 14 then raise exception 'Select one to fourteen local dates.' using errcode='22023';end if;
- select duration_minutes into duration from public.service_offerings where listing_id=p_service;
- if duration is null or duration<>(p_command->>'expectedDurationMinutes')::integer then raise exception 'Service duration changed; refresh.' using errcode='40001';end if;
- resource:=p_command->>'resourceKey';start_local:=(p_command->>'startLocalTime')::time;end_local:=(p_command->>'endLocalTime')::time;step:=duration*interval '1 minute';
+ duration:=(p_command->>'expectedDurationMinutes')::integer;
+ if duration not between 5 and 1440 then raise exception 'Invalid duration.' using errcode='22023';end if;
+ start_local:=(p_command->>'startLocalTime')::time;end_local:=(p_command->>'endLocalTime')::time;step:=duration*interval '1 minute';
  if end_local<=start_local or mod(extract(epoch from (end_local-start_local))::bigint,duration*60)<>0 then raise exception 'Local time window must fit whole service durations.' using errcode='22023';end if;
  for day_text in select value from jsonb_array_elements_text(p_command->'localDates') loop
   if day_text is null or day_text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then raise exception 'Invalid local schedule date.' using errcode='22023';end if;
@@ -112,29 +113,43 @@ begin
  end loop;
  select min(d),max(d) into first_day,last_day from unnest(dates) d;
  if last_day-first_day>13 then raise exception 'Batch must fit a fourteen-day window.' using errcode='22023';end if;
- -- Resolve exact provider-local time, never the device timezone.
  for local_day in select d from unnest(dates) d order by d loop
   start_at:=(local_day+start_local) at time zone 'Asia/Kolkata';end_at:=(local_day+end_local) at time zone 'Asia/Kolkata';
-  if start_at<=now() or end_at>now()+interval '30 days' then raise exception 'Schedule dates must be within the next thirty days.' using errcode='22023';end if;
   for t in select generate_series(start_at,end_at-step,step) loop
-   if cardinality(starts)>=100 then raise exception 'Maximum one hundred slots per batch.' using errcode='22023';end if;
-   if not vetit_appointments.window_bookable(p_service,t,t+step) then raise exception 'Batch overlaps an unavailable period.' using errcode='22023';end if;
-   if exists(select 1 from public.appointment_slots x join public.listings l on l.id=x.service_listing_id where l.business_id=p_business and x.lifecycle_resource_key=resource
-    and (x.status<>'cancelled' and x.starts_at<t+step and x.ends_at>t or x.service_listing_id=p_service and x.starts_at=t)) then
-    raise exception 'Resource is already scheduled; refresh before publishing batch.' using errcode='40001';
-   end if;
-   starts:=array_append(starts,t);
+   n:=n+1;if n>100 then raise exception 'Maximum one hundred slots per batch.' using errcode='22023';end if;
+   starts_at:=t;ends_at:=t+step;return next;
   end loop;
  end loop;
- if cardinality(starts)=0 then raise exception 'No complete slots.' using errcode='22023';end if;
- -- No mutation before all windows have been checked under the business lock.
- perform vetit_appointments.expire_offers(p_business);
- foreach t in array starts loop
-  insert into public.appointment_slots(service_listing_id,starts_at,ends_at,lifecycle_resource_key) values(p_service,t,t+step,resource) returning id into slot;
-  perform vetit_appointments.offer_slot(slot);
-  receipt:=receipt||jsonb_build_array(jsonb_build_object('slotId',slot,'startsAt',t,'endsAt',t+step,'status',(select status from public.appointment_slots where id=slot)));
+ if n=0 then raise exception 'No complete slots.' using errcode='22023';end if;
+end;$$;
+create function vetit_appointments.batch_conflict(p_service uuid,p_business uuid,p_resource text,p_start timestamptz,p_end timestamptz)
+returns boolean language sql stable set search_path='' as $$
+ select exists(select 1 from public.appointment_slots x join public.listings l on l.id=x.service_listing_id
+ where l.business_id=p_business and x.lifecycle_resource_key=p_resource
+ and (x.status<>'cancelled' and x.starts_at<p_end and x.ends_at>p_start or x.service_listing_id=p_service and x.starts_at=p_start))
+$$;
+-- All checks and inserts occur under the provider business lock. No mutation
+-- before the complete batch is validated.
+create function vetit_appointments.schedule_batch(p_command jsonb,p_service uuid,p_business uuid)
+returns jsonb language plpgsql set search_path='' as $$
+declare w record; duration integer; resource text; slot uuid; receipt jsonb:='[]'::jsonb; n integer:=0;
+begin
+ select duration_minutes into duration from public.service_offerings where listing_id=p_service;
+ if duration is null or duration is distinct from (p_command->>'expectedDurationMinutes')::integer then raise exception 'Service duration changed; refresh.' using errcode='40001';end if;
+ resource:=p_command->>'resourceKey';
+ for w in select * from vetit_appointments.batch_windows(p_command) loop
+  if w.starts_at<=now() or w.ends_at>now()+interval '30 days' then raise exception 'Schedule dates must be within the next thirty days.' using errcode='22023';end if;
+  if not vetit_appointments.window_bookable(p_service,w.starts_at,w.ends_at) then raise exception 'Batch overlaps an unavailable period.' using errcode='22023';end if;
+  if vetit_appointments.batch_conflict(p_service,p_business,resource,w.starts_at,w.ends_at) then raise exception 'Resource is already scheduled; refresh before publishing batch.' using errcode='40001';end if;
  end loop;
- return jsonb_build_object('status','scheduled','serviceListingId',p_service,'resourceKey',resource,'timezone','Asia/Kolkata','count',cardinality(starts),'slots',receipt);
+ perform vetit_appointments.expire_offers(p_business);
+ for w in select * from vetit_appointments.batch_windows(p_command) loop
+  insert into public.appointment_slots(service_listing_id,starts_at,ends_at,lifecycle_resource_key) values(p_service,w.starts_at,w.ends_at,resource) returning id into slot;
+  perform vetit_appointments.offer_slot(slot);
+  receipt:=receipt||jsonb_build_array(jsonb_build_object('slotId',slot,'startsAt',w.starts_at,'endsAt',w.ends_at,'status',(select status from public.appointment_slots where id=slot)));
+  n:=n+1;
+ end loop;
+ return jsonb_build_object('status','scheduled','serviceListingId',p_service,'resourceKey',resource,'timezone','Asia/Kolkata','count',n,'slots',receipt);
 end;$$;
 
 -- The legacy implementation still owns booking ledgers, blocking, cancellation,
@@ -225,6 +240,7 @@ begin
  select jsonb_build_object('apiVersion',1,'actorId',actor,'businessId',p_business_id,
   'services',coalesce((select jsonb_agg(jsonb_build_object('id',x.id,'title',x.title,'durationMinutes',x.duration_minutes,'canSchedule',x.can_schedule) order by x.title,x.id) from (select * from services limit 200) x),'[]'),
   'slots',coalesce((select jsonb_agg(jsonb_build_object('id',x.id,'serviceId',x.service_listing_id,'startsAt',x.starts_at,'endsAt',x.ends_at,'status',x.status,'resourceKey',x.lifecycle_resource_key) order by x.starts_at,x.id) from (select * from slots limit 200) x),'[]'),
+  'servicesTruncated',(select count(*)>200 from services),'slotsTruncated',(select count(*)>200 from slots),
   'truncated',(select count(*)>200 from services) or (select count(*)>200 from slots)
  ) into result;
  return result;
@@ -235,4 +251,73 @@ returns jsonb language sql stable security invoker set search_path='' as $$
 $$;
 revoke all on function vetit_appointments.provider_availability(uuid),public.appointment_provider_availability(uuid) from public,anon,authenticated,service_role;
 grant execute on function vetit_appointments.provider_availability(uuid),public.appointment_provider_availability(uuid) to authenticated;
+
+-- No credentials/customer records and no write side effects. Caller must be a
+-- current manager of this business on every read, including reconciliation.
+create function vetit_appointments.require_availability_manager(p_business_id uuid)
+returns uuid language plpgsql stable set search_path='' as $$
+declare actor uuid:=auth.uid();
+begin
+ if actor is null or not exists(select 1 from auth.users where id=actor) or p_business_id is null then raise exception 'Authentication required.' using errcode='42501';end if;
+ if not exists(select 1 from public.business_memberships m where m.business_id=p_business_id and m.profile_id=actor and m.member_role in ('owner','admin') and m.membership_status='active') then raise exception 'Provider management is not permitted.' using errcode='42501';end if;
+ return actor;
+end;$$;
+create function vetit_appointments.provider_batch_probe(p_business_id uuid,p_command jsonb)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare actor uuid; service uuid; resource text; service_row record; result jsonb;
+begin
+ actor:=vetit_appointments.require_availability_manager(p_business_id);
+ service:=(p_command->>'serviceListingId')::uuid;resource:=p_command->>'resourceKey';
+ select l.id,l.title,so.duration_minutes,vetit_appointments.service_bookable(l.id) can_schedule into service_row
+ from public.listings l join public.service_offerings so on so.listing_id=l.id where l.id=service and l.business_id=p_business_id and l.kind='service';
+ if not found then raise exception 'Provider service not found.' using errcode='42501';end if;
+ -- Exact keyed windows, not a capped scan of a busy provider's calendar.
+ with windows as materialized(select * from vetit_appointments.batch_windows(p_command)),
+ exact_matches as (
+  select x.id,x.service_listing_id,x.starts_at,x.ends_at,x.status,x.lifecycle_resource_key
+  from windows w join public.appointment_slots x on x.service_listing_id=service and x.lifecycle_resource_key=resource and x.starts_at=w.starts_at and x.ends_at=w.ends_at
+ )
+ select jsonb_build_object('apiVersion',1,'actorId',actor,'businessId',p_business_id,
+  'service',jsonb_build_object('id',service_row.id,'title',service_row.title,'durationMinutes',service_row.duration_minutes,'canSchedule',service_row.can_schedule),
+  'conflict',exists(select 1 from windows w where vetit_appointments.batch_conflict(service,p_business_id,resource,w.starts_at,w.ends_at)),
+  'windowAllowed',not exists(select 1 from windows w where w.ends_at>now()+interval '30 days' or not vetit_appointments.window_bookable(service,w.starts_at,w.ends_at)),
+  'matches',coalesce((select jsonb_agg(jsonb_build_object('id',x.id,'serviceId',x.service_listing_id,'startsAt',x.starts_at,'endsAt',x.ends_at,'status',x.status,'resourceKey',x.lifecycle_resource_key) order by x.starts_at,x.id) from exact_matches x),'[]')
+ ) into result;
+ return result;
+end;$$;
+create function public.appointment_provider_batch_probe(p_business_id uuid,p_command jsonb)
+returns jsonb language sql stable security invoker set search_path='' as $$select vetit_appointments.provider_batch_probe(p_business_id,p_command)$$;
+
+-- A date-scoped keyset page avoids offsets and a global 200-slot cap.
+-- Exact slot reads use the same scope for action confirmation/reconciliation.
+create index appointment_slots_service_day_id_idx on public.appointment_slots(service_listing_id,starts_at,id);
+create function vetit_appointments.provider_calendar(p_business_id uuid,p_local_date date,p_after_start timestamptz,p_after_id uuid,p_slot_id uuid)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare actor uuid; day_start timestamptz; day_end timestamptz; local_today date:=(now() at time zone 'Asia/Kolkata')::date; result jsonb;
+begin
+ actor:=vetit_appointments.require_availability_manager(p_business_id);
+ if p_local_date is null or p_local_date<local_today-1 or p_local_date>local_today+30 or (p_after_start is null)<>(p_after_id is null)
+ or (p_slot_id is not null and p_after_id is not null) then raise exception 'Invalid calendar window or cursor.' using errcode='22023';end if;
+ day_start:=p_local_date::timestamp at time zone 'Asia/Kolkata';day_end:=(p_local_date+1)::timestamp at time zone 'Asia/Kolkata';
+ if p_after_start is not null and (p_after_start<day_start or p_after_start>=day_end) then raise exception 'Cursor is outside the requested day.' using errcode='22023';end if;
+ with page as materialized(
+  select s.id,s.service_listing_id,l.title,s.starts_at,s.ends_at,s.status,s.lifecycle_resource_key,vetit_appointments.service_bookable(l.id) can_schedule
+  from public.appointment_slots s join public.listings l on l.id=s.service_listing_id
+  where l.business_id=p_business_id and s.starts_at>=day_start and s.starts_at<day_end
+  and (p_slot_id is null or s.id=p_slot_id)
+  and (p_after_id is null or (s.starts_at,s.id)>(p_after_start,p_after_id))
+  order by s.starts_at,s.id limit 51
+ ), rows as (select * from page order by starts_at,id limit 50)
+ select jsonb_build_object('apiVersion',1,'actorId',actor,'businessId',p_business_id,'localDate',p_local_date,
+  'slots',coalesce((select jsonb_agg(jsonb_build_object('id',x.id,'serviceId',x.service_listing_id,'title',x.title,'startsAt',x.starts_at,'endsAt',x.ends_at,'status',x.status,'resourceKey',x.lifecycle_resource_key,'canReopen',x.can_schedule) order by x.starts_at,x.id) from rows x),'[]'),
+  'hasMore',(select count(*)>50 from page),
+  'nextCursor',case when (select count(*)>50 from page) then (select jsonb_build_object('afterStart',x.starts_at,'afterId',x.id) from rows x order by x.starts_at desc,x.id desc limit 1) else null end
+ ) into result;
+ if p_slot_id is not null and jsonb_array_length(result->'slots')<>1 then raise exception 'Provider slot not found.' using errcode='42501';end if;
+ return result;
+end;$$;
+create function public.appointment_provider_calendar(p_business_id uuid,p_local_date date,p_after_start timestamptz default null,p_after_id uuid default null,p_slot_id uuid default null)
+returns jsonb language sql stable security invoker set search_path='' as $$select vetit_appointments.provider_calendar(p_business_id,p_local_date,p_after_start,p_after_id,p_slot_id)$$;
+revoke all on function vetit_appointments.batch_windows(jsonb),vetit_appointments.batch_conflict(uuid,uuid,text,timestamptz,timestamptz),vetit_appointments.require_availability_manager(uuid),vetit_appointments.provider_batch_probe(uuid,jsonb),vetit_appointments.provider_calendar(uuid,date,timestamptz,uuid,uuid),public.appointment_provider_batch_probe(uuid,jsonb),public.appointment_provider_calendar(uuid,date,timestamptz,uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function vetit_appointments.provider_batch_probe(uuid,jsonb),vetit_appointments.provider_calendar(uuid,date,timestamptz,uuid,uuid),public.appointment_provider_batch_probe(uuid,jsonb),public.appointment_provider_calendar(uuid,date,timestamptz,uuid,uuid) to authenticated;
 commit;

@@ -94,7 +94,7 @@ export function normalizeAvailabilityBatch(input) {
   if(new Set(dates).size!==dates.length||Date.parse(dates.at(-1))-Date.parse(dates[0])>13*86400000||dates.length*(end-start)/duration>100)throw new AppointmentLifecycleError('A batch must fit fourteen calendar days and at most one hundred slots.');
   return{action:'scheduleBatch',serviceListingId,localDates:dates,startLocalTime:input.startLocalTime,endLocalTime:input.endLocalTime,resourceKey,expectedDurationMinutes:duration};
 }
-function expandAvailabilityBatch(input) {
+export function expandAvailabilityBatch(input) {
   const command=normalizeAvailabilityBatch(input),slots=[],step=command.expectedDurationMinutes*60000;
   for(const day of command.localDates){
     const start=Date.parse(day+'T'+command.startLocalTime+':00+05:30'),end=Date.parse(day+'T'+command.endLocalTime+':00+05:30');

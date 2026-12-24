@@ -1,5 +1,5 @@
-import { AppointmentLifecycleError, appointmentId, normalizeAppointmentCommand, normalizeAppointmentPolicy, projectAvailabilityBatchReceipt } from './appointment-lifecycle.js';
-import {projectProviderAvailability} from './provider-availability.js';
+import { AppointmentLifecycleError, appointmentId, normalizeAppointmentCommand, normalizeAvailabilityBatch, normalizeAppointmentPolicy, projectAvailabilityBatchReceipt } from './appointment-lifecycle.js';
+import {projectProviderAvailability,projectProviderBatchProbe,normalizeProviderCalendarQuery,projectProviderCalendar} from './provider-availability.js';
 import {normalizeAppointmentNotifications} from './appointment-notifications.js';
 export { AppointmentLifecycleError } from './appointment-lifecycle.js';
 function endpoint(baseUrl) {
@@ -71,4 +71,18 @@ export function getAppointmentNotifications({baseUrl,accessToken,expectedUserId,
 export function getProviderAvailability(businessId,{baseUrl,accessToken,expectedUserId,signal,fetchImpl=fetch}={}){
  const id=appointmentId(businessId),url=endpoint(baseUrl);url.searchParams.set('view','availability');url.searchParams.set('businessId',id);
  return request(url,{method:'GET',headers:headers(accessToken,expectedUserId),credentials:accessToken?'omit':'same-origin',redirect:'error',signal,cache:'no-store'},fetchImpl).then(data=>projectProviderAvailability(data,id,expectedUserId));
+}
+
+// A read-only POST keeps the private resource/window details out of URL logs.
+// It cannot reach the command RPC when the exact query is present.
+export function probeProviderAvailabilityBatch(businessId,input,{baseUrl,accessToken,expectedUserId,signal,fetchImpl=fetch}={}){
+ const id=appointmentId(businessId),actor=appointmentId(expectedUserId),command=normalizeAvailabilityBatch(input),url=endpoint(baseUrl);
+ url.searchParams.set('view','availabilityBatch');url.searchParams.set('businessId',id);
+ return request(url,{method:'POST',headers:{...headers(accessToken,actor),'content-type':'application/json'},credentials:accessToken?'omit':'same-origin',redirect:'error',signal,cache:'no-store',body:JSON.stringify(command)},fetchImpl).then(data=>projectProviderBatchProbe(data,id,actor,command));
+}
+export function getProviderCalendar(businessId,input,{baseUrl,accessToken,expectedUserId,signal,fetchImpl=fetch}={}){
+ const id=appointmentId(businessId),query=normalizeProviderCalendarQuery(input),url=endpoint(baseUrl);
+ url.searchParams.set('view','availabilityCalendar');url.searchParams.set('businessId',id);url.searchParams.set('localDate',query.localDate);
+ for(const key of ['afterStart','afterId','slotId'])if(query[key]!==null)url.searchParams.set(key,query[key]);
+ return request(url,{method:'GET',headers:headers(accessToken,expectedUserId),credentials:accessToken?'omit':'same-origin',redirect:'error',signal,cache:'no-store'},fetchImpl).then(data=>projectProviderCalendar(data,id,expectedUserId,query));
 }

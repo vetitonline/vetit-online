@@ -45,12 +45,15 @@ history is not deleted.
 The web and native provider workspaces use one preview/confirmation controller.
 The private availability view returns only matching business/verified-account
 scope, service durations/eligibility and bounded slot metadata. No private
-customer or credential data is returned. Confirmation re-reads the complete
-scope; a successful write must match its receipt in another read. Unknown
+customer or credential data is returned. Confirmation uses a private read-only probe of the exact service, resource
+and requested windows over the full provider inventory; a successful write
+must match its receipt in another exact read. Unknown
 outcomes never auto-retry; reconciliation checks all requested windows and
-does not assert who created them if the response was lost. The workspace
-currently refuses batch publication beyond 200 future slots or incomplete
-service/slot reads; future pagination is needed for larger providers.
+does not assert who created them if the response was lost. The 200-slot summary is not a scheduling limit. A separate service-list
+truncation flag still makes an incomplete service list fail closed. A daily
+IST calendar supports 50-slot keyset pages and exact slot reads for closing,
+reopening and reconciliation, without depending on the summary. The same
+transactional conflict, waitlist and suspension protections remain in force.
 
 A deployment to the named Vetit Test environment, credential checks and
 physical-device acceptance remain pending; offline component harnesses exercise

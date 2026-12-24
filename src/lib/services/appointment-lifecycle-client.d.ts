@@ -22,3 +22,6 @@ export function sendAppointmentCommand(input: AppointmentCommand, options?: Opti
 export function getAppointmentNotifications(options:Options & {expectedUserId:string}):Promise<import("./appointment-notifications.js").AppointmentNotificationInbox>;
 
 export function getProviderAvailability(businessId:string,options?:Options):Promise<import('./provider-availability.js').ProviderAvailability>;
+
+export function probeProviderAvailabilityBatch(businessId:string,input:AvailabilityBatch,options:Options & {expectedUserId:string}):Promise<import('./provider-availability.js').ProviderBatchProbe>;
+export function getProviderCalendar(businessId:string,input:import('./provider-availability.js').ProviderCalendarQuery,options?:Options):Promise<import('./provider-availability.js').ProviderCalendarPage>;

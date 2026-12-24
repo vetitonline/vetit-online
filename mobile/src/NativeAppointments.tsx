@@ -42,8 +42,6 @@ export function NativeAppointments({session,apiBaseUrl,testApiOrigin,language='e
   {showAppointments&&state.bookings.map(b=><View key={b.id}><Text>{title(b.serviceId)}</Text><Text>{appointmentStatus(b.status,language)}</Text><Text>{appointmentTime(b.startsAt,language)} – {appointmentTime(b.endsAt,language)}</Text><Text>{formatWorkspaceMoney(b.priceMinor,b.currency,language)}</Text>
    {state.businessId&&providerBookingActions(b).map(kind=><View key={kind}>{button(actionCopy[kind],()=>{actions.current?.prepare(kind,b.id);})}</View>)}
   </View>)}
-  {!!state.slots.length&&<Text accessibilityRole="header">{copy.slots}</Text>}
-  {state.slots.map(s=><View key={s.id}><Text>{title(s.serviceId)}</Text><Text>{appointmentStatus(s.status,language)}</Text><Text>{appointmentTime(s.startsAt,language)} – {appointmentTime(s.endsAt,language)}</Text></View>)}
   {audience!=='customer'&&<NativeProviderSchedule session={session} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} view={state} getView={()=>liveView.current} refresh={()=>host.current?.refresh()??Promise.resolve()} bookingBusy={!['idle','success'].includes(action.phase)} onBusy={setScheduleBusy} language={language}/>}
   {showAppointments&&state.truncated&&<Text>{copy.partial}</Text>}
   {action.phase==='confirm'&&<View><Text accessibilityRole="header">{actionCopy.question}</Text><Text>{action.action&&actionCopy[action.action]}</Text>{state.bookings.filter(b=>b.id===action.bookingId).map(b=><Text key={b.id}>{title(b.serviceId)} · {appointmentTime(b.startsAt,language)}</Text>)}{action.action==='cancel'&&<Text>{actionCopy.warning}</Text>}{button(actionCopy.apply,()=>void actions.current?.confirm(),true)}{button(actionCopy.back,()=>actions.current?.cancel(),true)}</View>}
