@@ -6,6 +6,8 @@ import { formatPrice } from '../../lib/marketplace/featured-products';
 import { getSupabasePublicConfig } from '../../lib/supabase/config';
 import { sellerListingState, filterSellerProducts } from '../../lib/seller/workspace.js';
 import SellerReviewStatus from '../../components/seller/SellerReviewStatus.astro';
+import InventoryAdjustment from '../../components/seller/InventoryAdjustment.astro';
+import {allowTestInventoryActions} from '../../lib/seller/inventory-actions.js';
 import FulfilmentAction from '../../components/seller/FulfilmentAction.astro';
 import { allowTestFulfilmentActions } from '../../lib/seller/fulfilment-actions.js';
 import { readSellerOperations } from '../../lib/seller/operations.js';
@@ -32,6 +34,7 @@ const query = Astro.url.searchParams;
 const filters = {status:query.get('status') ?? '',business:query.get('business') ?? '',query:query.get('q')?.slice(0,160) ?? ''};
 const visibleProducts = filterSellerProducts(dashboard?.products ?? [],filters);
 const operations = dashboard?.user ? await readSellerOperations(dashboard.supabase, dashboard.memberships) : null;
+const inventoryActions = allowTestInventoryActions(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_INVENTORY_ACTIONS);
 const forwardActions = allowTestFulfilmentActions(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_FULFILMENT_ACTIONS);
 const variantNames = new Map((dashboard?.variants ?? []).map(variant => [variant.id, variant.seller_sku]));
 const businessNames = new Map((dashboard?.businesses ?? []).map(business => [business.id, business.display_name]));
@@ -80,9 +83,11 @@ const businessNames = new Map((dashboard?.businesses ?? []).map(business => [bus
       {operations && <section id="seller-operations" class="seller-panel">
         <h2>Inventory and fulfilment</h2>
         <h3>Recorded stock</h3>
+        {!inventoryActions && <p>Stock adjustments are not enabled in this environment.</p>}
         {operations.inventory.state === 'available' ? <>
           {operations.inventory.rows.length ? <ul>{operations.inventory.rows.map(row => <li>
-            {variantNames.get(row.product_variant_id) ?? 'Product variant'} · {businessNames.get(row.business_id) ?? 'Business'} · {row.stock_location ?? 'Default stock'} · {row.quantity_on_hand} on hand · {row.quantity_reserved} reserved
+            {variantNames.get(row.product_variant_id) ?? 'Product variant'} · {businessNames.get(row.business_id) ?? 'Business'} · {row.stock_location ?? 'Default stock'} · {row.quantity_on_hand} on hand · {row.quantity_reserved} reserved · {row.quantity_on_hand-row.quantity_reserved} unreserved
+            {inventoryActions && dashboard?.user && row.updated_at && <InventoryAdjustment row={{...row,business_name:businessNames.get(row.business_id)??null,seller_sku:variantNames.get(row.product_variant_id)??null}} actorId={dashboard.user.id} />}
           </li>)}</ul> : <p>No stock records are available for your businesses.</p>}
           {operations.inventory.more && <p>Showing the 25 most recently updated stock records.</p>}
         </> : <p>{operations.inventory.state === 'restricted' ? 'An operations role is required to see stock.' : 'Stock records could not be loaded.'}</p>}

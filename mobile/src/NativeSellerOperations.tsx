@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {AppState,Pressable,Text,View} from 'react-native';
 import {createNativeSellerOperations,type SellerOperationsState} from './seller-operations.js';
 import type {NativeModerationSession} from './moderation-session.js';
+import {NativeInventoryAdjustment} from './NativeInventoryAdjustment';
 import {NativeFulfilmentAction} from './NativeFulfilmentAction';
 import {orderStatusLabel} from '../../src/lib/marketplace/workspace-copy.js';
 
@@ -33,11 +34,13 @@ export function NativeSellerOperations({session,apiBaseUrl,testApiOrigin,languag
   {state.phase==='error'&&<Text accessibilityRole="alert">{c.error}</Text>}
   {state.phase==='ready'&&<>
    <Text accessibilityRole="header">{c.stock}</Text>
+   {!state.data.inventoryActions&&<Text>{language==='hi'?'इस वातावरण में स्टॉक बदलाव चालू नहीं हैं।':'Stock adjustments are not enabled in this environment.'}</Text>}
    {sectionMessage(state.data.inventory)&&<Text>{sectionMessage(state.data.inventory)}</Text>}
    {state.data.inventory.rows.map(row=><View key={row.id} style={{gap:4}}>
     <Text>{row.seller_sku??row.product_variant_id} · {row.business_name??row.business_id}</Text>
     <Text>{row.stock_location??c.defaultStock}</Text>
     <Text>{c.onHand}: {row.quantity_on_hand} · {c.reserved}: {row.quantity_reserved} · {c.available}: {row.quantity_on_hand-row.quantity_reserved}</Text>
+    {state.data.inventoryActions&&row.updated_at&&<NativeInventoryAdjustment key={row.id+row.updated_at+row.quantity_on_hand+':'+row.quantity_reserved} row={row} language={language} onConfirm={quantityOnHand=>void host.current?.adjustStock({reviewedRow:row,quantityOnHand})}/>}
    </View>)}
    {state.data.inventory.more&&<Text>{c.more}</Text>}
    <Text accessibilityRole="header">{c.orders}</Text>

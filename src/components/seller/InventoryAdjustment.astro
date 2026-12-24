@@ -1,0 +1,60 @@
+---
+import type {InventoryStockRow} from '../../lib/seller/operations-contract.js';
+interface Props { row:InventoryStockRow; actorId:string }
+const {row,actorId}=Astro.props;
+---
+{row.updated_at&&<details>
+ <summary>Adjust stock</summary>
+ <form data-stock-review data-stock={JSON.stringify(row)} data-actor={actorId} class="seller-business-form">
+  <label>New total on-hand quantity<input name="quantity" type="number" min={row.quantity_reserved} max="10000000" step="1" required value={row.quantity_on_hand}/></label>
+  <p>Reserved stock stays unchanged.</p>
+  <button type="button" data-review disabled>Review stock adjustment</button>
+  <div data-confirmation hidden>
+   <p data-summary></p><button type="submit" data-apply disabled>Apply stock adjustment</button>
+   <button type="button" data-back>Back to edit</button>
+  </div>
+  <p data-result role="status" aria-live="polite"></p>
+  <a href="/seller#seller-operations" data-refresh hidden>Reload and check stock</a>
+ </form>
+</details>}
+<script>
+ import {prepareInventoryReview,stockCountInput,reviewedInventory,verifiedInventoryOutcome,requestInventoryAdjustment,type InventoryReview} from '../../lib/seller/inventory-actions.js';
+ import {requestSellerOperations} from '../../lib/seller/operations-client.js';
+ import type {InventoryStockRow} from '../../lib/seller/operations-contract.js';
+ let busy=false;
+ const forms=Array.from(document.querySelectorAll<HTMLFormElement>('[data-stock-review]'));
+ for(const form of forms){
+  const row:InventoryStockRow=JSON.parse(form.dataset.stock??'null');
+  const input=form.elements.namedItem('quantity') as HTMLInputElement,review=form.querySelector<HTMLButtonElement>('[data-review]')!,apply=form.querySelector<HTMLButtonElement>('[data-apply]')!,back=form.querySelector<HTMLButtonElement>('[data-back]')!,panel=form.querySelector<HTMLElement>('[data-confirmation]')!,summary=form.querySelector<HTMLElement>('[data-summary]')!,result=form.querySelector<HTMLElement>('[data-result]')!,refresh=form.querySelector<HTMLAnchorElement>('[data-refresh]')!;
+  let command:InventoryReview|null=null;
+  function clear(){command=null;panel.hidden=true;apply.disabled=true;input.disabled=false;review.disabled=false;}
+  clear();
+  input.addEventListener('input',()=>{if(!busy)clear();});
+  back.addEventListener('click',()=>{if(!busy)clear();});
+  review.addEventListener('click',()=>{
+   if(busy)return;const count=stockCountInput(input.value);
+   try{if(count===null)throw Error();command=prepareInventoryReview(row,form.dataset.actor??'',count);
+    summary.textContent=`On hand: ${command.expectedOnHand} → ${command.quantityOnHand}. Reserved: ${command.expectedReserved}. New unreserved: ${command.quantityOnHand-command.expectedReserved}.`;panel.hidden=false;apply.disabled=false;review.disabled=true;input.disabled=true;result.textContent='';
+   }catch{result.textContent='Enter a changed whole-number quantity at or above reserved stock.';}
+  });
+  refresh.addEventListener('click',event=>{event.preventDefault();location.reload();});
+  form.addEventListener('submit',async event=>{
+   event.preventDefault();if(busy||!command||apply.disabled)return;const confirmed=command;busy=true;
+   for(const other of forms)other.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.disabled=true);
+   result.textContent='Checking and saving stock…';const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
+   try{
+    await Promise.race([(async()=>{
+     const opts={baseUrl:location.origin,expectedUserId:confirmed.expectedActorId,signal:controller.signal};
+     const before=await requestSellerOperations(opts);
+     if(controller.signal.aborted||!reviewedInventory(before,confirmed))throw Error('Stock changed.');
+     const receipt=await requestInventoryAdjustment(confirmed,opts);
+     if(controller.signal.aborted)throw Error('Interrupted.');
+     const after=await requestSellerOperations(opts);
+     if(controller.signal.aborted||!verifiedInventoryOutcome(after,confirmed,receipt))throw Error('Stock not verified.');
+    })(),new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('Timeout'));},15000);})]);
+    location.reload();
+   }catch{result.textContent='Stock change not confirmed. Reload and review current stock before another change.';refresh.hidden=false;}
+   finally{if(timer!==undefined)clearTimeout(timer);}
+  });
+ }
+</script>

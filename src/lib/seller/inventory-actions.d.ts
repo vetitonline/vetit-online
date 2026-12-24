@@ -1,0 +1,14 @@
+import type {InventoryStockRow} from './operations-contract.js';
+export type InventoryReview={stockId:string;businessId:string;productVariantId:string;stockLocation:string|null;expectedActorId:string;expectedOnHand:number;expectedReserved:number;expectedUpdatedAt:string;quantityOnHand:number;confirmed:true};
+export type InventoryReceipt={stockId:string;businessId:string;productVariantId:string;stockLocation:string|null;quantityOnHand:number;quantityReserved:number;updatedAt:string};
+export type InventoryRpcArgs={p_stock_id:string;p_business_id:string;p_variant_id:string;p_stock_location:string|null;p_expected_on_hand:number;p_expected_reserved:number;p_expected_updated_at:string;p_quantity_on_hand:number};
+export function allowTestInventoryActions(databaseUrl:string|undefined,flag:string|undefined):boolean;
+export function inventoryRevision(value:unknown):string|null;
+export function stockCountInput(value:string):number|null;
+export function normalizeInventoryReview(input:unknown):InventoryReview;
+export function prepareInventoryReview(row:InventoryStockRow,actor:string,quantityOnHand:number):InventoryReview;
+export function reviewedInventory(data:unknown,command:InventoryReview):boolean;
+export function normalizeInventoryReceipt(value:unknown,command:InventoryReview):InventoryReceipt;
+export function verifiedInventoryOutcome(data:unknown,command:InventoryReview,receipt:unknown):boolean;
+export function executeInventoryAdjustment(options:{input:unknown;actorId:string;enabled:boolean;invoke:(args:InventoryRpcArgs)=>Promise<{data:unknown;error:{code:string}|null}>}):Promise<{status:number;body:unknown}>;
+export function requestInventoryAdjustment(input:InventoryReview,options:{baseUrl:string;accessToken?:string;signal?:AbortSignal;fetchImpl?:typeof fetch}):Promise<InventoryReceipt>;

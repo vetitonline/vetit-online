@@ -30,7 +30,7 @@ test('native Test API accepts exactly the implemented signed client methods, nev
   ['GET','/api/appointments'],['GET','/api/appointments?view=notifications'],['GET','/api/appointments?view=availability&businessId='+id],['GET','/api/appointments?businessId='+id],
   ['POST','/api/appointments'],['POST','/api/buyer/appointments'],['POST','/api/checkout/quote'],
   ['GET','/api/seller/catalogue'],['POST','/api/seller/catalogue'],['GET','/api/seller/onboarding'],['POST','/api/seller/onboarding'],['GET','/api/seller/provider-setup'],['POST','/api/seller/provider-setup'],['GET','/api/seller/provider-activation'],['GET','/api/seller/provider-activation?view=queue'],['GET','/api/seller/provider-activation?view=case&request='+id],['POST','/api/seller/provider-activation'],['GET','/api/seller/provider-services'],['POST','/api/seller/provider-services'],['PATCH','/api/seller/provider-services'],['GET','/api/seller/operations'],
-  ['POST','/api/seller/fulfilments'],['POST','/api/catalog/assistant'],
+  ['POST','/api/seller/fulfilments'],['POST','/api/seller/inventory'],['POST','/api/catalog/assistant'],
  ];
  for(const [method,path] of routes){
   assert.equal(check(path,method,bearer),undefined,path);
@@ -40,12 +40,18 @@ test('native Test API accepts exactly the implemented signed client methods, nev
  }
  for(const [method,path] of [
   ['GET','/admin'],['POST','/api/auth/otp'],['GET','/login'],['GET','/api/admin/review-queue'],
-  ['POST','/api/seller/inventory'],['POST','/api/seller/product'],['POST','/api/seller/business'],['PATCH','/api/seller/onboarding'],['DELETE','/api/seller/onboarding'],['PATCH','/api/seller/provider-setup'],['DELETE','/api/seller/provider-setup'],['PATCH','/api/seller/provider-activation'],['DELETE','/api/seller/provider-activation'],['DELETE','/api/seller/provider-services'],
+  ['GET','/api/seller/inventory'],['PATCH','/api/seller/inventory'],['POST','/api/seller/product'],['POST','/api/seller/business'],['PATCH','/api/seller/onboarding'],['DELETE','/api/seller/onboarding'],['PATCH','/api/seller/provider-setup'],['DELETE','/api/seller/provider-setup'],['PATCH','/api/seller/provider-activation'],['DELETE','/api/seller/provider-activation'],['DELETE','/api/seller/provider-services'],
   ['DELETE','/api/buyer/addresses'],['DELETE','/api/buyer/cart?view=saved'],['POST','/api/buyer/cart'],
   ['GET','/api/buyer/cart?view=legacy'],['GET','/api/buyer/cart?view=saved&view=legacy'],
   ['POST','/api/buyer/orders'],['GET','/api/catalog/assistant'],['POST','/api/catalog'],
   ['GET','/api/seller/operations/extra'],['GET','/api/seller%2foperations'],['OPTIONS','/api/services']
  ])assert.equal(status(path,method,bearer),404,path);
+});
+
+test('inventory mutation is signed-only, exact path and rejects query-supplied scope',()=>{
+ assert.equal(status('/api/seller/inventory?businessId='+id,'POST',bearer),400);
+ assert.equal(status('/api/seller/inventory','POST',{}),401);
+ assert.equal(status('/api/seller/inventory/extra','POST',bearer),404);
 });
 
 test('only a single valid service ID makes appointment policy public; dashboard and notifications remain private',()=>{

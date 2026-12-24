@@ -47,3 +47,34 @@ and after the existing Test-only status request; the database RPC retains its
 existing transaction contract. No new permissions or outbound shipping calls.
 Run `npm run test:seller-fulfilment` (35 local checks) and the hosted Test/physical
 device acceptance gates above before enabling the existing flag.
+
+## Reviewed stock adjustment
+The existing-stock review form on web and the shared iOS/Android seller screen
+shows on-hand, reserved and unreserved quantities; it requires a changed whole
+number at or above the reservation and an explicit review before dispatch.
+Account-bound reads compare the full stock revision, seller/variant/location and
+reservation before requesting a mutation; a matched receipt and fresh readback
+are required before showing the verified outcome. Network errors, account
+changes and uncertain outcomes do not cause automatic retry.
+
+The new `supabase/test-project/seller-inventory-review.proposal.sql` is an
+**unapplied** Test candidate. It locks the active business, product and eligible
+membership, compares the exact existing stock row under lock and inserts the
+movement audit in the same transaction as the quantity change. The
+`VETIT_TEST_INVENTORY_ACTIONS` flag is false by default and requires the exact
+Test database origin. The former unreviewed HTTP inventory command is refused;
+the existing database RPC is not altered by this proposal. Before any enablement
+review remaining direct legacy RPC callers and permissions, and plan the
+approved transition for initial stock creation (not handled here).
+
+Run `npm run test:seller-inventory` (30 local checks, including 11 new checks)
+and `npm run test:seller-fulfilment` (35 regression checks). Focused strict
+TypeScript checks cover the extracted web form script, shared native seller
+screen and inventory component, and proposed RPC types. These tests exercise
+actual handlers/components with simulated auth, network and database
+responses; SQL checks are static. No PostgreSQL runtime was available. Before
+Test activation execute the proposal in an isolated restore, verify permission
+denials, stock bounds, audit rollback, concurrent reservation/adjustment and
+stale-revision conflicts, then run authenticated web and physical iOS/Android
+acceptance. Preserve the flag-off state until approved; no hosted database
+change, flag activation or deployment was performed.

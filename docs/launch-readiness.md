@@ -596,3 +596,22 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   Hosted RLS and populated Test fixtures, physical-device acceptance,
   carrier/payment integrations, and the full Astro build remain pending.
   No hosted write, migration, feature-flag activation, or deployment.
+
+### Seller stock review checkpoint
+- Web and native seller workspaces can review an absolute existing stock count
+  with reserved/unreserved quantities and explicit confirmation. The account,
+  business, variant, location, stock ID, quantity and exact timestamp are
+  checked before dispatch and the updated receipt against a fresh readback.
+  Unknown outcomes require refresh; no automatic repeat.
+- The new Test-only RPC candidate locks the relevant business/product,
+  membership and stock row, compares the reviewed count and timestamp, keeps
+  reservations unchanged, and records the movement atomically. The feature
+  capability defaults off; the earlier unreviewed HTTP mutation is refused.
+  Existing database RPC permissions and initial stock creation require separate
+  rollout review. No hosted SQL, flag change or deployment took place.
+- 30 focused local tests passed (11 new cases), covering API security, stale
+  reads, reserves, receipts, native and actual browser review handlers, and
+  static SQL assertions; 35 seller fulfilment regression checks passed.
+  Focused strict TypeScript checks passed. Full Astro build, database execution
+  in an isolated restore, authenticated Test acceptance, real-device acceptance,
+  and live payment/carrier integration remain outstanding.

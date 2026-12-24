@@ -3,12 +3,13 @@ import {normalizeSellerOperations} from '../../src/lib/seller/operations-contrac
 import {nextFulfilmentStatus,normalizeForwardFulfilment,requestForwardFulfilment} from '../../src/lib/seller/fulfilment-actions.js';
 
 import {requestSellerOperations as readSellerOperationsApi} from '../../src/lib/seller/operations-client.js';
+import {prepareInventoryReview,reviewedInventory,verifiedInventoryOutcome,requestInventoryAdjustment} from '../../src/lib/seller/inventory-actions.js';
 import {reviewedShipment,verifiedShipmentOutcome} from '../../src/lib/seller/packing-list.js';
 export async function requestSellerOperations(options){
  if(typeof options.accessToken!=='string'||!options.accessToken)throw Error('Invalid session');
  return readSellerOperationsApi(options);
 }
-export function createNativeSellerOperations({session,apiBaseUrl,testApiOrigin,render,read=requestSellerOperations,write=requestForwardFulfilment,readTimeoutMs=5000,writeTimeoutMs=8000}) {
+export function createNativeSellerOperations({session,apiBaseUrl,testApiOrigin,render,read=requestSellerOperations,write=requestForwardFulfilment,writeInventory=requestInventoryAdjustment,readTimeoutMs=5000,writeTimeoutMs=8000}) {
  let owner=session.snapshot()?.userId??null, epoch=0, disposed=false, controller, latest=null, busy=false;
  const invalidate=()=>{epoch++;controller?.abort();controller=undefined;latest=null;busy=false;};
  const clear=()=>{if(!disposed){invalidate();render({phase:'signin'});}};
@@ -59,26 +60,33 @@ export function createNativeSellerOperations({session,apiBaseUrl,testApiOrigin,r
   let command;
   try{command=normalizeForwardFulfilment({fulfilmentId,expectedActorId:owner,expectedStatus,nextStatus,carrier,trackingReference,confirmed:true});}
   catch{return;}
+  return runMutation(command,fresh=>reviewedShipment(fresh,row),write,fresh=>verifiedShipmentOutcome(fresh,row,command));
+ }
+ async function adjustStock({reviewedRow,quantityOnHand}){
+  if(disposed||busy||!owner||!latest?.inventoryActions)return;
+  let command;try{command=prepareInventoryReview(reviewedRow,owner,quantityOnHand);}catch{return;}
+  if(!reviewedInventory(latest,command))return;
+  return runMutation(command,fresh=>reviewedInventory(fresh,command),writeInventory,(fresh,receipt)=>verifiedInventoryOutcome(fresh,command,receipt));
+ }
+ async function runMutation(command,preflight,send,verify){
   invalidate();busy=true;
   const generation=epoch,initial=owner,current=new AbortController();controller=current;
   const valid=()=>!disposed&&epoch===generation&&owner===initial&&!current.signal.aborted;
   render({phase:'updating'});
   try{
    const fresh=await bounded(()=>readVerified(initial,current,valid),current,readTimeoutMs);
-   if(!valid()||!reviewedShipment(fresh,row))throw Error('Shipment allocation changed');
-   await bounded(async()=>{
+   if(!valid()||!preflight(fresh))throw Error('Reviewed record changed');
+   const receipt=await bounded(async()=>{
     const baseUrl=resolveMobileApiBase(apiBaseUrl,testApiOrigin);
     const auth=await session.getSession();
     if(!valid())throw Error('Session changed');
     if(auth.userId!==initial){clear();throw Error('Session changed');}
-    await write(command,{baseUrl,accessToken:auth.accessToken,signal:current.signal});
+    return send(command,{baseUrl,accessToken:auth.accessToken,signal:current.signal});
    },current,writeTimeoutMs);
    if(!valid())return;
    const value=await bounded(()=>readVerified(initial,current,valid),current,readTimeoutMs);
    if(!valid())return;
-   const confirmed=verifiedShipmentOutcome(value,row,command);
-   // No success unless the same allocated parcel and tracking are verified.
-   if(!confirmed)throw Error('Shipment not verified');
+   if(!verify(value,receipt))throw Error('Change not verified');
    latest=value;
    render({phase:'ready',data:latest});
   }catch{
@@ -87,5 +95,5 @@ export function createNativeSellerOperations({session,apiBaseUrl,testApiOrigin,r
    if(epoch===generation){busy=false;if(controller===current)controller=undefined;}
   }
  }
- return {load,advance,clear,dispose(){disposed=true;invalidate();unsubscribe();}};
+ return {load,advance,adjustStock,clear,dispose(){disposed=true;invalidate();unsubscribe();}};
 }
