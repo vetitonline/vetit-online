@@ -353,8 +353,11 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   picker; do not claim it is implemented. The browser can require sign-in.
 - Apply the forward-only Test photo proposal after the service-edit
   proposal and historical fixtures using the old reservation RPC. The
-  new wrapper removes its direct execute grant; existing storage RLS,
-  bucket restrictions and moderation evidence remain authoritative. File
+  new wrapper removes its direct execute grant. The database rehearsal
+  identified the older product-only restrictive Storage insert boundary: the
+  proposal retains its product predicate and adds the sole-owner, visible,
+  canonical private service reservation branch only. Existing update/delete
+  denial, bucket restrictions and moderation evidence remain authoritative. File
   signatures are type identification, not full decoding, sanitization
   or trusted image screening. Successful upload does not publish a service.
 - 140 focused regression tests passed; the final guarded mobile handoff

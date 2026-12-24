@@ -160,6 +160,10 @@ test('provider setup uses real atomic private profile/location creation on compo
   const insert=(actor,objectPath)=>as(actor,`insert into storage.objects(bucket_id,name,owner) values ('listing-images','${objectPath}','${actor}');`);
   await assert.rejects(insert(uid(2),path),/row-level security/i);
   await assert.rejects(insert(uid(1),`${bid(1)}/${listing}/${uid(299)}.png`),/row-level security/i);
+  assert.equal(await as(uid(1),`select public.can_upload_provider_service_photo_v1('${path}');`),'t');
+  assert.equal(await as(uid(2),`select public.can_upload_provider_service_photo_v1('${path}');`),'f');
+  assert.equal(await as(uid(1),`select public.can_upload_provider_service_photo_v1('${bid(1)}/${listing}/${uid(299)}.png');`),'f');
+  await assert.rejects(sql(`set role anon; select public.can_upload_provider_service_photo_v1('${path}');`),/permission denied/i);
   await insert(uid(1),path);
   const saved=await read();assert.equal(saved.images[0].uploaded,true);assert.notEqual(saved.revision,pending.revision);
   assert.equal(await as(uid(1),`select count(*) from storage.objects where name='${path}';`),'1');
@@ -169,6 +173,11 @@ test('provider setup uses real atomic private profile/location creation on compo
   for(let i=202;i<=205;i++)await reserve((await read()).revision,uid(i));
   const full=await read();assert.equal(full.images.length,5);assert.equal(full.images.filter(i=>i.uploaded).length,1);
   await assert.rejects(reserve(full.revision,uid(206)),/at most five images/i);
+  // Service slots never become editable bytes even if a permissive
+  // update/delete policy exists elsewhere in the storage configuration.
+  await as(uid(1),`update storage.objects set owner='${uid(2)}' where name='${path}';`);
+  await as(uid(1),`delete from storage.objects where name='${path}';`);
+  assert.equal(await sql(`select count(*) from storage.objects where name='${path}' and owner='${uid(1)}';`),'1');
   assert.equal((await read()).status,'draft');
   assert.equal(await sql(`select count(*) from public.listings where id='${listing}' and moderation_status='published';`),'0');
  });

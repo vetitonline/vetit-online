@@ -1,5 +1,5 @@
 -- TEST ONLY, after provider-service-edit-v1. Keep uploads private and reuse the
--- existing storage policies; never grant publication, replace bytes or cancel
+-- existing storage policies with a narrowly scoped service insert branch; never grant publication, replace bytes or cancel
 -- an uploaded object. A failed upload can resume its existing reservation.
 begin;
 create or replace function vetit_provider_services.photo_snapshot(p_business uuid,p_listing uuid)
@@ -73,6 +73,49 @@ returns jsonb language sql security invoker set search_path='' as $$
 $$;
 revoke all on function public.reserve_provider_service_photo_v1(uuid,uuid,text,uuid,text) from public,anon,authenticated,service_role;
 grant execute on function public.reserve_provider_service_photo_v1(uuid,uuid,text,uuid,text) to authenticated;
+-- The older product-only RESTRICTIVE storage insert policy is evaluated
+-- in addition to the service permissive policy. Preserve its product and
+-- other-bucket predicates exactly, and admit only the scoped service branch.
+-- The security-definer predicate exposes a boolean, never paths or rows.
+create or replace function public.can_upload_provider_service_photo_v1(p_path text)
+returns boolean language sql stable security definer set search_path='' as $$
+ select auth.uid() is not null
+ and exists(select 1 from auth.users where id=auth.uid())
+ and (select count(*) from public.business_memberships where profile_id=auth.uid() and member_role='owner')=1
+ and exists(
+  select 1 from public.listing_images i
+  join public.listings l on l.id=i.listing_id
+  join public.businesses b on b.id=l.business_id
+  join public.provider_profiles pp on pp.business_id=b.id
+  join public.business_memberships m on m.business_id=b.id
+  where i.storage_object_path=p_path and i.visibility_status='visible'
+   and public.seller_image_path_is_canonical(p_path,b.id,l.id)
+   and l.kind='service' and l.moderation_status='draft' and l.archived_at is null
+   and b.is_active and b.archived_at is null and b.country_code='IN'
+   and b.verification_status in ('pending','verified','rejected')
+   and pp.published_status in ('draft','published') and pp.credential_verification_status<>'rejected'
+   and m.profile_id=auth.uid() and m.member_role='owner' and m.membership_status='active'
+   and not exists(select 1 from vetit_moderation.cases c where c.subject_kind='service' and c.subject_id=l.id and c.is_current)
+ );
+$$;
+revoke all on function public.can_upload_provider_service_photo_v1(text) from public,anon,authenticated,service_role;
+grant execute on function public.can_upload_provider_service_photo_v1(text) to authenticated;
+
+alter policy "vetit listing image insert boundary" on storage.objects
+with check (
+  bucket_id <> 'listing-images' or exists (
+    select 1 from public.listing_images li
+    join public.listings l on l.id = li.listing_id
+    join public.businesses b on b.id = l.business_id
+    join public.business_memberships m on m.business_id = b.id
+    where li.storage_object_path = name and li.visibility_status = 'visible'
+      and public.seller_image_path_is_canonical(name, b.id, l.id)
+      and l.kind = 'product' and l.moderation_status in ('draft', 'rejected') and l.archived_at is null
+      and b.is_active and b.archived_at is null and m.profile_id = (select auth.uid())
+      and m.membership_status = 'active' and m.member_role in ('owner', 'admin', 'catalog_manager')
+  ) or public.can_upload_provider_service_photo_v1(name)
+);
+
 -- The wrapper runs the existing implementation under its owner. Direct legacy
 -- reservations would bypass the new revision and sole-provider restrictions.
 revoke execute on function public.reserve_seller_service_image(uuid,uuid,text) from public,anon,authenticated,service_role;
