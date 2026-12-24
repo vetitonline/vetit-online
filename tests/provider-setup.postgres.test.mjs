@@ -83,7 +83,25 @@ test('provider setup uses real atomic private profile/location creation on compo
   const otherLocation=await sql(`select id from public.provider_locations where business_id='${bid(6)}';`);
   const params=(business=bid(1),price=125050,loc=location,species=dog,title='Synthetic grooming session')=>`'${business}','${title}','Private grooming draft','${cat}',array['${species}'::uuid],${price},30,'${loc}','at_provider'`;
   const create=(actor,...args)=>as(actor,`select public.create_provider_service_draft_v1(${params(...args)});`).then(JSON.parse);
-  const [a,b]=await Promise.all([create(uid(1)),create(uid(1))]);
+  // Start a read-committed retry before either creation transaction. Its
+  // transaction timestamp is provably older than the committed active price.
+  // Reusing the draft must evaluate that price after acquiring the owner lock.
+  const {Client}=await import('pg');
+  const older=new Client({connectionString:connection,password:process.env.PGPASSWORD});
+  await older.connect();
+  let a,b;
+  try {
+   await older.query('begin');
+   await older.query('select now()');
+   [a,b]=await Promise.all([create(uid(1)),create(uid(1))]);
+   const age=await older.query('select valid_from>now() as newer from public.listing_prices where listing_id=$1 and status=$2',[a.listingId,'active']);
+   assert.equal(age.rows[0]?.newer,true);
+   await older.query('set role authenticated');
+   await older.query("select set_config('request.jwt.claim.sub',$1,true)",[uid(1)]);
+   const retry=await older.query("select public.create_provider_service_draft_v1("+params()+") as receipt");
+   assert.equal(retry.rows[0].receipt.outcome,'reused');assert.equal(retry.rows[0].receipt.listingId,a.listingId);
+   await older.query('commit');
+  } finally {await older.end();}
   assert.deepEqual([a.outcome,b.outcome].sort(),['created','reused']);assert.equal(a.listingId,b.listingId);
   assert.equal(a.amountMinor,125050);assert.equal(a.durationMinutes,30);assert.equal(a.status,'draft');assert.equal(a.appointmentRequired,true);
   const listing=a.listingId;

@@ -10,7 +10,7 @@ create or replace function vetit_provider_services.create_draft(
 ) returns jsonb language plpgsql security definer set search_path='' as $$
 declare actor uuid:=auth.uid(); b public.businesses%rowtype; l public.listings%rowtype;
  offering public.service_offerings%rowtype; price public.listing_prices%rowtype;
- species uuid[]; requested uuid[]; s uuid; outcome text:='created'; service_slug text;
+ species uuid[]; requested uuid[]; s uuid; outcome text:='created'; service_slug text; checked_at timestamptz;
  title_text text:=trim(coalesce(p_title,'')); description_text text:=trim(coalesce(p_description,''));
 begin
  if actor is null or not exists(select 1 from auth.users where id=actor) then raise exception 'Authentication required.' using errcode='42501';end if;
@@ -63,7 +63,10 @@ begin
  select * into l from public.listings where id=s;
  select * into offering from public.service_offerings where listing_id=s;
  select array_agg(species_id order by species_id) into species from public.listing_species where listing_id=s;
- select * into price from public.listing_prices where listing_id=s and market_code='IN' and currency_code='INR' and product_variant_id is null and status='active' and valid_from<=now() and (valid_to is null or valid_to>now());
+ -- A waiting transaction can start before the winning draft's price exists.
+ -- Evaluate price validity after serialization, not at transaction start.
+ checked_at:=clock_timestamp();
+ select * into price from public.listing_prices where listing_id=s and market_code='IN' and currency_code='INR' and product_variant_id is null and status='active' and valid_from<=checked_at and (valid_to is null or valid_to>checked_at);
  if l.business_id<>p_business or l.kind<>'service' or l.moderation_status<>'draft' or l.archived_at is not null
  or l.title is distinct from title_text or coalesce(l.description,'') is distinct from description_text or l.category_id is distinct from p_category
  or species is distinct from requested or offering.listing_id is null or offering.provider_location_id is distinct from p_location
