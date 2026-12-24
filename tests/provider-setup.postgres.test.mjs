@@ -242,4 +242,91 @@ test('provider setup uses real atomic private profile/location creation on compo
   assert.equal(await sql(`select count(*) from vetit_moderation.cases where subject_kind='service' and subject_id='${listing}';`),'2');
  });
 
+ await apply('test-project/development/provider-activation-v1.proposal.sql');
+ await t.test('provider activation requires owner consent, current trusted evidence and independent approval before service submission',async()=>{
+  const owner=uid(6),business=bid(6),reviewer=uid(9),sellerPolicy=uid(301),servicePolicy=uid(302),cat=uid(101),dog=uid(102);
+  const location=await sql(`select id from public.provider_locations where business_id='${business}';`);
+  const asReviewer=(source,actor=reviewer)=>sql(`set role authenticated; set request.jwt.claim.sub='${actor}'; set request.jwt.claims='{"app_metadata":{"vetit_admin":true,"vetit_reviewer":true}}'; ${source}`);
+  const ownerView=(actor=owner,b=business)=>as(actor,`select public.read_provider_activation_v1('${b}');`).then(JSON.parse);
+  const queue=(actor=reviewer)=>asReviewer('select public.read_provider_activation_queue_v1();',actor).then(JSON.parse);
+  const review=(id,actor=reviewer)=>asReviewer(`select public.read_provider_activation_case_v1('${id}');`,actor).then(JSON.parse);
+  const request=(revision,consent=true,actor=owner,loc=location)=>as(actor,`select public.request_provider_activation_v1('${business}','${loc}','${revision}',${consent});`).then(JSON.parse);
+  const decide=(c,action='approve',reason='',actor=reviewer)=>asReviewer(`select public.decide_provider_activation_v1('${c.requestId}','${c.decisionRevision}','${action}','${reason}');`,actor).then(JSON.parse);
+  const attest=(r,check,status='passed',expires="clock_timestamp()+interval '1 hour'")=>sql(`set role service_role; select public.attest_provider_activation_v1('${r.requestId}','${r.revision}','${check}','${status}','synthetic_ci',${expires});`).then(JSON.parse);
+  const anonCount=table=>sql(`set role anon; select count(*) from public.${table} where business_id='${business}';`);
+  const before=await ownerView();assert.equal(before.canRequest,false);assert.ok(before.blockers.includes('BUSINESS_NOT_VERIFIED'));assert.equal(before.details.locationId,location);
+  await assert.rejects(ownerView(uid(2)),/Active sole provider owner required/);
+  await assert.rejects(sql(`set role anon; select public.read_provider_activation_v1('${business}');`),/permission denied/i);
+  await assert.rejects(request(before.revision),/requirements are incomplete/);
+  // Existing approved service is not retroactively changed; that provider
+  // requires an explicit migration/review, rather than silent reactivation.
+  assert.ok((await ownerView(uid(1),bid(1))).blockers.includes('EXISTING_SERVICE_REVIEW_REQUIRED'));
+  await as(owner,`select public.moderation_open('seller','${business}');`);
+  const sellerStatus=()=>as(owner,`select public.moderation_status('seller','${business}');`).then(JSON.parse).then(r=>r.case);
+  const seller=await sellerStatus();
+  for(const [i,code] of ['content','legal'].entries())await sql(`set role service_role; select public.moderation_attest('${seller.caseId}','${seller.revision}','${sellerPolicy}','${code}','passed','synthetic_ci',clock_timestamp()+interval '1 hour','${uid(401+i)}');`);
+  for(const [i,action] of ['screen','approve'].entries()){const c=await sellerStatus();await asReviewer(`select public.moderation_decide('${c.caseId}',${c.version},'${action}','${uid(403+i)}',array[]::text[],'','');`);}
+  assert.equal(await sql(`select verification_status from public.businesses where id='${business}';`),'verified');
+  const eligible=await ownerView();assert.equal(eligible.canRequest,true);assert.deepEqual(eligible.blockers,[]);
+  await assert.rejects(request(eligible.revision,false),/Explicit publication consent required/);
+  await assert.rejects(request('0'.repeat(64)),/Provider review changed/);
+  await assert.rejects(request(eligible.revision,true,uid(2)),/Active sole provider owner required/);
+  await assert.rejects(request(eligible.revision,true,owner,uid(419)),/Provider review changed/);
+  assert.equal(await anonCount('provider_profiles'),'0');assert.equal(await anonCount('provider_locations'),'0');
+  await assert.rejects(as(owner,`update public.provider_locations set is_public=true where id='${location}';`),/permission denied/i);
+  await assert.rejects(sql(`set request.jwt.claim.sub='${reviewer}'; set request.jwt.claims='{"app_metadata":{"vetit_admin":true}}'; update public.provider_profiles set published_status='published',credential_verification_status='verified' where business_id='${business}';`),/Audited provider activation required/);
+  const draft=JSON.parse(await as(owner,`select public.create_provider_service_draft_v1('${business}','Synthetic gated service','Private','${cat}',array['${dog}'::uuid],23000,30,'${location}','at_provider');`));
+  const listing=draft.listingId;
+  const photos=JSON.parse(await as(owner,`select public.read_provider_service_photos_v1('${business}','${listing}');`))[0];
+  const photo=JSON.parse(await as(owner,`select public.reserve_provider_service_photo_v1('${business}','${listing}','${photos.revision}','${uid(420)}','png');`));
+  await as(owner,`insert into storage.objects(bucket_id,name,owner) values('listing-images','${photo.path}','${owner}');`);
+  const serviceView=()=>as(owner,`select public.read_provider_service_reviews_v1('${business}');`).then(JSON.parse).then(x=>x.find(s=>s.listingId===listing));
+  const submit=rev=>as(owner,`select public.change_provider_service_review_v1('${business}','${listing}','${rev}','submit_review');`).then(JSON.parse);
+  const blocked=await serviceView();assert.deepEqual(blocked.blockers,['PROVIDER_ACTIVATION_REQUIRED']);assert.equal(blocked.canSubmit,false);
+  await assert.rejects(submit(blocked.revision),/submission requirements are incomplete/i);
+  const [a,b]=await Promise.allSettled([request(eligible.revision),request(eligible.revision)]);
+  assert.equal([a,b].filter(x=>x.status==='fulfilled').length,1);
+  const first=(await ownerView()).request;assert.equal(first.state,'pending');assert.equal(first.canApprove,false);assert.equal(first.details.addressLine1,'Private street');
+  assert.equal((await queue()).items[0].requestId,first.requestId);assert.equal((await queue()).hasMore,false);
+  await assert.rejects(decide(first),/Trusted provider checks have not passed/);
+  await assert.rejects(as(owner,`select public.attest_provider_activation_v1('${first.requestId}','${first.revision}','credentials','passed','synthetic_ci',clock_timestamp()+interval '1 hour');`),/permission denied/i);
+  await sql(`insert into vetit_moderation.reviewers(profile_id,enabled) values('${owner}',true);`);
+  assert.equal((await queue(owner)).items.length,0);await assert.rejects(review(first.requestId,owner),/Independent reviewer access required/);
+  await assert.rejects(decide(first,'approve','',owner),/Self approval denied/);
+  await sql(`update vetit_moderation.reviewers set enabled=false where profile_id='${owner}';`);
+  await attest(first,'credentials');const changed=await review(first.requestId);assert.notEqual(changed.decisionRevision,first.decisionRevision);
+  await assert.rejects(decide(first,'reject','Outdated decision'),/Provider review changed/);
+  const rejected=await decide(changed,'reject','Clarify credential details');assert.equal(rejected.state,'rejected');assert.equal(rejected.reason,'Clarify credential details');
+  assert.equal(await anonCount('provider_locations'),'0');assert.equal((await ownerView()).canRequest,true);
+  const next=(await request((await ownerView()).revision)).request;assert.notEqual(next.requestId,first.requestId);assert.equal(next.checks.credentials.status,'missing');
+  await assert.rejects(attest(first,'location'),/Stale provider evidence/);
+  await assert.rejects(attest(next,'credentials','passed',"clock_timestamp()+interval '25 hours'"),/Invalid provider evidence/);
+  await attest(next,'credentials');await attest(next,'location');
+  await attest(next,'profile','passed',"clock_timestamp()+interval '1 second'");
+  await sql('select pg_sleep(1.1);');assert.equal((await review(next.requestId)).checks.profile.status,'expired');
+  await attest(next,'profile');
+  const passed=await review(next.requestId);assert.equal(passed.canApprove,true);
+  await attest(next,'credentials','failed');const failed=await review(next.requestId);assert.equal(failed.canApprove,false);
+  await assert.rejects(decide(passed),/Provider review changed/);await assert.rejects(decide(failed),/Trusted provider checks have not passed/);
+  await attest(next,'credentials');const ready=await review(next.requestId);assert.equal(ready.canApprove,true);
+  assert.equal(await anonCount('provider_profiles'),'0');assert.equal(await anonCount('provider_locations'),'0');
+  const approved=await decide(ready);assert.equal(approved.state,'approved');assert.equal(approved.canApprove,false);
+  const activated=await ownerView();assert.equal(activated.profileStatus,'published');assert.equal(activated.credentialStatus,'verified');assert.equal(activated.locationPublic,true);assert.equal(activated.canRequest,false);
+  assert.equal(await anonCount('provider_profiles'),'1');assert.equal(await anonCount('provider_locations'),'1');
+  assert.equal((await queue()).items.length,0);await assert.rejects(decide(ready),/Provider review changed/);
+  await assert.rejects(sql(`update vetit_provider_activation.evidence set status='passed' where request_id='${next.requestId}';`),/append-only/);
+  await assert.rejects(sql(`update public.provider_locations set address_line1='Unreviewed street' where id='${location}';`),/Public location content requires a new review/);
+  const allowed=await serviceView();assert.equal(allowed.canSubmit,true);assert.deepEqual(allowed.blockers,[]);
+  await assert.rejects(submit(blocked.revision),/Service review changed/);
+  const submitted=await submit(allowed.revision);assert.equal(submitted.review.status,'submitted');
+  assert.equal(await sql(`set role anon; select count(*) from public.listings where id='${listing}';`),'0');
+  // Suspension immediately removes the public location even before a flag cleanup.
+  await sql(`update public.provider_profiles set published_status='suspended' where business_id='${business}';`);
+  assert.equal(await anonCount('provider_profiles'),'0');assert.equal(await anonCount('provider_locations'),'0');
+  assert.equal(await sql(`select vetit_provider_activation.is_live('${business}','${location}');`),'f');
+  const service=JSON.parse(await as(owner,`select public.moderation_status('service','${listing}');`)).case;
+  // The previous service is now stale because the provider itself changed.
+  await assert.rejects(asReviewer(`select public.moderation_decide('${service.caseId}',${service.version},'approve','${uid(430)}',array[]::text[],'','');`),/changed|screening|activation/i);
+ });
+
 });

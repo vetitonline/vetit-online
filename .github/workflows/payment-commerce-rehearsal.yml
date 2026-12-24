@@ -72,6 +72,7 @@ on:
       - 'src/lib/seller/provider-service-review*'
       - 'src/pages/seller/service-review.astro'
       - 'supabase/test-project/development/provider-service-review-v1.proposal.sql'
+      - 'supabase/test-project/development/provider-activation-v1.proposal.sql'
       - 'src/pages/api/seller/service-photo.ts'
       - 'src/pages/seller/service-photos.astro'
       - 'tests/provider-service-photos.test.mjs'

@@ -1,4 +1,4 @@
-export type ServiceReviewBlocker='SELLER_NOT_VERIFIED'|'POLICY_UNAVAILABLE'|'PROHIBITED'|'SERVICE_DETAILS_REQUIRED'|'IMAGES_REQUIRED';
+export type ServiceReviewBlocker='SELLER_NOT_VERIFIED'|'PROVIDER_ACTIVATION_REQUIRED'|'POLICY_UNAVAILABLE'|'PROHIBITED'|'SERVICE_DETAILS_REQUIRED'|'IMAGES_REQUIRED';
 export type ServiceReview={listingId:string;title:string;status:'draft'|'submitted'|'published'|'rejected';revision:string|null;blockers:ServiceReviewBlocker[];canSubmit:boolean;canResume:boolean;caseId:string|null;caseState:'pending'|'screened'|'eligible'|'approved'|'rejected'|'corrections'|'escalated'|'blocked'|null;caseVersion:number|null;caseCurrent:boolean;caseReasons:string[];correction:string};
 export type ServiceReviewAction={action:'submit_review'|'resume_corrections';businessId:string;listingId:string;expectedRevision:string};
 export type ServiceReviewReceipt={apiVersion:1;action:ServiceReviewAction['action'];businessId:string;review:ServiceReview};

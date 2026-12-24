@@ -7,12 +7,12 @@ const revision=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const actions=['submit_review','resume_corrections'];
 const statuses=['draft','submitted','published','rejected'];
 const caseStates=['pending','screened','eligible','approved','rejected','corrections','escalated','blocked'];
-export const serviceReviewBlockers={SELLER_NOT_VERIFIED:'Complete business verification',POLICY_UNAVAILABLE:'Review policy is not configured',PROHIBITED:'This service category cannot be submitted',SERVICE_DETAILS_REQUIRED:'Complete eligible private service details',IMAGES_REQUIRED:'Upload all reserved photos (at least one)'};
+export const serviceReviewBlockers={SELLER_NOT_VERIFIED:'Complete business verification',PROVIDER_ACTIVATION_REQUIRED:'Complete provider activation and location review',POLICY_UNAVAILABLE:'Review policy is not configured',PROHIBITED:'This service category cannot be submitted',SERVICE_DETAILS_REQUIRED:'Complete eligible private service details',IMAGES_REQUIRED:'Upload all reserved photos (at least one)'};
 export const isServiceReviewAction=v=>object(v)&&Object.hasOwn(v,'action');
 export function projectServiceReview(v){
  if(!object(v)||!isSellerUuid(v.listingId)||typeof v.title!=='string'||v.title.length<1||v.title.length>160||!statuses.includes(v.status)
   ||!(v.revision===null||revision(v.revision))||typeof v.canSubmit!=='boolean'||typeof v.canResume!=='boolean'||typeof v.caseCurrent!=='boolean'
-  ||!Array.isArray(v.blockers)||v.blockers.length>5||new Set(v.blockers).size!==v.blockers.length||v.blockers.some(k=>!Object.hasOwn(serviceReviewBlockers,k))
+  ||!Array.isArray(v.blockers)||v.blockers.length>6||new Set(v.blockers).size!==v.blockers.length||v.blockers.some(k=>!Object.hasOwn(serviceReviewBlockers,k))
   ||!Array.isArray(v.caseReasons)||v.caseReasons.length>30||v.caseReasons.some(r=>typeof r!=='string'||!/^[A-Z][A-Z0-9_]{1,63}$/.test(r))||typeof v.correction!=='string'||v.correction.length>1000)fail();
  if(v.caseId===null){if(v.caseState!==null||v.caseVersion!==null||v.caseCurrent||v.correction||v.caseReasons.length)fail();}
  else if(!isSellerUuid(v.caseId)||!caseStates.includes(v.caseState)||!Number.isSafeInteger(v.caseVersion)||v.caseVersion<1||v.caseState!=='corrections'&&v.correction)fail();
