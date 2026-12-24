@@ -1,0 +1,35 @@
+# First physical-device acceptance — 25 December 2026 (proposed)
+ 
+Use both the existing iPhone and Android phones. Start when the owner is available; allow approximately 20–30 minutes for the initial read-only pass once the Test environment is ready. This is a test plan, not a test result or a release approval.
+
+## Before opening the apps
+
+- Confirm the current head of `codex/development-readiness-2026-10-21`, the laptop's sync monitor and the verified D: backup. Record the commit used by the Expo bundle and the commit used by the Test API. Do not reset or overwrite local work.
+- Run the existing `pnpm check:test-config` configuration check without exposing credentials. Configuration passing is not runtime verification. Confirm the device-reachable HTTPS native Test API, the isolated Supabase Test project `apfyfmokcynqiaxqvvxx`, and the approved protected website Test origin for explicit handoffs. Use the existing Test API origins and Test publishable key only; do not embed bypass secrets.
+- Verify the actual Test API revision and unauthenticated allowlist boundaries using the existing cross-device Auth runbook. Confirm that the build and API support the journeys being tested. If the API revision cannot be verified, perform only existing read-only smoke navigation against an independently verified Test configuration and record the mismatch; do not certify newer functionality. If isolation cannot be verified, stop.
+- Start a single current Expo Test bundle using the existing approved tunnel workflow, then open it on both phones. No new accounts or repeated setup are required. Do not clear device data or change Auth settings merely to make a test pass.
+
+## Session checklist
+
+| Journey | iPhone | Android | Evidence / expected behavior |
+| --- | --- | --- | --- |
+| Home | Pending | Pending | Single Vetit logo, readable images and touch targets; no duplicate branding. |
+| Tabs | Pending | Pending | Home, Shop, Services, Cart and Account respond natively; browser handoffs are explicit. |
+| Shop animal menu | Pending | Pending | All, Dogs, Cats, Aquarium fish, Cattle and Rabbits select and clear correctly; these exercise the five launch animal families. Try a category/subcategory and return to All. |
+| Catalogue | Pending | Pending | Search and browse do not trap navigation. If approved published fixtures exist, check a product detail, photo and price; otherwise record populated-catalogue acceptance as blocked, not passed. |
+| Services | Pending | Pending | Location/search and category filters are usable; if approved fixtures exist, inspect published provider details without booking. |
+| Cart | Pending | Pending | A fresh empty Test cart has an understandable empty state. If already populated, record that separately. No purchase, hold or payment. |
+| Account | Pending | Pending | Inspect signed-out account and back navigation. Native account sign-in/sign-out and identity isolation may be tested separately with an existing approved Test tester only after the Auth/runtime checks pass. Never capture codes, links or tokens. |
+| App lifecycle | Pending | Pending | Background/foreground, return navigation, safe signed-out/private presentation and no unexpected browser redirects. |
+
+Record the date, phone/OS, Expo bundle and API revisions, outcome (pass/fail/blocked/not run), and concise evidence for each step. Retest a failure only after identifying the cause. Use the existing Test seller/service fixtures when they have been approved; see [cross-device Auth and fixture plan](test-auth-cross-device.md). Do not create or publish fixtures during the read-only smoke. Do not perform actual orders, stock holds, provider booking mutations, charges or refunds until the required isolated database rehearsal and feature approvals are complete.
+
+## Optional automation
+
+The new fixture-free flow `mobile/.maestro/species-tabs-smoke.yml` uses the selected-option IDs to verify each launch animal family and the main tabs, without OTP, seller fixtures, orders or bookings. For a fresh empty Test cart, with Maestro and ADB already configured on a supported Android test device, use the existing Test tunnel URL:
+
+```sh
+maestro test -e EXPO_GO_APP_ID=host.exp.exponent -e VETIT_EXPO_URL=<existing-test-tunnel-url> mobile/.maestro/species-tabs-smoke.yml
+```
+
+For iOS automation use an appropriately configured macOS/iOS simulator environment; the physical iPhone session is manual. Existing catalogue/services flows require the corresponding live Test fixture readiness. The flow and its selectors have local contract coverage only; real device execution is pending.

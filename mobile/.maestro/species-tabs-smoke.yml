@@ -1,0 +1,103 @@
+# Read-only Test smoke; no fixture product, OTP, booking, payment or hosted write.
+appId: ${EXPO_GO_APP_ID}
+---
+- stopApp
+- openLink: ${VETIT_EXPO_URL}
+- runFlow:
+    when:
+      visible: 'Open in “Expo Go”?'
+    commands:
+      - tapOn: Open
+- extendedWaitUntil:
+    visible: 'Everything your pets & livestock need.'
+    timeout: 30000
+- tapOn:
+    id: tab-shop
+- extendedWaitUntil:
+    visible:
+      id: shop-animal-selected-all
+    timeout: 15000
+- tapOn:
+    id: shop-animal-selected-all
+- extendedWaitUntil:
+    visible:
+      id: shop-animal-option-dogs
+    timeout: 15000
+- tapOn:
+    id: shop-animal-option-dogs
+- scrollUntilVisible:
+    element:
+      id: shop-animal-selected-dogs
+    direction: UP
+- tapOn:
+    id: shop-animal-selected-dogs
+- scrollUntilVisible:
+    element:
+      id: shop-animal-option-cats
+    direction: DOWN
+- tapOn:
+    id: shop-animal-option-cats
+- scrollUntilVisible:
+    element:
+      id: shop-animal-selected-cats
+    direction: UP
+- tapOn:
+    id: shop-animal-selected-cats
+- scrollUntilVisible:
+    element:
+      id: shop-animal-option-fish
+    direction: DOWN
+- tapOn:
+    id: shop-animal-option-fish
+- scrollUntilVisible:
+    element:
+      id: shop-animal-selected-fish
+    direction: UP
+- tapOn:
+    id: shop-animal-selected-fish
+- scrollUntilVisible:
+    element:
+      id: shop-animal-option-cattle
+    direction: DOWN
+- tapOn:
+    id: shop-animal-option-cattle
+- scrollUntilVisible:
+    element:
+      id: shop-animal-selected-cattle
+    direction: UP
+- tapOn:
+    id: shop-animal-selected-cattle
+- scrollUntilVisible:
+    element:
+      id: shop-animal-option-rabbits
+    direction: DOWN
+- tapOn:
+    id: shop-animal-option-rabbits
+- scrollUntilVisible:
+    element:
+      id: shop-animal-selected-rabbits
+    direction: UP
+- tapOn:
+    id: shop-animal-selected-rabbits
+- scrollUntilVisible:
+    element:
+      id: shop-animal-option-all
+    direction: UP
+- tapOn:
+    id: shop-animal-option-all
+- scrollUntilVisible:
+    element:
+      id: shop-animal-selected-all
+    direction: UP
+- tapOn:
+    id: tab-services
+- assertVisible: Pet & vet services
+- tapOn:
+    id: tab-cart
+- assertVisible: Your cart is empty
+- tapOn:
+    id: tab-account
+- assertVisible: Your Vetit account
+- tapOn:
+    id: tab-home
+- assertVisible: Everything your pets & livestock need.

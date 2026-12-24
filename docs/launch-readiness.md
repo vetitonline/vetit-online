@@ -715,3 +715,33 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   payment-aware hold integration remain pending. The previously documented
   private database creation gate and environment flags remain closed. No hosted
   writes, activation, migration or deployment.
+
+### Bounded unpaid hold expiry rehearsal and first device acceptance
+- Added a private, explicit local-disposable PostgreSQL expiry worker and
+  operator launcher. It checks the exact scratch database and a loopback
+  or local socket server before mutations, refuses payment-binding
+  coexistence, drains at most four batches of 25, validates the gate
+  heartbeat in the same transaction and returns only committed aggregate
+  counts. Ambiguous commits require attention, not immediate replay.
+  The optional 30-second supervisor never overlaps its cycles, stops
+  on an uncertain/attention result in the launcher, and does not auto-start.
+  It does not activate the hold-creation gate or install a hosted scheduler.
+- `scripts/run-checkout-hold-expiry-rehearsal.mjs` is opt-in only
+  (`VETIT_HOLD_EXPIRY_REHEARSAL=1`, explicit disposable loopback port and
+  local user, `--once` or `--loop`). Use only after preparing the guarded
+  disposable SQL fixture and local pg driver; no hosted URL is accepted.
+  A bounded backlog remains non-ready until the private SQL gate confirms
+  a fresh successful drain. Real PostgreSQL execution, role and concurrent
+  integration, and payment-aware expiry remain launch prerequisites.
+- Added native stable selection IDs and the fixture-free
+  `mobile/.maestro/species-tabs-smoke.yml` for Dogs, Cats, Aquarium fish,
+  Cattle, Rabbits, All and the main native tabs. Prepared the
+  [first physical-device acceptance checklist](physical-device-acceptance-2026-12-25.md)
+  for the iPhone and Android, conditional on verified Test runtime and
+  current Expo bundle. Populated catalogue and services, actual Auth,
+  device rendering and physical interaction remain unverified.
+- `npm run test:checkout-hold-expiry` passed 23 focused local checks
+  (13 worker/launcher, two device-contract and eight existing hold-bridge
+  regressions). Mock database responses are not live database evidence.
+  No real PostgreSQL, Maestro, phone, hosted Test mutation, deployment,
+  scheduler activation, hold gate activation, or production change.

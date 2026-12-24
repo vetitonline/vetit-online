@@ -3,8 +3,9 @@ import {Pressable, StyleSheet, Text, View} from 'react-native';
 
 type Option = {slug: string; label: string};
 
-export function ShopSelectionMenu({label, options, selectedSlug, onSelect}: {
+export function ShopSelectionMenu({label, options, selectedSlug, onSelect, testID}: {
   label: string;
+  testID?: string;
   options: readonly Option[];
   selectedSlug?: string;
   onSelect: (slug: string) => void;
@@ -14,6 +15,7 @@ export function ShopSelectionMenu({label, options, selectedSlug, onSelect}: {
 
   return <View style={styles.menu}>
     <Pressable
+      testID={testID&&selected?testID+'-selected-'+(selected.slug||'all'):testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityValue={selected ? {text: selected.label} : undefined}
@@ -31,6 +33,7 @@ export function ShopSelectionMenu({label, options, selectedSlug, onSelect}: {
       const isSelected = option.slug === selectedSlug;
       return <Pressable
         key={option.slug}
+        testID={testID?testID+'-option-'+(option.slug||'all'):undefined}
         accessibilityRole="button"
         accessibilityState={{selected: isSelected}}
         style={[styles.row, styles.option, isSelected && styles.selected]}

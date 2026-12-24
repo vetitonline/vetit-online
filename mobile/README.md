@@ -58,3 +58,14 @@ Times are explicitly labelled Asia/Kolkata. English is the default; Hindi copy a
 Writes are never retried automatically. A conflict requires a fresh read and new confirmation. An uncertain outcome blocks further actions until a refreshed booking resolves it through its status and advanced revision. Cancellation explicitly warns that any refund needs review; no refund/charge command is generated. Account changes/backgrounding clear private action state and require fresh view data; backend revision checks remain necessary across remounts because there is no persistent native write journal. Missing/unapproved RPCs report unavailable. These controls neither activate a hosted SQL candidate nor grant provider permission.
 
 Run `pnpm test:native-appointments` for read coverage and `pnpm test:native-provider-appointments` for provider action plus affected read coverage. Actual browser, device and hosted-session results are recorded separately in the latest development/provider-action reports.
+
+## First physical-device smoke (proposed 25 December 2026)
+
+Use the [physical-device acceptance plan](../docs/physical-device-acceptance-2026-12-25.md).
+The fixture-free `.maestro/species-tabs-smoke.yml` uses stable animal selection
+and option test IDs to exercise the five launch families and All, and the
+native tabs. It requires a fresh Test cart and the current approved Expo
+Test bundle. This is navigation smoke, not populated-catalogue acceptance.
+Run the physical iPhone checks manually; on a supported configured Android
+device the flow can be run with Maestro. No hosted/device execution has been
+confirmed by the local contract test.
