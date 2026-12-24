@@ -38,7 +38,7 @@ test('cancellation requires explicit review, same customer/revision, fresh cance
  let value=data(),writes=0,finish;
  const f=setup({read:async opts=>{assert.equal(opts.expectedUserId,owner);return value;},send:async(cmd,opts)=>{
   writes++;assert.equal(opts.expectedUserId,owner);assert.deepEqual(cmd,{action:'cancel',bookingId:booking,expectedRevision:1,providerCancellation:false});
-  await new Promise(r=>{finish=r;});value={...value,bookings:[{...row,status:'cancelled',lifecycle_revision:2}]};return {bookingId:booking,status:'cancelled'};
+  await new Promise(r=>{finish=r;});value={...value,bookings:[{...row,status:'cancelled',appointment_slot_id:null,lifecycle_revision:2}]};return {bookingId:booking,status:'cancelled'};
  }});
  await f.controller.load();assert.equal(f.controller.prepare('cancel',other),false);assert.equal(f.controller.prepare('cancel',booking),true);assert.equal(writes,0);
  f.controller.cancel();await f.controller.confirm();assert.equal(writes,0);
@@ -54,7 +54,7 @@ test('stale revision or eligibility before dispatch blocks cancellation and expi
 test('waitlist leave and decline only report success after exact state readback',async()=>{
  for(const [act,key,target,final] of [['leaveWaitlist','waitlist',entry,'left'],['declineOffer','offers',offer,'declined']]){
   let value=data(),writes=0;
-  const f=setup({read:async()=>value,send:async command=>{writes++;assert.equal(command.action,act);value={...value,[key]:value[key].map(r=>({...r,status:final})),...(act==='declineOffer'?{waitlist:[{...w,status:'left'}]}:{})};return{status:final};}});
+  const f=setup({read:async()=>value,send:async command=>{writes++;assert.equal(command.action,act);value={...value,[key]:value[key].map(r=>({...r,status:final})),...(act==='declineOffer'?{waitlist:[{...w,status:'left'}]}:{offers:[{...o,status:'declined'}]})};return{status:final};}});
   await f.controller.load();f.controller.prepare(act,target);await f.controller.confirm();assert.equal(f.states.at(-1).verified,true);assert.equal(writes,1);f.controller.dispose();
  }
 });
@@ -73,7 +73,7 @@ test('lost cancellation receipt reconciles without repeat; unchanged readback st
  let value=data(),writes=0;const f=setup({read:async()=>value,send:async()=>{writes++;throw Error('Lost acknowledgement');}});
  await f.controller.load();f.controller.prepare('cancel',booking);await f.controller.confirm();assert.equal(f.states.at(-1).phase,'uncertain');
  await f.controller.load();assert.equal(f.states.at(-1).phase,'uncertain');assert.equal(f.controller.prepare('cancel',booking),false);
- value={...value,bookings:[{...row,status:'cancelled',lifecycle_revision:2}]};await f.controller.load();assert.equal(f.states.at(-1).verified,true);assert.equal(writes,1);f.controller.dispose();
+ value={...value,bookings:[{...row,status:'cancelled',appointment_slot_id:null,lifecycle_revision:2}]};await f.controller.load();assert.equal(f.states.at(-1).verified,true);assert.equal(writes,1);f.controller.dispose();
 });
 test('account switch or background clears a pending response and prevents old-account records restoring',async()=>{
  for(const mode of ['switch','background']){

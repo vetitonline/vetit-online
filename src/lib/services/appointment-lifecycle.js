@@ -1,3 +1,4 @@
+import {parseAppointmentTimestamp} from './appointment-slots.js';
 /** Shared command validation and policy previews. PostgreSQL remains authoritative. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RESOURCE_KEY = /^[a-zA-Z0-9_-]{1,80}$/;
@@ -161,7 +162,7 @@ export function normalizeAppointmentCommand(input) {
 /** Display-only estimate. Never used to authorize a mutation or execute a refund. */
 export function previewAppointmentCancellation({ policy, startsAt, now = Date.now(), capturedMinor = 0, providerCancellation = false }) {
   const rules = normalizeAppointmentPolicy(policy);
-  const start = Date.parse(timestamp(startsAt));
+  const start = parseAppointmentTimestamp(startsAt);
   if (!Number.isFinite(now) || !Number.isSafeInteger(capturedMinor) || capturedMinor < 0) throw new AppointmentLifecycleError('Cancellation preview is invalid.');
   const timely = now <= start - rules.noticeMinutes * 60000;
   const allowed = providerCancellation || (now < start && rules.allowCustomerCancellation && (timely || rules.allowLateCancellation));
@@ -169,7 +170,7 @@ export function previewAppointmentCancellation({ policy, startsAt, now = Date.no
   return { allowed, refundMinor: allowed ? Number(BigInt(capturedMinor) * BigInt(basisPoints) / 10000n) : 0, paymentAction: capturedMinor > 0 ? 'review_required' : 'none' };
 }
 export function previewAppointmentReschedule({ policy, startsAt, now = Date.now() }) {
-  const rules = normalizeAppointmentPolicy(policy), start = Date.parse(timestamp(startsAt));
+  const rules = normalizeAppointmentPolicy(policy), start = parseAppointmentTimestamp(startsAt);
   if (!Number.isFinite(now)) throw new AppointmentLifecycleError('Rescheduling preview is invalid.');
   return rules.allowReschedule && now < start && now <= start - rules.noticeMinutes * 60000;
 }

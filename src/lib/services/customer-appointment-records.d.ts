@@ -11,3 +11,9 @@ export function projectCustomerAppointments(data:unknown,owner:string):CustomerA
 export function prepareOfferReview(data:CustomerAppointmentData,offerId:string,now?:number):OfferReview;
 export function sameOfferReview(a:OfferReview,b:OfferReview):boolean;
 export function verifyOfferOutcome(data:CustomerAppointmentData,review:OfferReview,action:OfferAction,receipt?:{bookingId?:string;status?:string}|null):boolean;
+
+export type ExitAction='cancel'|'leaveWaitlist';
+export type ExitReview={action:'cancel';booking:CustomerBooking}|{action:'leaveWaitlist';entry:CustomerWaitlist;offer:CustomerOffer|null};
+export function prepareCustomerExitReview(data:CustomerAppointmentData,action:ExitAction,rowId:string,now?:number):ExitReview;
+export function sameCustomerExitReview(a:ExitReview,b:ExitReview):boolean;
+export function verifyCustomerExitOutcome(data:CustomerAppointmentData,review:ExitReview,receipt?:{bookingId?:string;status?:string}|null):boolean;

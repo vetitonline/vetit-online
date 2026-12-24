@@ -13,7 +13,7 @@ const offered={id:offer,entry_id:entry,slot_id:id(8),booking_id:null,customer_pr
 for(const platform of ['ios','android'])test(`Customer appointment cancellation is reviewed then verified in app on ${platform}`,async()=>{
  let value={bookings:[row],waitlist:[wait],offers:[offered],truncated:false},writes=0;
  const session={snapshot:()=>({userId:actor}),getSession:async()=>({userId:actor,accessToken:'synthetic'}),subscribe:()=>()=>{}};
- const modules={'../../src/lib/services/appointment-slots.js':appointmentSlots,'./customer-appointments.js':{customerAppointmentActions,createCustomerAppointments:options=>createCustomerAppointments({...options,read:async()=>value,send:async cmd=>{writes++;assert.equal(cmd.expectedRevision,1);value={...value,bookings:[{...row,status:'cancelled',lifecycle_revision:2}]};return{bookingId:booking,status:'cancelled'};}})}};
+ const modules={'../../src/lib/services/appointment-slots.js':appointmentSlots,'./customer-appointments.js':{customerAppointmentActions,createCustomerAppointments:options=>createCustomerAppointments({...options,read:async()=>value,send:async cmd=>{writes++;assert.equal(cmd.expectedRevision,1);value={...value,bookings:[{...row,status:'cancelled',appointment_slot_id:null,lifecycle_revision:2}]};return{bookingId:booking,status:'cancelled'};}})}};
  const ui=mountNativeComponent('NativeCustomerAppointments.tsx','NativeCustomerAppointments',{session,apiBaseUrl:origin,testApiOrigin:origin,language:'ta'},modules,{Platform:{OS:platform}});
  const settle=async()=>{for(let i=0;i<3;i++)await drainNativeTasks();ui.render();};
  await settle();assert.match(ui.text(),/Waiting-list offers/);assert.ok(ui.button('Accept offer'));assert.ok(ui.button('Leave waiting list'));
@@ -78,4 +78,17 @@ for(const platform of ['ios','android'])test(`Native customer reviews and verifi
  await settle();ui.button('Accept offer').props.onPress();ui.render();
  assert.match(ui.text(),/Accepting creates an appointment request/);assert.match(ui.text(),/Offer expires/);assert.equal(writes,0);
  ui.button('Confirm appointment change').props.onPress();await settle();assert.equal(writes,1);assert.match(ui.text(),/Change verified in refreshed records/);assert.match(ui.text(),new RegExp(newBooking));assert.equal(ui.button('Accept offer'),undefined);assert.deepEqual(ui.openedLinks,[]);ui.unmount();
+});
+
+for(const platform of ['ios','android'])test(`Native departure reviews and closes the held offer on ${platform}`,async()=>{
+ let value={bookings:[row],waitlist:[{...wait}],offers:[{...offered}],truncated:false},writes=0;
+ const session={snapshot:()=>({userId:actor}),getSession:async()=>({userId:actor,accessToken:'synthetic'}),subscribe:()=>()=>{}};
+ const modules={'../../src/lib/services/appointment-slots.js':appointmentSlots,'./customer-appointments.js':{customerAppointmentActions,createCustomerAppointments:options=>createCustomerAppointments({...options,read:async()=>value,send:async(cmd,opts)=>{
+  writes++;assert.equal(opts.expectedUserId,actor);assert.deepEqual(cmd,{action:'leaveWaitlist',entryId:entry});
+  value={...value,waitlist:[{...wait,status:'left'}],offers:[{...offered,status:'declined'}]};return{status:'left'};
+ }})}};
+ const ui=mountNativeComponent('NativeCustomerAppointments.tsx','NativeCustomerAppointments',{session,apiBaseUrl:origin,testApiOrigin:origin,language:'en'},modules,{Platform:{OS:platform}});
+ const settle=async()=>{for(let i=0;i<4;i++)await drainNativeTasks();ui.render();};
+ await settle();ui.button('Leave waiting list').props.onPress();ui.render();assert.match(ui.text(),/releases any held offer/);assert.equal(writes,0);ui.button('Confirm appointment change').props.onPress();await settle();
+ assert.equal(writes,1);assert.match(ui.text(),/Change verified in refreshed records/);assert.equal(ui.button('Accept offer'),undefined);assert.equal(ui.button('Leave waiting list'),undefined);assert.ok(ui.button('Cancel appointment'));assert.deepEqual(ui.openedLinks,[]);ui.unmount();
 });

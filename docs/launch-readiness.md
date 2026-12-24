@@ -500,3 +500,26 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   passed for the browser appointment script and both native customer screens.
   Hosted Test and physical-device acceptance remain pending. No migration,
   deployment, payment activation or production change is part of this work.
+
+### Customer cancellation and waiting-list departure review
+
+- Website customers now review cancellation under the saved policy, or
+  explicitly review leaving a waiting-list entry and releasing a held offer.
+  The shared review panel prevents concurrent appointment mutations and binds
+  each request to the verified account and reviewed record. Customer writes
+  no longer use the generic provider mutation path.
+- Cancellation succeeds only when the exact booking is cancelled, its
+  revision advances by one, original time/price/terms remain intact, and
+  its slot reference is released. Departure succeeds only when the exact
+  entry is left with no live or accepted linked offer; a reviewed held
+  offer must be declined or expired without a booking. Native uses the
+  same checks and explains the consequences before confirmation.
+- Saved-policy previews now accept valid PostgreSQL microsecond timestamps
+  consistently with the slot and readback contracts. Refunds and payment
+  voids still require separate review; no payment action is executed.
+- Automated local customer appointment suite: 78 passed, including eight
+  new tests covering both exit actions and simulated iOS/Android departure.
+  An additional 36 provider/appointment regression checks passed. Strict
+  TypeScript checks passed for the website script and native customer
+  screens. No hosted migration, deployment or physical-device acceptance
+  was performed in this checkpoint.

@@ -22,7 +22,7 @@
     "test:moderation-ui-compat": "node --test --test-isolation=none tests/native-component-compatibility.test.mjs",
     "test:seller-india": "node --test --test-isolation=none tests/seller-india-validation.test.mjs",
     "test:draft-locale": "node --test --test-isolation=none tests/seller-draft-recovery.test.mjs tests/indian-locale-fallback.test.mjs",
-    "test:customer-appointments": "node --test --test-isolation=none tests/appointment-client.test.mjs tests/customer-slot-calendar.test.mjs tests/customer-waitlist-browser.test.mjs tests/customer-offer-browser.test.mjs tests/customer-appointments.test.mjs tests/native-customer-appointments.test.mjs tests/service-booking.test.mjs tests/native-service-booking.test.mjs",
+    "test:customer-appointments": "node --test --test-isolation=none tests/appointment-client.test.mjs tests/customer-slot-calendar.test.mjs tests/customer-waitlist-browser.test.mjs tests/customer-offer-browser.test.mjs tests/customer-exit-browser.test.mjs tests/customer-appointments.test.mjs tests/native-customer-appointments.test.mjs tests/service-booking.test.mjs tests/native-service-booking.test.mjs",
     "test:native-appointments": "node --test --test-isolation=none tests/native-appointments.test.mjs",
     "test:native-provider-appointments": "node --test --test-isolation=none tests/native-provider-appointments.test.mjs tests/native-appointments.test.mjs",
     "test:seller-catalogue": "node --test --test-isolation=none tests/seller-catalogue.test.mjs tests/native-seller-catalogue.test.mjs tests/seller-image-management.test.mjs tests/seller-draft-recovery.test.mjs",

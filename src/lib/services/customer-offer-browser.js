@@ -1,5 +1,6 @@
 import {getAppointmentDashboard,sendAppointmentCommand} from './appointment-lifecycle-client.js';
 import {appointmentId,formatAppointmentAmount} from './appointment-lifecycle.js';
+import {describeCustomerExit} from './customer-exit-browser.js';
 import {projectCustomerAppointments,prepareOfferReview,sameOfferReview,verifyOfferOutcome} from './customer-appointment-records.js';
 
 /** Browser customer decision uses the same linked offer/entry/booking verifier
@@ -42,16 +43,16 @@ export function bindCustomerOfferDecision(panel,{externalBusy=()=>false,onReview
  let prepared=null,busy=false,blocked=false,controller=null,epoch=0,message='';
  function sync(){
   panel.hidden=!prepared&&!message;reviewPanel.hidden=!prepared;
-  heading.textContent=prepared?.action==='acceptOffer'?'Review acceptance':'Review decline';
-  details.textContent=prepared?summarizeOffer(prepared.review.offer):'';
-  consequence.textContent=prepared?.action==='acceptOffer'?'Accepting creates an appointment request under these terms; no payment is collected here.':'Declining releases the offered time and closes this waiting-list entry.';
-  confirm.textContent=prepared?.action==='acceptOffer'?'Confirm acceptance':'Confirm decline';
+  const description=prepared?(['cancel','leaveWaitlist'].includes(prepared.action)?describeCustomerExit(prepared.review):{heading:prepared.action==='acceptOffer'?'Review acceptance':'Review decline',details:summarizeOffer(prepared.review.offer),consequence:prepared.action==='acceptOffer'?'Accepting creates an appointment request under these terms; no payment is collected here.':'Declining releases the offered time and closes this waiting-list entry.',confirmLabel:prepared.action==='acceptOffer'?'Confirm acceptance':'Confirm decline'}):null;
+  heading.textContent=description?.heading??'';details.textContent=description?.details??'';consequence.textContent=description?.consequence??'';confirm.textContent=description?.confirmLabel??'Confirm decision';
   confirm.disabled=cancel.disabled=!prepared||busy||blocked||externalBusy();status.textContent=message;
  }
  function clear(){epoch++;controller?.abort();controller=null;prepared=null;busy=false;blocked=false;message='';onReview(false);sync();}
  function canOpen(){return !prepared&&!busy&&!blocked&&!externalBusy();}
  function open(value){
-  if(!canOpen()||!['acceptOffer','declineOffer'].includes(value.action)||!value.review?.offer)return false;
+  if(!canOpen()||!value||!value.review)return false;
+  const valid=['acceptOffer','declineOffer'].includes(value.action)?!!value.review.offer:value.action==='cancel'?value.review.action==='cancel'&&!!value.review.booking:value.action==='leaveWaitlist'&&value.review.action==='leaveWaitlist'&&!!value.review.entry;
+  if(!valid)return false;
   prepared=value;message='';onReview(true);sync();confirm.focus();return true;
  }
  cancel.addEventListener('click',()=>{if(cancel.disabled)return;prepared=null;message='';onReview(false);sync();});
@@ -62,8 +63,8 @@ export function bindCustomerOfferDecision(panel,{externalBusy=()=>false,onReview
   try{
    const result=await Promise.race([current.onConfirm(current.review,current.action,abort.signal),new Promise((_,reject)=>{timer=setTimeout(()=>{abort.abort();reject(Error('Offer decision timed out.'));},timeoutMs);})]);
    if(epoch!==serial)return;
-   blocked=true;message=result+' Refresh to review another offer.';
-  }catch(error){if(epoch!==serial)return;blocked=true;message=[400,401,403,404,409,415,422].includes(error?.status)?'Offer changed or could not be completed. Refresh and review again.':'Decision not confirmed. Refresh your appointment records before trying again.';}
+   blocked=true;message=result+(['acceptOffer','declineOffer'].includes(current.action)?' Refresh to review another offer.':' Refresh to manage another appointment.');
+  }catch(error){if(epoch!==serial)return;blocked=true;message=[400,401,403,404,409,415,422].includes(error?.status)?'Appointment or offer changed or could not be completed. Refresh and review again.':'Decision not confirmed. Refresh your appointment records before trying again.';}
   finally{clearTimeout(timer);if(epoch===serial){busy=false;prepared=null;controller=null;onReview(false);sync();}}
  });
  return{open,canOpen,isBlocked:()=>blocked,clear,sync};

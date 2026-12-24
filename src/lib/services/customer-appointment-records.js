@@ -1,4 +1,4 @@
-import {appointmentId,normalizeAppointmentPolicy} from './appointment-lifecycle.js';
+import {appointmentId,normalizeAppointmentPolicy,previewAppointmentCancellation} from './appointment-lifecycle.js';
 import {parseAppointmentTimestamp,sameAppointmentInstant} from './appointment-slots.js';
 
 const list=(value)=>{if(!Array.isArray(value)||value.length>200)throw Error('Invalid appointment records');return value;};
@@ -50,4 +50,43 @@ export function verifyOfferOutcome(data,review,action,receipt=null){
  if(action!=='acceptOffer'||next.status!=='accepted'||updated.status!=='accepted'||!next.bookingId||receipt&&receipt.bookingId!==next.bookingId)return false;
  const booking=data.bookings.find(b=>b.id===next.bookingId);
  return !!booking&&['requested','confirmed'].includes(booking.status)&&booking.serviceId===entry.serviceId&&booking.slotId===offer.slotId&&booking.priceMinor===offer.priceMinor&&booking.currency===offer.currency&&samePolicy(booking.policy,offer.policy)&&equivalent(booking,offer);
+}
+
+const sameBookingTerms=(a,b)=>!!a&&!!b&&a.id===b.id&&a.serviceId===b.serviceId&&a.priceMinor===b.priceMinor&&a.currency===b.currency&&samePolicy(a.policy,b.policy)&&equivalent(a,b);
+const exitChanged=()=>Object.assign(Error('Appointment or waiting-list entry changed. Refresh and review it again.'),{status:409});
+
+/** Review a cancellation against its saved policy or the exact active waiting
+ * entry and any held offer. No client-side refund or payment action. */
+export function prepareCustomerExitReview(data,action,rowId,now=Date.now()){
+ if(!data||data.truncated)throw exitChanged();
+ const id=appointmentId(rowId);
+ if(action==='cancel'){
+  const booking=data.bookings.find(b=>b.id===id);
+  if(!booking||!['requested','confirmed'].includes(booking.status)||!booking.policy||booking.revision>=2147483647||!previewAppointmentCancellation({policy:booking.policy,startsAt:booking.startsAt,now}).allowed)throw exitChanged();
+  return{action,booking};
+ }
+ if(action==='leaveWaitlist'){
+  const entry=data.waitlist.find(w=>w.id===id),offers=data.offers.filter(o=>o.entryId===id&&o.status==='offered');
+  if(!entry||!['waiting','offered'].includes(entry.status)||offers.length!==(entry.status==='offered'?1:0)||offers.some(o=>o.bookingId!==null))throw exitChanged();
+  return{action,entry,offer:offers[0]??null};
+ }
+ throw exitChanged();
+}
+export function sameCustomerExitReview(a,b){
+ if(!a||!b||a.action!==b.action)return false;
+ if(a.action==='cancel')return sameBookingTerms(a.booking,b.booking)&&a.booking.slotId===b.booking.slotId&&a.booking.status===b.booking.status&&a.booking.revision===b.booking.revision;
+ return sameEntry(a.entry,b.entry)&&a.entry.status===b.entry.status&&(!a.offer&&!b.offer||sameOffer(a.offer,b.offer)&&a.offer.status===b.offer.status&&a.offer.bookingId===b.offer.bookingId);
+}
+export function verifyCustomerExitOutcome(data,review,receipt=null){
+ if(!data||data.truncated||!review)return false;
+ if(review.action==='cancel'){
+  const {booking}=review,next=data.bookings.find(b=>b.id===booking.id);
+  return sameBookingTerms(booking,next)&&next.status==='cancelled'&&next.revision===booking.revision+1&&next.slotId===null&&(!receipt||receipt.bookingId===booking.id&&receipt.status==='cancelled');
+ }
+ if(review.action!=='leaveWaitlist')return false;
+ const next=data.waitlist.find(w=>w.id===review.entry.id),related=data.offers.filter(o=>o.entryId===review.entry.id);
+ if(!sameEntry(review.entry,next)||next.status!=='left'||related.some(o=>['offered','accepted'].includes(o.status))||receipt&&receipt.status!=='left')return false;
+ if(!review.offer)return true;
+ const closed=related.find(o=>o.id===review.offer.id);
+ return sameOffer(review.offer,closed)&&['declined','expired'].includes(closed.status)&&closed.bookingId===null;
 }

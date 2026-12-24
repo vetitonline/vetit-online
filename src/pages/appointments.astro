@@ -103,8 +103,9 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   import {bindCustomerSlotBrowser,submitReviewedCustomerBooking,submitReviewedCustomerReschedule} from '../lib/services/customer-slot-browser.js';
   import {bindCustomerWaitlist,submitReviewedCustomerWaitlist} from '../lib/services/customer-waitlist-browser.js';
   import {bindCustomerOfferDecision,submitReviewedOfferDecision} from '../lib/services/customer-offer-browser.js';
-  import {projectCustomerAppointments,prepareOfferReview} from '../lib/services/customer-appointment-records.js';
-  import type {OfferAction} from '../lib/services/customer-appointment-records.js';
+  import {submitReviewedCustomerExit} from '../lib/services/customer-exit-browser.js';
+  import {projectCustomerAppointments,prepareOfferReview,prepareCustomerExitReview} from '../lib/services/customer-appointment-records.js';
+  import type {OfferAction,ExitAction} from '../lib/services/customer-appointment-records.js';
   const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(`appointment-${id}`) as T;
   const status = el('status'), business = el<HTMLSelectElement>('business');
   const serviceId = new URLSearchParams(location.search).get('service');
@@ -142,7 +143,9 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   }
   async function mutate(command: AppointmentCommand) {
     if (busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen||offerOpen||offerLocked) return;
-    if (['cancel','reschedule'].includes(command.action) && !confirm(command.action === 'cancel' ? 'Cancel under the saved policy? Any refund requires review.' : 'Move to this slot, keeping the agreed service price?')) return;
+    // Customer actions must use their reviewed, account-bound controllers.
+    if(['reschedule','leaveWaitlist','acceptOffer','declineOffer','joinWaitlist','book'].includes(command.action)||command.action==='cancel'&&(!selectedBusiness||command.providerCancellation!==true))return;
+    if(command.action==='cancel'&&!confirm('Cancel as provider under the saved policy? Any refund requires review.'))return;
     activeRefresh?.abort();
     busy = true; status.textContent = 'Saving…'; syncAppointmentControls();planner.sync();calendar.sync();
     try { await sendAppointmentCommand(command); await refresh(); }
@@ -185,7 +188,25 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   function offerButton(parent:HTMLElement,label:string,action:OfferAction,offerId:string){
     const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('data-offer-action','');b.addEventListener('click',()=>reviewOffer(action,offerId));parent.append(b);
   }
+  function reviewExit(action:ExitAction,rowId:string){
+    if(busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen||offerOpen||offerLocked||selectedBusiness||!dashboard?.actorId)return;
+    const actorId=dashboard.actorId;
+    try{
+      const review=prepareCustomerExitReview(projectCustomerAppointments(dashboard,actorId),action,rowId);
+      if(offerDecision.open({review,action,onConfirm:async(confirmed,_decision,signal)=>{
+        if(busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen||selectedBusiness||!offerOpen)throw new Error('Another appointment change is in progress.');
+        busy=true;syncAppointmentControls();planner.sync();calendar.sync();
+        try{const result=await submitReviewedCustomerExit({actorId,review:confirmed,signal});if(signal.aborted)throw new Error('Decision not confirmed.');dashboard=result.dashboard;render(dashboard);return result.message;}
+        finally{busy=false;syncAppointmentControls();planner.sync();calendar.sync();}
+      }}))offerPanel.scrollIntoView({block:'start'});
+    }catch{status.textContent='This appointment or waiting-list entry changed. Refresh your appointments.';}
+  }
+  function exitButton(parent:HTMLElement,label:string,action:ExitAction,rowId:string){
+    const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('data-offer-action','');b.addEventListener('click',()=>reviewExit(action,rowId));parent.append(b);
+  }
   function render(data: AppointmentDashboard) {
+    let customerOfferRecords:ReturnType<typeof projectCustomerAppointments>|null=null;
+    if(!selectedBusiness&&data.actorId){try{customerOfferRecords=projectCustomerAppointments(data,data.actorId);}catch{/* no customer review controls for inconsistent data */}}
     const bookings = el('bookings'); bookings.replaceChildren(); if (!data.bookings.length) text(bookings,'No booking history found.');
     data.bookings.forEach(b => { const c = card(bookings); text(c,`${date(b.requested_start)} – ${date(b.requested_end)} · ${b.status}`); text(c,`Booking ${b.id} · Agreed price ${formatAppointmentAmount(b.price_minor,b.currency_code)}`);
       data.payments.filter(p => p.booking_id === b.id).forEach(p => text(c,`Payment: ${p.status} · ${formatAppointmentAmount(p.amount_minor,p.currency_code)}`));
@@ -196,7 +217,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
           const capturedMinor = data.payments.filter(p => p.booking_id === b.id && p.status === 'captured').reduce((sum,p) => sum + p.amount_minor,0);
           const preview = previewAppointmentCancellation({ policy:b.lifecycle_policy_snapshot, startsAt:b.requested_start, capturedMinor });
           text(c,`Cancellation refund estimate: ${formatAppointmentAmount(preview.refundMinor,b.currency_code)}. The server checks final eligibility.`);
-          if (preview.allowed) button(c,'Cancel appointment',{ action:'cancel', bookingId:b.id, expectedRevision:b.lifecycle_revision });
+          if(preview.allowed&&customerOfferRecords){try{prepareCustomerExitReview(customerOfferRecords,'cancel',b.id);exitButton(c,'Review cancellation','cancel',b.id);}catch{/* action unavailable */}}
           if (data.actorId&&b.appointment_slot_id&&previewAppointmentReschedule({ policy:b.lifecycle_policy_snapshot, startsAt:b.requested_start })) { const move = document.createElement('button'); move.type = 'button'; move.textContent = 'Find replacement times'; move.addEventListener('click',() => replacements(b)); c.append(move); }
         } else text(c,'This earlier booking has no structured policy. Contact the provider for changes.');
       }
@@ -208,9 +229,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
     });
     if (data.truncated) text(bookings,'Showing recent history only; earlier records remain in the ledger.');
     const offers = el('offers'); offers.replaceChildren();
-    data.waitlist.filter(w => ['waiting','offered'].includes(w.status)).forEach(w => { const c = card(offers); text(c,`${w.status} · ${date(w.starts_at)} – ${date(w.ends_at)}`); button(c,'Leave waiting list',{ action:'leaveWaitlist', entryId:w.id }); });
-    let customerOfferRecords:ReturnType<typeof projectCustomerAppointments>|null=null;
-    if(!selectedBusiness&&data.actorId){try{customerOfferRecords=projectCustomerAppointments(data,data.actorId);}catch{/* no review controls for inconsistent data */}}
+    data.waitlist.filter(w => ['waiting','offered'].includes(w.status)).forEach(w => { const c = card(offers); text(c,`${w.status} · ${date(w.starts_at)} – ${date(w.ends_at)}`); if(customerOfferRecords){try{prepareCustomerExitReview(customerOfferRecords,'leaveWaitlist',w.id);exitButton(c,'Review leaving waiting list','leaveWaitlist',w.id);}catch{/* action unavailable */}} });
     data.offers.filter(o => o.status === 'offered').forEach(o => { const c = card(offers); text(c,`Offered appointment: ${date(o.starts_at)} – ${date(o.ends_at)} · ${formatAppointmentAmount(o.price_minor,o.currency_code)}. Offer expires ${date(o.expires_at)}.`); text(c,`Saved terms: notice ${o.policy_snapshot.noticeMinutes} minutes; timely refund ${o.policy_snapshot.refundBasisPoints / 100}%; late refund ${o.policy_snapshot.lateRefundBasisPoints / 100}%. Customer cancellation ${o.policy_snapshot.allowCustomerCancellation ? 'allowed' : 'not allowed'}, late cancellation ${o.policy_snapshot.allowLateCancellation ? 'allowed' : 'not allowed'}, rescheduling ${o.policy_snapshot.allowReschedule ? 'allowed' : 'not allowed'}. Late charge terms: ${o.policy_snapshot.lateCancellationChargePermitted ? o.policy_snapshot.lateCancellationChargeDisclosure : 'No late charge authorized'}. Refunds require review.`); if(!selectedBusiness){try{if(!customerOfferRecords)throw new Error('Offer unavailable.');prepareOfferReview(customerOfferRecords,o.id);offerButton(c,'Review acceptance','acceptOffer',o.id);offerButton(c,'Review decline','declineOffer',o.id);}catch{text(c,'Offer expired or unavailable; refresh your appointments.');}} });
     if (!data.waitlist.some(w => ['waiting','offered'].includes(w.status)) && !data.offers.some(o => o.status === 'offered')) text(offers,'No active waiting-list entries or offers. / कोई सक्रिय प्रतीक्षा अनुरोध या प्रस्ताव नहीं है।');
     const notices = el('notifications'); notices.replaceChildren(); if (!data.notifications.length) text(notices,'No notifications recorded. / कोई सूचना दर्ज नहीं है।'); data.notifications.forEach(n => { const c = card(notices); text(c,`${date(n.created_at)} · ${n.event_type.replaceAll('_',' ')}`); if (!n.read_at) button(c,'Mark read',{ action:'readNotification', notificationId:n.id }); });
