@@ -4,7 +4,7 @@ import type { AppointmentCommand } from './appointment-lifecycle.js';
 import type { AppointmentDashboard } from './appointment-lifecycle-client.js';
 
 /** Separate from generated applied-schema types: these RPCs are proposal-only. */
-export async function callAppointmentLifecycle(client: SupabaseClient<Database>, name: 'appointment_lifecycle_command' | 'appointment_lifecycle_dashboard' | 'appointment_lifecycle_policy', args: { p_command: AppointmentCommand } | { p_business_id: string | null } | { p_service_listing_id: string }) {
+export async function callAppointmentLifecycle(client: SupabaseClient<Database>, name: 'appointment_lifecycle_command' | 'appointment_lifecycle_dashboard' | 'appointment_lifecycle_policy' | 'appointment_provider_availability', args: { p_command: AppointmentCommand } | { p_business_id: string | null } | { p_service_listing_id: string }) {
   const invoke = client.rpc.bind(client) as unknown as (name: string, args: object) => PromiseLike<{ data: AppointmentDashboard | Record<string, unknown> | null; error: { code: string; message: string } | null }>;
   return await invoke(name, args);
 }

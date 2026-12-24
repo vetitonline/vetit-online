@@ -6,6 +6,7 @@ import { authenticateApiRequest } from '../../lib/supabase/api-auth';
 import { isSameOriginMutation } from '../../lib/api/request-security.js';
 import { readJsonBody } from '../../lib/api/json-body.js';
 import { AppointmentLifecycleError, appointmentActorMatches, appointmentId, normalizeAppointmentCommand, projectAvailabilityBatchReceipt } from '../../lib/services/appointment-lifecycle.js';
+import {projectProviderAvailability} from '../../lib/services/provider-availability.js';
 import {projectAppointmentNotifications} from '../../lib/services/appointment-notifications.js';
 import { appointmentRpcStatus, callAppointmentLifecycle } from '../../lib/services/appointment-lifecycle-api';
 const json = (state: string, status: number, data?: unknown) => new Response(JSON.stringify({ apiVersion: 1, state, ...(data ? { data } : {}) }), {
@@ -33,6 +34,13 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
   try {
     const business = url.searchParams.get('businessId');
     const view=url.searchParams.get('view');
+    if(view==='availability'){
+      if(!business||url.searchParams.size!==2)return json('invalid_request',422);
+      const businessId=appointmentId(business);
+      const result=await callAppointmentLifecycle(auth.supabase,'appointment_provider_availability',{p_business_id:businessId});
+      if(result.error)return json('unavailable',appointmentRpcStatus(result.error.code));
+      return json('available',200,projectProviderAvailability(result.data,businessId,auth.user.id));
+    }
     if(view!==null&&(view!=='notifications'||business!==null))return json('invalid_request',422);
     if(view==='notifications'&&request.headers.get('x-vetit-expected-user')===null)return json('unauthorized',401);
     const result = await callAppointmentLifecycle(auth.supabase, 'appointment_lifecycle_dashboard', { p_business_id: business ? appointmentId(business) : null });

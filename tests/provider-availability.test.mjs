@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
+import * as providerAvailability from '../src/lib/services/provider-availability.js';
 import * as lifecycle from '../src/lib/services/appointment-lifecycle.js';
 import {sendAppointmentCommand} from '../src/lib/services/appointment-lifecycle-client.js';
 import * as security from '../src/lib/api/request-security.js';
@@ -30,7 +31,7 @@ test('actual appointment endpoint requires the current verified actor for batche
  '@supabase/supabase-js':{createClient:()=>({})},'../../lib/supabase/config':{getSupabasePublicConfig:()=>null},
  '../../lib/supabase/api-auth':{authenticateApiRequest:async()=>({state:'authenticated',user:{id:actor},supabase:{}})},
  '../../lib/api/request-security.js':security,'../../lib/api/json-body.js':jsonBody,'../../lib/services/appointment-lifecycle.js':lifecycle,
- '../../lib/services/appointment-notifications.js':notices,'../../lib/services/appointment-lifecycle-api':{appointmentRpcStatus:()=>422,callAppointmentLifecycle:async(_client,name,args)=>{calls.push({name,args});return{data:result,error:null};}}
+ '../../lib/services/appointment-notifications.js':notices,'../../lib/services/provider-availability.js':providerAvailability,'../../lib/services/appointment-lifecycle-api':{appointmentRpcStatus:()=>422,callAppointmentLifecycle:async(_client,name,args)=>{calls.push({name,args});return{data:result,error:null};}}
  });
  const post=(body,headers={})=>route.POST({request:new Request(origin+'/api/appointments',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json',...headers},body:JSON.stringify(body)}),cookies:{}});
  assert.equal((await post(batch)).status,401);assert.equal((await post(batch,{'x-vetit-expected-user':other})).status,401);

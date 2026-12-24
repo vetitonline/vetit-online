@@ -141,13 +141,14 @@ end;$$;
 -- and FIFO. Every new allocation path enters the same authoritative gate.
 create function vetit_appointments.guarded_command(p_command jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare action text:=p_command->>'action'; s uuid; b uuid; slot public.appointment_slots%rowtype; start_at timestamptz; end_at timestamptz;
+declare action text:=p_command->>'action'; s uuid; b uuid; target_slot uuid; slot public.appointment_slots%rowtype; start_at timestamptz; end_at timestamptz;
 begin
  if auth.uid() is null or not exists(select 1 from auth.users where id=auth.uid()) then raise exception 'Authentication required.' using errcode='42501';end if;
  if p_command is null or jsonb_typeof(p_command)<>'object' or action is null then raise exception 'Command required.' using errcode='22023';end if;
  if action in ('scheduleSlot','scheduleBatch','reopenSlot','joinWaitlist') then
   if action='reopenSlot' then
-   select * into slot from public.appointment_slots where id=(p_command->>'slotId')::uuid;
+   target_slot:=(p_command->>'slotId')::uuid;
+   select * into slot from public.appointment_slots where id=target_slot;
    s:=slot.service_listing_id;
   else s:=(p_command->>'serviceListingId')::uuid;end if;
   select business_id into b from public.listings where id=s and kind='service';
@@ -160,7 +161,7 @@ begin
    if coalesce(p_command->>'startsAt','') !~ '(Z|[+-][0-9]{2}:[0-9]{2})$' or coalesce(p_command->>'endsAt','') !~ '(Z|[+-][0-9]{2}:[0-9]{2})$' then raise exception 'Timezone is required.' using errcode='22023';end if;
    start_at:=(p_command->>'startsAt')::timestamptz;end_at:=(p_command->>'endsAt')::timestamptz;
   elsif action='reopenSlot' then
-   select * into slot from public.appointment_slots where id=slot.id and service_listing_id=s for update;
+   select * into slot from public.appointment_slots where id=target_slot and service_listing_id=s for update;
    if not found then raise exception 'Slot changed; refresh.' using errcode='40001';end if;
    start_at:=slot.starts_at;end_at:=slot.ends_at;
   else
@@ -196,4 +197,42 @@ grant execute on function vetit_appointments.guarded_command(jsonb) to authentic
 revoke all on function public.appointment_lifecycle_command(jsonb),public.book_my_appointment(uuid,text),public.appointment_lifecycle_policy(uuid) from public,anon,authenticated,service_role;
 grant execute on function public.appointment_lifecycle_command(jsonb),public.book_my_appointment(uuid,text) to authenticated;
 grant execute on function public.appointment_lifecycle_policy(uuid) to anon,authenticated;
+
+-- Private, bounded schedule projection for the cross-platform planner. Unlike
+-- booking history, the truncation flag covers every service and slot in scope.
+-- Re-read by exact business and auth actor before and after a batch write.
+create function vetit_appointments.provider_availability(p_business_id uuid)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare actor uuid:=auth.uid(); result jsonb;
+begin
+ if actor is null or not exists(select 1 from auth.users where id=actor) or p_business_id is null then
+  raise exception 'Authentication required.' using errcode='42501';
+ end if;
+ if not exists(select 1 from public.business_memberships m where m.business_id=p_business_id and m.profile_id=actor and m.member_role in ('owner','admin') and m.membership_status='active') then
+  raise exception 'Provider management is not permitted.' using errcode='42501';
+ end if;
+ with services as (
+  select l.id,l.title,so.duration_minutes,vetit_appointments.service_bookable(l.id) can_schedule
+  from public.listings l join public.service_offerings so on so.listing_id=l.id
+  where l.business_id=p_business_id and l.kind='service' and l.archived_at is null
+  order by l.title,l.id limit 201
+ ), slots as (
+  select s.id,s.service_listing_id,s.starts_at,s.ends_at,s.status,s.lifecycle_resource_key
+  from public.appointment_slots s join public.listings l on l.id=s.service_listing_id
+  where l.business_id=p_business_id and s.ends_at>now() and s.starts_at<=now()+interval '30 days'
+  order by s.starts_at,s.id limit 201
+ )
+ select jsonb_build_object('apiVersion',1,'actorId',actor,'businessId',p_business_id,
+  'services',coalesce((select jsonb_agg(jsonb_build_object('id',x.id,'title',x.title,'durationMinutes',x.duration_minutes,'canSchedule',x.can_schedule) order by x.title,x.id) from (select * from services limit 200) x),'[]'),
+  'slots',coalesce((select jsonb_agg(jsonb_build_object('id',x.id,'serviceId',x.service_listing_id,'startsAt',x.starts_at,'endsAt',x.ends_at,'status',x.status,'resourceKey',x.lifecycle_resource_key) order by x.starts_at,x.id) from (select * from slots limit 200) x),'[]'),
+  'truncated',(select count(*)>200 from services) or (select count(*)>200 from slots)
+ ) into result;
+ return result;
+end;$$;
+create function public.appointment_provider_availability(p_business_id uuid)
+returns jsonb language sql stable security invoker set search_path='' as $$
+ select vetit_appointments.provider_availability(p_business_id)
+$$;
+revoke all on function vetit_appointments.provider_availability(uuid),public.appointment_provider_availability(uuid) from public,anon,authenticated,service_role;
+grant execute on function vetit_appointments.provider_availability(uuid),public.appointment_provider_availability(uuid) to authenticated;
 commit;

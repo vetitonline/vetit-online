@@ -20,3 +20,5 @@ export function getAppointmentPolicy(serviceListingId: string, options?: Options
 export function sendAppointmentCommand(input: AvailabilityBatch, options: Options & {expectedUserId:string}): Promise<AvailabilityBatchReceipt>;
 export function sendAppointmentCommand(input: AppointmentCommand, options?: Options): Promise<{ bookingId?: string; entryId?: string; slotId?: string; status?: string }>;
 export function getAppointmentNotifications(options:Options & {expectedUserId:string}):Promise<import("./appointment-notifications.js").AppointmentNotificationInbox>;
+
+export function getProviderAvailability(businessId:string,options?:Options):Promise<import('./provider-availability.js').ProviderAvailability>;

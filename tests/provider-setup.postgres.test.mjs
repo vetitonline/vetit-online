@@ -306,6 +306,11 @@ test('provider setup uses real atomic private profile/location creation on compo
   const legacyListing=await sql("select id from public.listings where title='Additional draft corrected';");
   await assert.rejects(appointment(uid(1),batch(legacyListing,[day(2)])),/Verified provider and published service required/);
   await assert.rejects(appointment(owner,batch(listing,[day(2)])),/Verified provider and published service required/);
+  const availability=()=>as(owner,`select public.appointment_provider_availability('${business}');`).then(JSON.parse);
+  await assert.rejects(as(uid(2),`select public.appointment_provider_availability('${business}');`),/Provider management is not permitted/);
+  await assert.rejects(sql(`set role anon; select public.appointment_provider_availability('${business}');`),/permission denied/);
+  const draftSchedule=await availability();assert.equal(draftSchedule.actorId,owner);assert.equal(draftSchedule.businessId,business);assert.equal(draftSchedule.truncated,false);
+  assert.deepEqual(draftSchedule.services.find(s=>s.id===listing),{id:listing,title:'Synthetic gated service',durationMinutes:30,canSchedule:false});
   const serviceView=()=>as(owner,`select public.read_provider_service_reviews_v1('${business}');`).then(JSON.parse).then(x=>x.find(s=>s.listingId===listing));
   const submit=rev=>as(owner,`select public.change_provider_service_review_v1('${business}','${listing}','${rev}','submit_review');`).then(JSON.parse);
   const blocked=await serviceView();assert.deepEqual(blocked.blockers,['PROVIDER_ACTIVATION_REQUIRED']);assert.equal(blocked.canSubmit,false);
@@ -366,6 +371,10 @@ test('provider setup uses real atomic private profile/location creation on compo
   const slotCount=()=>sql(`select count(*) from public.appointment_slots where service_listing_id='${scheduleListing}';`).then(Number);
   const publicSlots=()=>sql(`set role anon; select count(*) from public.appointment_slots where service_listing_id='${scheduleListing}';`).then(Number);
   assert.equal((await quote()).priceMinor,31000);
+  const approvedAvailability=await availability();
+  assert.deepEqual(approvedAvailability.services.find(s=>s.id===scheduleListing),{id:scheduleListing,title:'Synthetic appointment service',durationMinutes:30,canSchedule:true});
+  assert.equal(approvedAvailability.slots.length,0);assert.equal(approvedAvailability.truncated,false);
+
   await assert.rejects(appointment(uid(2),batch(scheduleListing,[day(2)])),/Provider management is not permitted/);
   await assert.rejects(sql(`set role anon; select public.appointment_lifecycle_command('${JSON.stringify(batch(scheduleListing,[day(2)]))}'::jsonb);`),/permission denied/);
   await assert.rejects(as(owner,`select vetit_appointments.command('${JSON.stringify(batch(scheduleListing,[day(2)]))}'::jsonb);`),/permission denied/);
@@ -398,6 +407,10 @@ test('provider setup uses real atomic private profile/location creation on compo
   assert.equal(publishedBatch.count,8);assert.equal(publishedBatch.timezone,'Asia/Kolkata');assert.equal(publishedBatch.slots.length,8);
   assert.equal(new Date(publishedBatch.slots[0].startsAt).toISOString(),instant(day(4),'09:00'));
   assert.equal(await slotCount(),9);assert.equal(await publicSlots(),8);
+  const batchReadback=await availability();
+  assert.deepEqual(batchReadback.slots.filter(s=>publishedBatch.slots.some(x=>x.slotId===s.id)).map(s=>s.id),publishedBatch.slots.map(x=>x.slotId));
+  assert.ok(batchReadback.slots.every(s=>Object.keys(s).sort().join(',')==='endsAt,id,resourceKey,serviceId,startsAt,status'));
+
   const offerId=await sql(`select id from vetit_appointments.offers where entry_id='${wait.entryId}' and status='offered';`);
   assert.ok(offerId);assert.equal(publishedBatch.slots.filter(x=>x.status==='held').length,1);
   const available=publishedBatch.slots.filter(x=>x.status==='available');
@@ -408,6 +421,9 @@ test('provider setup uses real atomic private profile/location creation on compo
   assert.equal(await sql(`select status from public.appointment_slots where id='${available[1].slotId}';`),'available');
   await appointment(owner,{action:'blockSlot',slotId:conflict.slotId});
   assert.equal(await sql(`select status from public.appointment_slots where id='${conflict.slotId}';`),'cancelled');
+  const reopened=await appointment(owner,{action:'reopenSlot',slotId:conflict.slotId});assert.equal(reopened.status,'available');
+  await appointment(owner,{action:'blockSlot',slotId:conflict.slotId});
+
   // Suspension immediately removes the public location even before a flag cleanup.
   await sql(`update public.provider_profiles set published_status='suspended' where business_id='${business}';`);
   assert.equal(await anonCount('provider_profiles'),'0');assert.equal(await anonCount('provider_locations'),'0');
@@ -415,6 +431,9 @@ test('provider setup uses real atomic private profile/location creation on compo
   // A suspension immediately hides public policy and availability and rejects
   // new allocations, including held offers and the original booking RPC.
   assert.equal(await publicSlots(),0);await assert.rejects(quote(),/Service policy is unavailable/);
+  const suspendedAvailability=await availability();assert.equal(suspendedAvailability.services.find(s=>s.id===scheduleListing).canSchedule,false);
+  assert.equal(suspendedAvailability.slots.length,9); // owner history stays available
+
   await assert.rejects(appointment(owner,batch(scheduleListing,[day(7)])),/Verified provider and published service required/);
   await assert.rejects(appointment(owner,{action:'reopenSlot',slotId:conflict.slotId}),/Verified provider and published service required/);
   await assert.rejects(appointment(uid(4),{action:'book',slotId:available[1].slotId}),/Verified provider and published service required/);
@@ -429,6 +448,11 @@ test('provider setup uses real atomic private profile/location creation on compo
   const service=JSON.parse(await as(owner,`select public.moderation_status('service','${listing}');`)).case;
   // The previous service is now stale because the provider itself changed.
   await assert.rejects(asReviewer(`select public.moderation_decide('${service.caseId}',${service.version},'approve','${uid(430)}',array[]::text[],'','');`),/changed|screening|activation/i);
+  // The bounded projection must disclose truncation instead of silently dropping
+  // records; the planner refuses a new batch in this incomplete view.
+  await sql(`insert into public.appointment_slots(service_listing_id,starts_at,ends_at,lifecycle_resource_key) select '${scheduleListing}','${instant(day(10),'09:00')}','${instant(day(10),'09:30')}','cap_'||i from generate_series(1,201) i;`);
+  const capped=await availability();assert.equal(capped.truncated,true);assert.equal(capped.slots.length,200);
+
  });
 
 });

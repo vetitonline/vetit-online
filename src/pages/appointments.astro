@@ -26,10 +26,21 @@ const returnPath = Astro.url.pathname + Astro.url.search;
         <label><input type="checkbox" name="lateCancellationChargePermitted" /> Late cancellation charge is permitted under the provider's agreed terms</label>
         <label>Late charge disclosure<input name="lateCancellationChargeDisclosure" maxlength="500" placeholder="Explain any retained amount before booking" /></label><p>Charges and refunds remain review-only; this page collects no cancellation charge.</p><button>Save policy</button>
       </form>
-      <form id="appointment-schedule"><h3>Publish a slot</h3><label>Service<select name="serviceListingId" class="appointment-service-select" required></select></label>
-        <label>Resource key<input name="resourceKey" value="default" pattern="[a-zA-Z0-9_-]{1,80}" maxlength="80" required /></label>
-        <p>Use the same key for services sharing a clinician, groomer, room or daycare place. Each resource allows one simultaneous appointment.</p>
-        <label>Start<input name="startsAt" type="datetime-local" required /></label><label>End<input name="endsAt" type="datetime-local" required /></label><p>Times use this device’s timezone. Slots may last up to 24 hours.</p><button>Publish slot</button>
+      <form id="appointment-schedule"><h3>Publish appointment availability</h3>
+        <p>India standard time (IST). Choose a range within the next 30 days, up to 14 calendar days and 100 slots per batch.</p>
+        <p data-batch-ready></p>
+        <fieldset data-batch-fields disabled>
+          <label>Approved service<select name="serviceListingId" required><option value="">Choose an approved service</option></select></label>
+          <div class="availability-fields"><label>First date<input name="firstDate" type="date" required /></label><label>Last date<input name="lastDate" type="date" required /></label></div>
+          <fieldset><legend>Days to include</legend><div class="availability-weekdays">{[[1,'Mon'],[2,'Tue'],[3,'Wed'],[4,'Thu'],[5,'Fri'],[6,'Sat'],[0,'Sun']].map(([value,label])=><label><input name="weekday" type="checkbox" value={String(value)} checked /> {label}</label>)}</div></fieldset>
+          <div class="availability-fields"><label>Start time (IST)<input name="startLocalTime" type="time" value="09:00" required /></label><label>End time (IST)<input name="endLocalTime" type="time" value="17:00" required /></label></div>
+          <label>Resource key<input name="resourceKey" value="default" pattern="[a-zA-Z0-9_-]{1,80}" maxlength="80" required /></label>
+          <p>Use the same key for services sharing a clinician, groomer, room or daycare place. Each resource allows one simultaneous appointment.</p>
+          <button type="submit">Review availability</button>
+        </fieldset>
+        <div data-batch-review hidden><h4>Confirm new availability</h4><p data-batch-summary></p><p>All reviewed slots are saved together or none are. Waiting-list offers may hold some slots.</p><button data-batch-confirm type="button">Publish all reviewed slots</button><button data-batch-cancel type="button">Keep schedule unchanged</button></div>
+        <p data-batch-status role="status" aria-live="polite"></p>
+        <button data-batch-check type="button" hidden>Check current availability</button><button data-batch-refresh type="button" hidden>Refresh availability</button>
       </form><div id="appointment-provider-slots"></div>
     </div>
   </section>
@@ -42,6 +53,11 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   .appointment-workspace label { display: block; margin: .7rem 0; }
   .appointment-workspace input, .appointment-workspace select { padding: .5rem; max-width: 100%; }
   .appointment-workspace button { margin: .4rem; padding: .6rem; }
+  .availability-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:.75rem; }
+  .availability-weekdays { display:flex; flex-wrap:wrap; gap:.7rem; }
+  #appointment-schedule fieldset { border:0; padding:0; min-width:0; }
+  #appointment-schedule fieldset fieldset { border:1px solid #d8dcd9; padding:.5rem; border-radius:8px; }
+  #appointment-schedule [data-batch-review] { padding:1rem; border:1px solid #b6cbb9; background:#f4f8f4; border-radius:8px; }
   .appointment-workspace [hidden] { display:none!important; }
 </style>
 <script>
@@ -49,6 +65,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   import type { AppointmentDashboard, Booking } from '../lib/services/appointment-lifecycle-client.js';
   import { INITIAL_APPOINTMENT_POLICY, previewAppointmentCancellation, previewAppointmentReschedule, formatAppointmentAmount } from '../lib/services/appointment-lifecycle.js';
   import type { AppointmentCommand } from '../lib/services/appointment-lifecycle.js';
+  import {bindProviderAvailabilityForm} from '../lib/services/provider-availability-browser.js';
   import { requestAppointmentSlots } from '../lib/services/appointment-client.js';
   const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(`appointment-${id}`) as T;
   const status = el('status'), business = el<HTMLSelectElement>('business');
@@ -56,8 +73,15 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   const accountSection = ['#appointment-notifications', '#appointment-provider'].find(hash => hash === location.hash);
   if (accountSection) el<HTMLAnchorElement>('signin').href = `/login?next=${encodeURIComponent(location.pathname + location.search + accountSection)}`;
   let revealAccountSection = Boolean(accountSection);
-  let selectedBusiness = new URLSearchParams(location.search).get('business') || '', dashboard: AppointmentDashboard | null = null, busy = false;
+  let selectedBusiness = new URLSearchParams(location.search).get('business') || '', dashboard: AppointmentDashboard | null = null, busy = false, batchBusy = false;
   let activeRefresh: AbortController | null = null;
+  const batchForm=el<HTMLFormElement>('schedule');
+  function syncAppointmentControls() {
+    document.querySelectorAll<HTMLButtonElement>('.appointment-workspace button').forEach(b => { if(!batchForm.contains(b)) b.disabled=busy||batchBusy; });
+    business.disabled=busy||batchBusy;
+  }
+  const planner=bindProviderAvailabilityForm(batchForm,{externalBusy:()=>busy,onBusy:value=>{batchBusy=value;syncAppointmentControls();},onVerified:()=>{void refresh();}});
+
   const date = (value: string) => new Date(value).toLocaleString();
   function text(parent: HTMLElement, value: string) { const p = document.createElement('p'); p.textContent = value; parent.append(p); }
   function card(parent: HTMLElement) { const c = document.createElement('article'); parent.append(c); return c; }
@@ -72,13 +96,13 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   }
   function localIso(value: FormDataEntryValue | null) { const d = new Date(String(value)); if (!Number.isFinite(d.getTime())) throw new Error('Choose a valid time.'); return d.toISOString(); }
   async function mutate(command: AppointmentCommand) {
-    if (busy) return;
+    if (busy||batchBusy) return;
     if (['cancel','reschedule'].includes(command.action) && !confirm(command.action === 'cancel' ? 'Cancel under the saved policy? Any refund requires review.' : 'Move to this slot, keeping the agreed service price?')) return;
     activeRefresh?.abort();
-    busy = true; status.textContent = 'Saving…'; document.querySelectorAll<HTMLButtonElement>('.appointment-workspace button').forEach(b => b.disabled = true);
+    busy = true; status.textContent = 'Saving…'; syncAppointmentControls();planner.sync();
     try { await sendAppointmentCommand(command); await refresh(); }
     catch (e) { status.textContent = e instanceof Error ? e.message : 'Appointment change failed.'; }
-    finally { busy = false; document.querySelectorAll<HTMLButtonElement>('.appointment-workspace button').forEach(b => b.disabled = false); }
+    finally { busy = false; syncAppointmentControls();planner.sync(); }
   }
   async function replacements(parent: HTMLElement, booking: Booking) {
     const list = card(parent);
@@ -115,7 +139,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
     if (!data.waitlist.some(w => ['waiting','offered'].includes(w.status)) && !data.offers.some(o => o.status === 'offered')) text(offers,'No active waiting-list entries or offers. / कोई सक्रिय प्रतीक्षा अनुरोध या प्रस्ताव नहीं है।');
     const notices = el('notifications'); notices.replaceChildren(); if (!data.notifications.length) text(notices,'No notifications recorded. / कोई सूचना दर्ज नहीं है।'); data.notifications.forEach(n => { const c = card(notices); text(c,`${date(n.created_at)} · ${n.event_type.replaceAll('_',' ')}`); if (!n.read_at) button(c,'Mark read',{ action:'readNotification', notificationId:n.id }); });
     el('provider').hidden = !data.providerBusinesses.length; business.replaceChildren(new Option('My customer appointments','')); data.providerBusinesses.forEach(b => business.add(new Option(b.display_name,b.id))); business.value = selectedBusiness;
-    el('provider-controls').hidden = !selectedBusiness;
+    el('provider-controls').hidden = !selectedBusiness; planner.setScope(selectedBusiness&&data.providerBusinesses.some(b=>b.id===selectedBusiness)?selectedBusiness:null);
     document.querySelectorAll<HTMLSelectElement>('.appointment-service-select').forEach(s => { s.replaceChildren(new Option('Choose service','')); data.services.forEach(service => s.add(new Option(service.title,service.id))); });
     const slots = el('provider-slots'); slots.replaceChildren(); data.slots.forEach(s => { const c = card(slots); text(c,`${date(s.starts_at)} – ${date(s.ends_at)} · ${s.lifecycle_resource_key} · ${s.status}`); if (['available','held'].includes(s.status)) button(c,'Block slot',{ action:'blockSlot', slotId:s.id }); if (s.status === 'cancelled') button(c,'Reopen slot',{ action:'reopenSlot', slotId:s.id }); });
   }
@@ -128,14 +152,14 @@ const returnPath = Astro.url.pathname + Astro.url.search;
       } catch { if (controller.signal.aborted) return; status.textContent = 'History loaded. This service is not ready for lifecycle booking yet.'; } }
     } catch (e) {
       if (controller.signal.aborted) return;
-      dashboard = null; ['customer','provider','booking'].forEach(id => el(id).hidden = true);
+      dashboard = null; planner.clear(); ['customer','provider','booking'].forEach(id => el(id).hidden = true);
       ['bookings','offers','notifications','provider-slots'].forEach(id => el(id).replaceChildren());
       document.querySelectorAll<HTMLSelectElement>('.appointment-service-select').forEach(s => s.replaceChildren());
       el<HTMLFormElement>('policy').reset(); business.replaceChildren(new Option('My customer appointments',''));
       status.textContent = e instanceof Error ? e.message : 'Appointment management is unavailable.';
     }
   }
-  el('refresh').addEventListener('click',() => { if (!busy) void refresh(); }); business.addEventListener('change',() => { if (!busy) { selectedBusiness = business.value; void refresh(); } });
+  el('refresh').addEventListener('click',() => { if (!busy&&!batchBusy) void refresh(); }); business.addEventListener('change',() => { if (!busy&&!batchBusy) { selectedBusiness = business.value; planner.clear(); void refresh(); } });
   el<HTMLFormElement>('waitlist').addEventListener('submit',e => { e.preventDefault(); if (!serviceId) return; try { const f = new FormData(e.currentTarget as HTMLFormElement); void mutate({ action:'joinWaitlist', serviceListingId:serviceId, startsAt:localIso(f.get('startsAt')), endsAt:localIso(f.get('endsAt')) }); } catch { status.textContent = 'Choose a valid waiting-list window.'; } });
   const policyForm = el<HTMLFormElement>('policy');
   policyForm.querySelector<HTMLSelectElement>('[name=serviceListingId]')!.addEventListener('change', e => { const id = (e.target as HTMLSelectElement).value, saved = dashboard?.policies.find(p => p.service_listing_id === id)?.policy ?? INITIAL_APPOINTMENT_POLICY; policyForm.reset(); policyForm.querySelector<HTMLSelectElement>('[name=serviceListingId]')!.value = id;
@@ -145,6 +169,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
     policyForm.querySelector<HTMLInputElement>('[name=lateCancellationChargeDisclosure]')!.value = saved.lateCancellationChargeDisclosure;
   });
   policyForm.addEventListener('submit',e => { e.preventDefault(); const f = new FormData(policyForm); void mutate({ action:'setPolicy', serviceListingId:String(f.get('serviceListingId')), policy:{ allowCustomerCancellation:f.has('allowCustomerCancellation'), allowReschedule:f.has('allowReschedule'), allowLateCancellation:f.has('allowLateCancellation'), noticeMinutes:Number(f.get('noticeMinutes')), refundBasisPoints:Math.round(Number(f.get('refundPercent')) * 100), lateRefundBasisPoints:Math.round(Number(f.get('lateRefundPercent')) * 100), offerExpiryMinutes:Number(f.get('offerExpiryMinutes')), lateCancellationChargePermitted:f.has('lateCancellationChargePermitted'), lateCancellationChargeDisclosure:String(f.get('lateCancellationChargeDisclosure') || '') } }); });
-  el<HTMLFormElement>('schedule').addEventListener('submit',e => { e.preventDefault(); const f = new FormData(e.currentTarget as HTMLFormElement); try { void mutate({ action:'scheduleSlot', serviceListingId:String(f.get('serviceListingId')), resourceKey:String(f.get('resourceKey')), startsAt:localIso(f.get('startsAt')), endsAt:localIso(f.get('endsAt')) }); } catch { status.textContent = 'Choose valid schedule times.'; } });
+  window.addEventListener('pagehide',()=>planner.clear());
+  window.addEventListener('pageshow',event=>{if(event.persisted)void refresh();});
   void refresh();
 </script></body></html>

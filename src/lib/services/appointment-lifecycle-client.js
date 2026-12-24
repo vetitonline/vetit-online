@@ -1,4 +1,5 @@
 import { AppointmentLifecycleError, appointmentId, normalizeAppointmentCommand, normalizeAppointmentPolicy, projectAvailabilityBatchReceipt } from './appointment-lifecycle.js';
+import {projectProviderAvailability} from './provider-availability.js';
 import {normalizeAppointmentNotifications} from './appointment-notifications.js';
 export { AppointmentLifecycleError } from './appointment-lifecycle.js';
 function endpoint(baseUrl) {
@@ -65,4 +66,9 @@ export function getAppointmentNotifications({baseUrl,accessToken,expectedUserId,
  const expected=appointmentId(expectedUserId);
  const url=endpoint(baseUrl);url.searchParams.set('view','notifications');
  return request(url,{method:'GET',headers:headers(accessToken,expected),credentials:accessToken?'omit':'same-origin',redirect:'error',signal,cache:'no-store'},fetchImpl).then(data=>normalizeAppointmentNotifications(data));
+}
+
+export function getProviderAvailability(businessId,{baseUrl,accessToken,expectedUserId,signal,fetchImpl=fetch}={}){
+ const id=appointmentId(businessId),url=endpoint(baseUrl);url.searchParams.set('view','availability');url.searchParams.set('businessId',id);
+ return request(url,{method:'GET',headers:headers(accessToken,expectedUserId),credentials:accessToken?'omit':'same-origin',redirect:'error',signal,cache:'no-store'},fetchImpl).then(data=>projectProviderAvailability(data,id,expectedUserId));
 }

@@ -42,6 +42,16 @@ before the new stricter gate is adopted in a hosted environment; no legacy
 rows are automatically migrated or approved. Existing scheduled/booking
 history is not deleted.
 
-Next, connect the reviewed batch planner and availability readback to the
-web provider schedule and native apps. A deployment to the named Vetit Test
-environment, credential checks and physical-device acceptance remain pending.
+The web and native provider workspaces use one preview/confirmation controller.
+The private availability view returns only matching business/verified-account
+scope, service durations/eligibility and bounded slot metadata. No private
+customer or credential data is returned. Confirmation re-reads the complete
+scope; a successful write must match its receipt in another read. Unknown
+outcomes never auto-retry; reconciliation checks all requested windows and
+does not assert who created them if the response was lost. The workspace
+currently refuses batch publication beyond 200 future slots or incomplete
+service/slot reads; future pagination is needed for larger providers.
+
+A deployment to the named Vetit Test environment, credential checks and
+physical-device acceptance remain pending; offline component harnesses exercise
+actual event handlers, not physical layout or device behavior.

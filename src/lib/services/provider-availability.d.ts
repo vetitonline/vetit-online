@@ -1,0 +1,11 @@
+import type {AvailabilityBatch,AvailabilityBatchReceipt} from './appointment-lifecycle.js';
+export type ProviderAvailability={apiVersion:1;actorId:string;businessId:string;services:Array<{id:string;title:string;durationMinutes:number|null;canSchedule:boolean}>;slots:Array<{id:string;serviceId:string;startsAt:string;endsAt:string;status:string;resourceKey:string}>;truncated:boolean};
+export type BatchInput={serviceListingId:string;firstDate:string;lastDate:string;weekdays:number[];startLocalTime:string;endLocalTime:string;resourceKey:string};
+export type BatchPlan={command:AvailabilityBatch;timezone:'Asia/Kolkata';count:number;slots:Array<{startsAt:string;endsAt:string}>;title:string};
+export type BatchState={phase:'idle'|'loading'|'ready'|'invalid'|'confirm'|'saving'|'uncertain'|'rejected'|'success'|'error';context:ProviderAvailability|null;plan:BatchPlan|null;message:string;count:number};
+export function projectProviderAvailability(data:unknown,businessId:string,expectedActorId?:string):ProviderAvailability;
+export function indiaDate(now?:number):string;
+export function availabilityDates(first:string,last:string,weekdays?:number[]):string[];
+export function prepareProviderBatch(context:ProviderAvailability,input:BatchInput,now?:number):BatchPlan;
+export function summarizeProviderBatch(plan:BatchPlan):string;
+export function createProviderBatchPlanner(options:{read:(businessId:string,actorId:string|undefined,signal:AbortSignal)=>Promise<ProviderAvailability>;send:(command:AvailabilityBatch,actorId:string,signal:AbortSignal)=>Promise<AvailabilityBatchReceipt>;render:(state:BatchState)=>void;now?:()=>number;timeoutMs?:number}):{load:(businessId:string,actorId?:string)=>Promise<void>;prepare:(input:BatchInput)=>boolean;confirm:()=>Promise<void>;cancel:()=>void;reconcile:()=>Promise<void>;clear:()=>void;snapshot:()=>BatchState;isBusy:()=>boolean;dispose:()=>void};

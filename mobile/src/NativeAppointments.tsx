@@ -48,7 +48,7 @@ export function NativeAppointments({session,apiBaseUrl,testApiOrigin,language='e
   {showAppointments&&state.truncated&&<Text>{copy.partial}</Text>}
   {action.phase==='confirm'&&<View><Text accessibilityRole="header">{actionCopy.question}</Text><Text>{action.action&&actionCopy[action.action]}</Text>{state.bookings.filter(b=>b.id===action.bookingId).map(b=><Text key={b.id}>{title(b.serviceId)} · {appointmentTime(b.startsAt,language)}</Text>)}{action.action==='cancel'&&<Text>{actionCopy.warning}</Text>}{button(actionCopy.apply,()=>void actions.current?.confirm(),true)}{button(actionCopy.back,()=>actions.current?.cancel(),true)}</View>}
   {action.phase!=='idle'&&action.phase!=='confirm'&&<Text accessibilityRole={['uncertain','conflict','denied','signin'].includes(action.phase)?'alert':undefined} accessibilityLiveRegion="polite">{actionCopy[action.phase]}</Text>}
-  {blocked&&action.phase!=='confirm'&&action.phase!=='saving'&&button(actionCopy.check,()=>void actions.current?.reconcile(),true)}
+  {!['idle','success','confirm','saving'].includes(action.phase)&&button(actionCopy.check,()=>void actions.current?.reconcile(),true)}
   {button(copy.refresh,()=>void actions.current?.reconcile())}
  </View>;
 }

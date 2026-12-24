@@ -8,6 +8,7 @@ import {readJsonBody} from '../src/lib/api/json-body.js';
 import * as search from '../src/lib/services/service-search.js';
 import {requestServices} from '../src/lib/services/service-client.js';
 import {createServiceDiscovery} from '../mobile/src/service-discovery.js';
+import * as providerAvailability from '../src/lib/services/provider-availability.js';
 import * as lifecycle from '../src/lib/services/appointment-lifecycle.js';
 import * as notices from '../src/lib/services/appointment-notifications.js';
 import {getAppointmentPolicy,getAppointmentDashboard,getAppointmentNotifications} from '../src/lib/services/appointment-lifecycle-client.js';
@@ -26,7 +27,7 @@ test('native Test API accepts exactly the implemented signed client methods, nev
   ['GET','/api/moderation-session'],['GET','/api/moderation'],['POST','/api/moderation'],
   ['GET','/api/buyer/orders'],['GET','/api/buyer/addresses'],['POST','/api/buyer/addresses'],['PATCH','/api/buyer/addresses'],
   ['GET','/api/buyer/cart?view=saved'],['POST','/api/buyer/cart?view=saved'],
-  ['GET','/api/appointments'],['GET','/api/appointments?view=notifications'],['GET','/api/appointments?businessId='+id],
+  ['GET','/api/appointments'],['GET','/api/appointments?view=notifications'],['GET','/api/appointments?view=availability&businessId='+id],['GET','/api/appointments?businessId='+id],
   ['POST','/api/appointments'],['POST','/api/buyer/appointments'],['POST','/api/checkout/quote'],
   ['GET','/api/seller/catalogue'],['POST','/api/seller/catalogue'],['GET','/api/seller/onboarding'],['POST','/api/seller/onboarding'],['GET','/api/seller/provider-setup'],['POST','/api/seller/provider-setup'],['GET','/api/seller/provider-activation'],['GET','/api/seller/provider-activation?view=queue'],['GET','/api/seller/provider-activation?view=case&request='+id],['POST','/api/seller/provider-activation'],['GET','/api/seller/provider-services'],['POST','/api/seller/provider-services'],['PATCH','/api/seller/provider-services'],['GET','/api/seller/operations'],
   ['POST','/api/seller/fulfilments'],['POST','/api/catalog/assistant'],
@@ -111,7 +112,7 @@ test('actual appointment client gets policy through gateway; synthetic bearer st
   '../../lib/api/request-security.js':{isSameOriginMutation:()=>true},
   '../../lib/api/json-body.js':{readJsonBody},
   '../../lib/services/appointment-lifecycle.js':lifecycle,
-  '../../lib/services/appointment-notifications.js':notices,
+  '../../lib/services/appointment-notifications.js':notices,'../../lib/services/provider-availability.js':providerAvailability,
   '../../lib/services/appointment-lifecycle-api':{appointmentRpcStatus:()=>503,callAppointmentLifecycle:async(_c,name,args)=>{rpc++;assert.equal(name,'appointment_lifecycle_policy');assert.equal(args.p_service_listing_id,id);return{data:quote};}},
  });
  const fetchImpl=async(url,init)=>{const request=new Request(url,init);return nativeTestApiRejection(request)??route[request.method]({request,cookies:{},url:new URL(url)});};
