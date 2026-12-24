@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCustomerAppointments,customerAppointmentActions} from '../mobile/src/customer-appointments.js';
+import * as appointmentSlots from '../src/lib/services/appointment-slots.js';
 import {INITIAL_APPOINTMENT_POLICY} from '../src/lib/services/appointment-lifecycle.js';
 import {mountNativeComponent,drainNativeTasks} from './native-component-harness.mjs';
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -12,7 +13,7 @@ const offered={id:offer,entry_id:entry,slot_id:slot,booking_id:null,customer_pro
 for(const platform of ['ios','android'])test(`Customer appointment cancellation is reviewed then verified in app on ${platform}`,async()=>{
  let value={bookings:[row],waitlist:[wait],offers:[offered],truncated:false},writes=0;
  const session={snapshot:()=>({userId:actor}),getSession:async()=>({userId:actor,accessToken:'synthetic'}),subscribe:()=>()=>{}};
- const modules={'./customer-appointments.js':{customerAppointmentActions,createCustomerAppointments:options=>createCustomerAppointments({...options,read:async()=>value,send:async cmd=>{writes++;assert.equal(cmd.expectedRevision,1);value={...value,bookings:[{...row,status:'cancelled',lifecycle_revision:2}]};return{bookingId:booking,status:'cancelled'};}})}};
+ const modules={'../../src/lib/services/appointment-slots.js':appointmentSlots,'./customer-appointments.js':{customerAppointmentActions,createCustomerAppointments:options=>createCustomerAppointments({...options,read:async()=>value,send:async cmd=>{writes++;assert.equal(cmd.expectedRevision,1);value={...value,bookings:[{...row,status:'cancelled',lifecycle_revision:2}]};return{bookingId:booking,status:'cancelled'};}})}};
  const ui=mountNativeComponent('NativeCustomerAppointments.tsx','NativeCustomerAppointments',{session,apiBaseUrl:origin,testApiOrigin:origin,language:'ta'},modules,{Platform:{OS:platform}});
  const settle=async()=>{for(let i=0;i<3;i++)await drainNativeTasks();ui.render();};
  await settle();assert.match(ui.text(),/Waiting-list offers/);assert.ok(ui.button('Accept offer'));assert.ok(ui.button('Leave waiting list'));
@@ -27,7 +28,7 @@ for(const platform of ['ios','android'])test(`Native replacement appointment sel
  const replacement=id(7),nextStart='2099-01-04T10:00:00Z',nextEnd='2099-01-04T10:30:00Z';
  let value={bookings:[row],waitlist:[],offers:[],truncated:false},writes=0;
  const session={snapshot:()=>({userId:actor}),getSession:async()=>({userId:actor,accessToken:'synthetic'}),subscribe:()=>()=>{}};
- const modules={'./customer-appointments.js':{customerAppointmentActions,createCustomerAppointments:options=>createCustomerAppointments({...options,read:async()=>value,readSlots:async()=>({state:'available',serviceListingId:service,slots:[{id:replacement,startsAt:nextStart,endsAt:nextEnd}],truncated:false}),send:async cmd=>{
+ const modules={'../../src/lib/services/appointment-slots.js':appointmentSlots,'./customer-appointments.js':{customerAppointmentActions,createCustomerAppointments:options=>createCustomerAppointments({...options,read:async()=>value,readSlots:async opts=>({state:'available',serviceListingId:service,slots:[{id:replacement,startsAt:nextStart,endsAt:nextEnd}],truncated:false,...(opts.slotId?{slotId:opts.slotId}:{})}),send:async cmd=>{
   writes++;assert.deepEqual(cmd,{action:'reschedule',bookingId:booking,slotId:replacement,expectedRevision:1});
   value={...value,bookings:[{...row,appointment_slot_id:replacement,requested_start:nextStart,requested_end:nextEnd,lifecycle_revision:2}]};return{bookingId:booking};
  }})}};
@@ -40,4 +41,26 @@ for(const platform of ['ios','android'])test(`Native replacement appointment sel
  assert.match(ui.text(),/Your agreed service price and saved terms stay unchanged/);assert.equal(writes,0);
  ui.button('Confirm appointment change').props.onPress();await settle();
  assert.equal(writes,1);assert.match(ui.text(),/Change verified in refreshed records/);assert.ok(ui.text().includes(time(nextStart)));assert.deepEqual(ui.openedLinks,[]);ui.unmount();
+});
+
+for(const platform of ['ios','android'])test(`Native calendar moves an appointment to a later page on ${platform}`,async()=>{
+ const day=appointmentSlots.indiaSlotDate(Date.now()+86400000),start=day+'T03:30:00.000Z',end=day+'T04:00:00.000Z';
+ const rows=Array.from({length:51},(_,i)=>({id:id(100+i),startsAt:start,endsAt:end})),target=rows[50],reads=[],writes=[];
+ let value={bookings:[row],waitlist:[],offers:[],truncated:false};
+ const session={snapshot:()=>({userId:actor}),getSession:async()=>({userId:actor,accessToken:'synthetic'}),subscribe:()=>()=>{}};
+ const readSlots=async opts=>{
+  reads.push(opts);const slots=opts.slotId?rows.filter(s=>s.id===opts.slotId):opts.localDate?(opts.afterId?rows.slice(50):rows.slice(0,50)):rows;
+  const more=Boolean(opts.localDate&&!opts.afterId);
+  return{state:slots.length?'available':'empty',serviceListingId:service,slots,truncated:more,...(opts.slotId?{slotId:opts.slotId}:opts.localDate?{localDate:opts.localDate,nextCursor:more?{afterStart:rows[49].startsAt,afterId:rows[49].id}:null}:{})};
+ };
+ const modules={'../../src/lib/services/appointment-slots.js':appointmentSlots,'./customer-appointments.js':{customerAppointmentActions,createCustomerAppointments:options=>createCustomerAppointments({...options,read:async()=>value,readSlots,send:async cmd=>{
+  writes.push(cmd);value={...value,bookings:[{...row,appointment_slot_id:target.id,requested_start:start,requested_end:end,lifecycle_revision:2}]};return{bookingId:booking};
+ }})}};
+ const ui=mountNativeComponent('NativeCustomerAppointments.tsx','NativeCustomerAppointments',{session,apiBaseUrl:origin,testApiOrigin:origin,language:'en'},modules,{Platform:{OS:platform}});
+ const settle=async()=>{for(let i=0;i<4;i++)await drainNativeTasks();ui.render();};
+ await settle();ui.button('Reschedule appointment').props.onPress();await settle();ui.input('Replacement date (YYYY-MM-DD)',day);ui.button('Show replacement date availability').props.onPress();await settle();assert.match(ui.text(),/Page 1/);
+ ui.button('Next replacement page').props.onPress();await settle();assert.match(ui.text(),/Page 2/);assert.equal(reads.at(-1).afterId,rows[49].id);
+ const time=v=>new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(v));
+ ui.button('Replacement appointment: '+time(start)+' – '+time(end)+' · IST').props.onPress();ui.render();assert.match(ui.text(),/agreed service price and saved terms stay unchanged/);assert.equal(writes.length,0);
+ ui.button('Confirm appointment change').props.onPress();await settle();assert.equal(reads.at(-1).slotId,target.id);assert.equal(writes[0].slotId,target.id);assert.match(ui.text(),/Change verified in refreshed records/);ui.unmount();
 });

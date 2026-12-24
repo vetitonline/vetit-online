@@ -1,6 +1,6 @@
 import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
 import {appointmentId,normalizeAppointmentPolicy,normalizeAppointmentCommand,previewAppointmentCancellation,previewAppointmentReschedule} from '../../src/lib/services/appointment-lifecycle.js';
-import {parseAppointmentTimestamp} from '../../src/lib/services/appointment-slots.js';
+import {parseAppointmentTimestamp,parseAppointmentSlotQuery,indiaSlotDate,APPOINTMENT_DAY_PAGE_LIMIT,sameAppointmentInstant} from '../../src/lib/services/appointment-slots.js';
 import {getAppointmentDashboard,sendAppointmentCommand} from '../../src/lib/services/appointment-lifecycle-client.js';
 import {requestAppointmentSlots} from '../../src/lib/services/appointment-client.js';
 
@@ -38,11 +38,16 @@ export function customerAppointmentActions(kind,row,now=Date.now()){
  return [];
 }
 const kinds={cancel:'bookings',reschedule:'bookings',leaveWaitlist:'waitlist',acceptOffer:'offers',declineOffer:'offers'};
-const sameInstant=(a,b)=>Date.parse(a)===Date.parse(b);
-function replacementSlots(response,booking,now){
+const sameInstant=sameAppointmentInstant;
+function replacementSlots(response,booking,now,query={},pageNumber=1){
  if(response?.serviceListingId!==booking.serviceId||!Array.isArray(response.slots)||response.slots.length>100||typeof response.truncated!=='boolean'||!['available','empty'].includes(response.state)|| (response.state==='available')!==Boolean(response.slots.length))throw Error('Invalid replacement availability');
  const slots=unique(response.slots.map(slot=>({id:id(slot.id),...interval(slot.startsAt,slot.endsAt)})));
- return {booking,slots:slots.filter(slot=>slot.id!==booking.slotId&&Date.parse(slot.startsAt)>now),truncated:response.truncated};
+ if(query.slotId&&(response.slotId!==query.slotId||response.truncated||slots.length>1||slots.some(slot=>slot.id!==query.slotId)))throw Error('Invalid exact replacement slot');
+ if(query.localDate){
+  if(response.localDate!==query.localDate||slots.length>APPOINTMENT_DAY_PAGE_LIMIT||response.truncated!==Boolean(response.nextCursor)||slots.some(slot=>indiaSlotDate(Date.parse(slot.startsAt))!==query.localDate))throw Error('Invalid replacement calendar page');
+  if(response.truncated&&(slots.length!==APPOINTMENT_DAY_PAGE_LIMIT||response.nextCursor.afterId!==slots.at(-1).id||response.nextCursor.afterStart!==slots.at(-1).startsAt))throw Error('Invalid replacement cursor');
+ }
+ return {booking,slots:slots.filter(slot=>slot.id!==booking.slotId&&Date.parse(slot.startsAt)>now),truncated:response.truncated,localDate:query.localDate??null,nextCursor:response.nextCursor??null,pageNumber};
 }
 const matchingSlot=(list,selected)=>list.slots.some(slot=>slot.id===selected.id&&sameInstant(slot.startsAt,selected.startsAt)&&sameInstant(slot.endsAt,selected.endsAt));
 
@@ -60,7 +65,7 @@ function receiptMatches(action,row,receipt){
 function verifiedResult(data,operation,receipt){
  const {action,row}=operation,next=getRow(data,action,row.id);
  if(action==='cancel')return next?.status==='cancelled'&&next.revision>row.revision&&next.serviceId===row.serviceId;
- if(action==='reschedule'){const slot=operation.replacement;return !!next&&next.revision>row.revision&&next.serviceId===row.serviceId&&next.slotId===slot.id&&sameInstant(next.startsAt,slot.startsAt)&&sameInstant(next.endsAt,slot.endsAt)&&next.priceMinor===row.priceMinor&&next.currency===row.currency&&JSON.stringify(next.policy)===JSON.stringify(row.policy);}
+ if(action==='reschedule'){const slot=operation.replacement;return !!next&&['requested','confirmed'].includes(next.status)&&next.revision>row.revision&&next.serviceId===row.serviceId&&next.slotId===slot.id&&sameInstant(next.startsAt,slot.startsAt)&&sameInstant(next.endsAt,slot.endsAt)&&next.priceMinor===row.priceMinor&&next.currency===row.currency&&JSON.stringify(next.policy)===JSON.stringify(row.policy);}
  if(action==='leaveWaitlist')return next?.status==='left';
  if(action==='declineOffer')return next?.status==='declined';
  if(next?.status!=='accepted'||!next.bookingId||receipt&&receipt.bookingId!==next.bookingId)return false;
@@ -71,11 +76,11 @@ function verifiedResult(data,operation,receipt){
 export function createCustomerAppointments({session,apiBaseUrl,testApiOrigin,render,read=getAppointmentDashboard,send=sendAppointmentCommand,readSlots=requestAppointmentSlots,timeoutMs=10000,now=Date.now}){
  const baseUrl=resolveMobileApiBase(apiBaseUrl,testApiOrigin);
  if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>15000)throw Error('Invalid timeout');
- let owner=session.snapshot()?.userId??null,epoch=0,disposed=false,controller,pending=null,data=null,prepared=null,unconfirmed=null,receipt=null,alternatives=null;
+ let owner=session.snapshot()?.userId??null,epoch=0,disposed=false,controller,pending=null,data=null,prepared=null,unconfirmed=null,receipt=null,alternatives=null,slotSelection={},slotPages=[];
  const emit=(phase,review=null,verified=false)=>{if(!disposed)render({phase,data,review,verified,alternatives});};
- function clear(){epoch++;controller?.abort();controller=undefined;pending=null;data=null;prepared=null;unconfirmed=null;receipt=null;alternatives=null;emit('signin');}
+ function clear(){epoch++;controller?.abort();controller=undefined;pending=null;data=null;prepared=null;unconfirmed=null;receipt=null;alternatives=null;slotSelection={};slotPages=[];emit('signin');}
  const unsub=session.subscribe(identity=>{const next=identity?.userId??null;if(next!==owner){owner=next;clear();}});
- function run(operation=null,slotBooking=null){
+ function run(operation=null,slotBooking=null,slotQuery={},pages=[]){
   if(disposed)return Promise.resolve();
   if(pending)return pending;
   if(!owner){clear();return Promise.resolve();}
@@ -100,17 +105,18 @@ export function createCustomerAppointments({session,apiBaseUrl,testApiOrigin,ren
    if(slotBooking){
     const booking=getRow(fresh,'reschedule',slotBooking.id);
     if(JSON.stringify(booking)!==JSON.stringify(slotBooking)||!customerAppointmentActions('bookings',booking,now()).includes('reschedule'))throw Object.assign(Error('Appointment changed'),{status:409});
-    const available=await readSlots({baseUrl,serviceListingId:booking.serviceId,signal:current.signal});requireCurrent();
+    const available=await readSlots({baseUrl,serviceListingId:booking.serviceId,...slotQuery,signal:current.signal});requireCurrent();
     await options();requireCurrent();
-    alternatives=replacementSlots(available,booking,now());
+    alternatives=replacementSlots(available,booking,now(),slotQuery,pages.length+1);slotSelection=slotQuery;slotPages=pages;
     if(!customerAppointmentActions('bookings',booking,now()).includes('reschedule'))throw Object.assign(Error('Appointment changed'),{status:409});
    }
    if(operation){
     const row=getRow(fresh,operation.action,operation.row.id);
     if(JSON.stringify(row)!==JSON.stringify(operation.row)||!customerAppointmentActions(kinds[operation.action],row,now()).includes(operation.action))throw Object.assign(Error('Appointment changed'),{status:409});
     if(operation.action==='reschedule'){
-     const available=await readSlots({baseUrl,serviceListingId:row.serviceId,signal:current.signal});requireCurrent();
-     if(!matchingSlot(replacementSlots(available,row,now()),operation.replacement))throw Object.assign(Error('Replacement slot changed'),{status:409});
+     const exact={slotId:operation.replacement.id};
+     const available=await readSlots({baseUrl,serviceListingId:row.serviceId,...exact,signal:current.signal});requireCurrent();
+     if(!matchingSlot(replacementSlots(available,row,now(),exact),operation.replacement))throw Object.assign(Error('Replacement slot changed'),{status:409});
     }
     const opts=await options();requireCurrent();
     // Time-dependent eligibility is checked again immediately before dispatch.
@@ -155,6 +161,17 @@ export function createCustomerAppointments({session,apiBaseUrl,testApiOrigin,ren
   if(!customerAppointmentActions('bookings',booking,now()).includes('reschedule'))return Promise.resolve();
   return run(null,booking);
  }
+ function browseSlots(query,pages){
+  if(disposed||pending||prepared||unconfirmed||!owner||!alternatives)return Promise.resolve();
+  return run(null,alternatives.booking,query,pages);
+ }
+ function loadSlotDay(localDate){
+  if(!alternatives)return Promise.resolve();
+  try{parseAppointmentSlotQuery(new URLSearchParams({serviceListingId:alternatives.booking.serviceId,localDate}),now());}catch{return Promise.resolve();}
+  return browseSlots({localDate},[]);
+ }
+ function nextSlotPage(){const cursor=alternatives?.nextCursor;if(!slotSelection.localDate||!cursor)return Promise.resolve();return browseSlots({localDate:slotSelection.localDate,...cursor},[...slotPages,cursor]);}
+ function previousSlotPage(){if(!slotSelection.localDate||!slotPages.length)return Promise.resolve();const pages=slotPages.slice(0,-1);return browseSlots({localDate:slotSelection.localDate,...pages.at(-1)},pages);}
  function prepareReplacement(slotId){
   if(disposed||pending||prepared||unconfirmed||!owner||!alternatives)return false;
   const {booking,slots}=alternatives;
@@ -164,5 +181,5 @@ export function createCustomerAppointments({session,apiBaseUrl,testApiOrigin,ren
  }
  function confirm(){if(pending)return pending;if(!prepared)return Promise.resolve();return run(prepared);}
  function cancel(){if(!pending&&(prepared||alternatives)){prepared=null;alternatives=null;emit('ready');}}
- return {load:()=>run(),prepare,loadSlots,prepareReplacement,confirm,cancel,clear,dispose(){disposed=true;clear();unsub();}};
+ return {load:()=>run(),prepare,loadSlots,loadSlotDay,nextSlotPage,previousSlotPage,loadDefaultSlots:()=>browseSlots({},[]),prepareReplacement,confirm,cancel,clear,dispose(){disposed=true;clear();unsub();}};
 }

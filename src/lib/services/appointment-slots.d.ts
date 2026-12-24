@@ -9,3 +9,5 @@ export type AppointmentSlotQuery = {serviceListingId:string;from:string;to:strin
 export function parseAppointmentSlotQuery(params: URLSearchParams, now?: number): AppointmentSlotQuery;
 export function parseAppointmentTimestamp(value: unknown, label?: string): number;
 
+
+export function sameAppointmentInstant(a:unknown,b:unknown):boolean;

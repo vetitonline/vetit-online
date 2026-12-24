@@ -1,12 +1,12 @@
 import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
 import {appointmentId,normalizeAppointmentCommand,normalizeAppointmentPolicy} from '../../src/lib/services/appointment-lifecycle.js';
-import {parseAppointmentTimestamp,APPOINTMENT_SLOT_PAGE_LIMIT,parseAppointmentSlotQuery,indiaSlotDate,APPOINTMENT_DAY_PAGE_LIMIT} from '../../src/lib/services/appointment-slots.js';
+import {parseAppointmentTimestamp,APPOINTMENT_SLOT_PAGE_LIMIT,parseAppointmentSlotQuery,indiaSlotDate,APPOINTMENT_DAY_PAGE_LIMIT,sameAppointmentInstant} from '../../src/lib/services/appointment-slots.js';
 import {requestAppointmentSlots} from '../../src/lib/services/appointment-client.js';
 import {getAppointmentDashboard,getAppointmentPolicy,sendAppointmentCommand} from '../../src/lib/services/appointment-lifecycle-client.js';
 import {projectCustomerAppointments} from './customer-appointments.js';
 const id=appointmentId;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const timeEqual=(a,b)=>Date.parse(a)===Date.parse(b);
+const timeEqual=sameAppointmentInstant;
 const activeBooking=b=>['requested','confirmed'].includes(b.status);
 const activeWaiting=w=>['waiting','offered'].includes(w.status);
 function quoteView(quote,slots,serviceId,now,selection={}){

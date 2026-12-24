@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createNativeServiceBooking } from '../mobile/src/service-booking.js';
+import { submitReviewedCustomerReschedule } from '../src/lib/services/customer-slot-browser.js';
 import { createCustomerAppointments } from '../mobile/src/customer-appointments.js';
 import { createNativeAppointmentNotifications } from '../mobile/src/appointment-notifications.js';
 import { projectAppointmentNotifications } from '../src/lib/services/appointment-notifications.js';
@@ -55,7 +56,7 @@ test('supplementary marketplace appointment boundaries in the isolated composed 
       const endsAt=new Date(Date.parse(startsAt)+1800000).toISOString();
       return (await command(owner,{action:'scheduleSlot',serviceListingId:service,startsAt,endsAt,resourceKey:key})).slotId;
     };
-    const original=await schedule(11,'native_contract_a'),replacement=await schedule(12,'native_contract_b');
+    const original=await schedule(11,'native_contract_a'),replacement=await schedule(12,'native_contract_b');let websiteReplacement=null;
     const origin='https://test.example.invalid';
     const session={snapshot:()=>({userId:customer}),getSession:async()=>({userId:customer,accessToken:'synthetic-token'}),subscribe:()=>()=>{}};
     const dashboard=()=>actorSql(customer,'select public.appointment_lifecycle_dashboard(null);').then(JSON.parse);
@@ -69,7 +70,7 @@ test('supplementary marketplace appointment boundaries in the isolated composed 
       assert.equal(opts.serviceListingId,service);
       // The updated public transport reads the selected slot by exact ID
       // before dispatch. Keep the real database read under anonymous RLS.
-      if(opts.slotId)assert.ok([original,replacement].includes(opts.slotId));
+      if(opts.slotId)assert.ok([original,replacement,websiteReplacement].includes(opts.slotId));
       const scope=opts.slotId?`id='${opts.slotId}'`:`id in ('${original}','${replacement}')`;
       const slots=JSON.parse(await sql(`set role anon; select coalesce(jsonb_agg(jsonb_build_object('id',id,'startsAt',starts_at,'endsAt',ends_at) order by starts_at),'[]') from public.appointment_slots where service_listing_id='${service}' and status='available' and ${scope};`));
       return {state:slots.length?'available':'empty',serviceListingId:service,slots,truncated:false,...(opts.slotId?{slotId:opts.slotId}:{})};
@@ -99,6 +100,17 @@ test('supplementary marketplace appointment boundaries in the isolated composed 
       await appointments.confirm();assert.equal(state.verified,true);
       const moved=state.data.bookings.find(b=>b.id===bookingId);
       assert.equal(moved.slotId,replacement);assert.equal(moved.priceMinor,25000);assert.equal(moved.revision,2);
+      // The browser uses the same saved booking/revision but a separately
+      // verified account-bound transaction and exact anonymous availability.
+      websiteReplacement=await schedule(13,'web_contract_c');
+      const exact=await readSlots({serviceListingId:service,slotId:websiteReplacement});assert.equal(exact.slots.length,1);
+      const webBooking=(await dashboard()).bookings.find(b=>b.id===bookingId);
+      const web=await submitReviewedCustomerReschedule({actorId:customer,booking:webBooking,slot:exact.slots[0],signal:new AbortController().signal,read:async opts=>({...await read(opts),actorId:customer}),send});
+      assert.match(web.message,/rescheduled and verified/);
+      await appointments.load();
+      const webMoved=state.data.bookings.find(b=>b.id===bookingId);
+      assert.equal(webMoved.slotId,websiteReplacement);assert.equal(webMoved.priceMinor,25000);assert.equal(webMoved.revision,3);assert.deepEqual(webMoved.policy,moved.policy);
+
       assert.equal(appointments.prepare('cancel',bookingId),true);
       await appointments.confirm();assert.equal(state.verified,true);
       assert.equal(state.data.bookings.find(b=>b.id===bookingId).status,'cancelled');

@@ -4,7 +4,7 @@ import ts from 'typescript';
 import {readFileSync} from 'node:fs';
 import * as slotQuery from '../src/lib/services/appointment-slots.js';
 import {requestAppointmentSlots} from '../src/lib/services/appointment-client.js';
-import {bindCustomerSlotBrowser,submitReviewedCustomerBooking} from '../src/lib/services/customer-slot-browser.js';
+import {bindCustomerSlotBrowser,submitReviewedCustomerBooking,submitReviewedCustomerReschedule} from '../src/lib/services/customer-slot-browser.js';
 import {INITIAL_APPOINTMENT_POLICY} from '../src/lib/services/appointment-lifecycle.js';
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const service=id(1),actor=id(2),booking=id(3),origin='https://isolated.example.invalid',day=slotQuery.indiaSlotDate(Date.now()+86400000);
@@ -68,5 +68,50 @@ test('website reviewed booking binds the actor and exact price to the write, rec
   if(['success','lost'].includes(mode)){const result=await task;assert.match(result.message,mode==='lost'?/original response was not confirmed/:/request verified/);}
   else await assert.rejects(task);
   assert.equal(writes,['price','foreign'].includes(mode)?0:1);
+ }
+});
+
+test('website replacement calendar skips current slot without losing cursor and locks after a verified change',async()=>{
+ const old=globalThis.document,make=()=>({children:[],handlers:{},value:'',textContent:'',disabled:false,hidden:false,append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},addEventListener(k,f){this.handlers[k]=f;},focus(){}});
+ globalThis.document={createElement:make};
+ try{
+  const h=routeHarness(),elements=new Map(),node=k=>{if(!elements.has(k))elements.set(k,make());return elements.get(k);},form={...make(),querySelector:node},written=[];
+  const ui=bindCustomerSlotBrowser(form,{read:opts=>requestAppointmentSlots({...opts,baseUrl:origin,fetchImpl:h.fetchImpl})});
+  ui.setScope({serviceId:service,reviewText:'Original terms stay unchanged',excludeSlotId:rows[49].id,singleChange:true,onConfirm:async slot=>{written.push(slot.id);return 'Replacement verified';}});await tick();
+  node('[name=localDate]').value=day;form.handlers.submit({preventDefault(){}});await tick();assert.equal(node('[data-slot-list]').children.length,49);
+  node('[data-slot-next]').handlers.click();await tick();assert.match(h.queries.at(-1).cursor,new RegExp(rows[49].id));node('[data-slot-next]').handlers.click();await tick();
+  assert.match(node('[data-slot-page]').textContent,/Page 3/);node('[data-slot-list]').children.at(-1).handlers.click();assert.equal(written.length,0);assert.match(node('[data-slot-summary]').textContent,/Original terms stay unchanged/);
+  await node('[data-slot-confirm]').handlers.click();assert.equal(written[0],rows[120].id);assert.match(node('[data-slot-status]').textContent,/Replacement verified/);assert.equal(node('[data-slot-load]').disabled,true);
+  form.handlers.submit({preventDefault(){}});await tick();assert.equal(written.length,1);ui.clear();
+ }finally{globalThis.document=old;}
+});
+
+test('website rescheduling verifies original actor, revision, interval, price and terms; lost response does not replay',async()=>{
+ const original={id:booking,customer_profile_id:actor,service_listing_id:service,appointment_slot_id:id(999),status:'requested',lifecycle_revision:1,lifecycle_policy_snapshot:quote.policy,requested_start:new Date(Date.now()+5*86400000).toISOString(),requested_end:new Date(Date.now()+5*86400000+1800000).toISOString(),price_minor:25000,currency_code:'INR'};
+ const slot={id:rows[120].id,startsAt:rows[120].starts_at,endsAt:rows[120].ends_at};
+ for(const mode of ['success','lost','foreign','revision','price-before','policy-before','interval-before','price-after','policy-after','interval-after','wrong-receipt','missing','cancelled']){
+  let writes=0,dashboard={actorId:mode==='foreign'?id(8):actor,bookings:[{...original}],truncated:false};
+  if(mode==='revision')dashboard.bookings[0].lifecycle_revision=2;
+  if(mode==='price-before')dashboard.bookings[0].price_minor=1;
+  if(mode==='policy-before')dashboard.bookings[0].lifecycle_policy_snapshot={...quote.policy,allowReschedule:false};
+  if(mode==='interval-before')dashboard.bookings[0].requested_end=new Date(Date.now()+5*86400000+3600000).toISOString();
+  const task=submitReviewedCustomerReschedule({actorId:actor,booking:original,slot,signal:new AbortController().signal,read:async opts=>{assert.equal(opts.expectedUserId,actor);return dashboard;},send:async(cmd,opts)=>{
+   writes++;assert.equal(opts.expectedUserId,actor);assert.deepEqual(cmd,{action:'reschedule',bookingId:booking,slotId:slot.id,expectedRevision:1});
+   if(mode!=='missing')dashboard={...dashboard,bookings:[{...original,appointment_slot_id:slot.id,requested_start:mode==='interval-after'?slot.startsAt.replace('000123','000124'):slot.startsAt,requested_end:slot.endsAt,lifecycle_revision:2,price_minor:mode==='price-after'?1:25000,lifecycle_policy_snapshot:mode==='policy-after'?{...quote.policy,allowReschedule:false}:quote.policy,status:mode==='cancelled'?'cancelled':'requested'}]};
+   if(mode==='lost')throw Error('Lost acknowledgement');return{bookingId:mode==='wrong-receipt'?id(777):booking};
+  }});
+  if(['success','lost'].includes(mode)){const result=await task;assert.match(result.message,mode==='lost'?/original response was not confirmed/:/rescheduled and verified/);}else await assert.rejects(task);
+  assert.equal(writes,['foreign','revision','price-before','policy-before','interval-before'].includes(mode)?0:1,mode);
+ }
+});
+
+test('website booking readback requires exact database microseconds, allowing equivalent timezone offsets',async()=>{
+ const slot={id:rows[0].id,startsAt:rows[0].starts_at,endsAt:rows[0].ends_at};
+ for(const mode of ['wrong-start','wrong-end','equivalent-offset']){
+  let writes=0,dashboard={actorId:actor,bookings:[],truncated:false};
+  const operation=submitReviewedCustomerBooking({serviceId:service,actorId:actor,slot,quote,signal:new AbortController().signal,readPolicy:async()=>quote,read:async()=>dashboard,send:async()=>{
+   writes++;dashboard={...dashboard,bookings:[{id:booking,customer_profile_id:actor,appointment_slot_id:slot.id,service_listing_id:service,status:'requested',requested_start:mode==='wrong-start'?slot.startsAt.replace('000123','000124'):day+'T09:00:00.000123+05:30',requested_end:mode==='wrong-end'?slot.endsAt.replace('000123','000124'):day+'T09:30:00.000123+05:30',price_minor:quote.priceMinor,currency_code:quote.currencyCode,lifecycle_policy_snapshot:quote.policy}]};return{bookingId:booking};
+  }});
+  if(mode==='equivalent-offset')assert.match((await operation).message,/request verified/);else await assert.rejects(operation,/not confirmed/);assert.equal(writes,1);
  }
 });

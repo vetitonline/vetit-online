@@ -64,3 +64,11 @@ export function parseAppointmentSlotQuery(params, now = Date.now()) {
 
   return { serviceListingId: serviceListingId.toLowerCase(), from: new Date(from).toISOString(), to: new Date(to).toISOString() };
 }
+
+/** Compare actual instants including the sub-millisecond part returned by PostgreSQL. */
+export function sameAppointmentInstant(a,b){
+  try{
+    const remainder=value=>(/\.(\d{1,6})(?:Z|[+-]\d{2}:\d{2})$/i.exec(value)?.[1]??'').padEnd(6,'0').slice(3);
+    return parseAppointmentTimestamp(a)===parseAppointmentTimestamp(b)&&remainder(a)===remainder(b);
+  }catch{return false;}
+}

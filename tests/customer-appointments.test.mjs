@@ -88,11 +88,11 @@ test('deadline during pre-dispatch auth/read prevents late writes',async()=>{
 });
 
 const replacement=id(10),newStart='2030-01-04T10:00:00Z',newEnd='2030-01-04T10:30:00Z';
-const availability=()=>({state:'available',serviceListingId:service,slots:[{id:replacement,startsAt:newStart,endsAt:newEnd},{id:row.appointment_slot_id,startsAt:starts,endsAt:ends}],truncated:false});
+const availability=(query={})=>{const slots=[{id:replacement,startsAt:newStart,endsAt:newEnd},{id:row.appointment_slot_id,startsAt:starts,endsAt:ends}].filter(s=>!query.slotId||s.id===query.slotId);return{state:slots.length?'available':'empty',serviceListingId:service,slots,truncated:false,...(query.slotId?{slotId:query.slotId}:{})};};
 const moved=()=>({...row,appointment_slot_id:replacement,requested_start:newStart,requested_end:newEnd,lifecycle_revision:2});
 test('rescheduling shows only returned replacement slots, requires review, retains terms and verifies exact changed booking',async()=>{
  let value=data(),writes=0,slotReads=0,finish;
- const f=setup({read:async()=>value,readSlots:async opts=>{slotReads++;assert.equal(opts.serviceListingId,service);assert.equal(opts.accessToken,undefined);return availability();},send:async(cmd,opts)=>{
+ const f=setup({read:async()=>value,readSlots:async opts=>{slotReads++;assert.equal(opts.serviceListingId,service);assert.equal(opts.accessToken,undefined);return availability(opts);},send:async(cmd,opts)=>{
   writes++;assert.equal(opts.expectedUserId,owner);assert.deepEqual(cmd,{action:'reschedule',bookingId:booking,slotId:replacement,expectedRevision:1});
   await new Promise(r=>{finish=r;});value={...value,bookings:[moved()]};return{bookingId:booking};
  }});
@@ -112,8 +112,8 @@ test('reschedule respects saved policy independently of cancellation and require
 });
 test('stale replacement, wrong service, revision change and notice expiry refuse dispatch',async()=>{
  for(const mode of ['taken','changed-time','wrong-service','revision','notice']){
-  let value=data(),reads=0,writes=0,clock=now();const f=setup({now:()=>clock,read:async()=>value,readSlots:async()=>{
-   const result=availability();if(++reads===1)return result;
+  let value=data(),reads=0,writes=0,clock=now();const f=setup({now:()=>clock,read:async()=>value,readSlots:async opts=>{
+   const result=availability(opts);if(++reads===1)return result;
    if(mode==='taken')return{...result,state:'empty',slots:[]};
    if(mode==='changed-time')result.slots[0].endsAt='2030-01-04T11:00:00Z';
    if(mode==='wrong-service')result.serviceListingId=other;
@@ -128,7 +128,7 @@ test('stale replacement, wrong service, revision change and notice expiry refuse
 test('wrong slot, revision, price, saved terms or interval cannot confirm a reschedule; lost receipt reconciles without replay',async()=>{
  for(const mode of ['slot','revision','price','terms','interval','lost']){
   let value=data(),writes=0;
-  const f=setup({read:async()=>value,readSlots:async()=>availability(),send:async()=>{
+  const f=setup({read:async()=>value,readSlots:async opts=>availability(opts),send:async()=>{
    writes++;const next=moved();
    if(mode==='slot')next.appointment_slot_id=id(11);
    if(mode==='revision')next.lifecycle_revision=1;
@@ -149,5 +149,43 @@ test('late public slot read does not restore a cleared or changed customer accou
   await f.controller.load();const pending=f.controller.loadSlots(booking);await tick();
   if(mode==='switch')f.s.change(other);else f.controller.clear();finish(availability());await pending;
   assert.equal(f.states.at(-1).phase,'signin');assert.equal(f.states.at(-1).alternatives,null);assert.equal(f.states.at(-1).data,null);f.controller.dispose();
+ }
+});
+
+test('replacement calendar traverses all dated pages, excludes original slot, and confirms exact later-page selection',async()=>{
+ const day='2030-01-03';
+ const rows=[{id:row.appointment_slot_id,startsAt:starts,endsAt:ends},...Array.from({length:120},(_,i)=>({id:id(100+i),startsAt:starts,endsAt:ends}))],selected=rows[120];
+ let value=data(),writes=0;const reads=[];
+ const readSlots=async opts=>{
+  reads.push(opts);let slots,meta={};
+  if(opts.slotId){slots=rows.filter(s=>s.id===opts.slotId);meta={slotId:opts.slotId};}
+  else if(opts.localDate){const i=opts.afterId?rows.findIndex(s=>s.id===opts.afterId)+1:0;slots=rows.slice(i,i+50);const more=rows.length>i+50;meta={localDate:day,nextCursor:more?{afterStart:slots.at(-1).startsAt,afterId:slots.at(-1).id}:null,truncated:more};}
+  else slots=rows.slice(0,100);
+  return{state:slots.length?'available':'empty',serviceListingId:service,slots,truncated:false,...meta};
+ };
+ const f=setup({read:async()=>value,readSlots,send:async(cmd,opts)=>{writes++;assert.equal(opts.expectedUserId,owner);assert.equal(cmd.slotId,selected.id);value={...value,bookings:[{...row,appointment_slot_id:selected.id,requested_start:selected.startsAt,requested_end:selected.endsAt,lifecycle_revision:2}]};throw Error('Lost receipt');}});
+ await f.controller.load();await f.controller.loadSlots(booking);await f.controller.loadSlotDay(day);
+ assert.equal(f.states.at(-1).alternatives.pageNumber,1);assert.equal(f.states.at(-1).alternatives.slots.length,49);assert.equal(f.controller.prepareReplacement(row.appointment_slot_id),false);
+ await f.controller.nextSlotPage();assert.equal(f.states.at(-1).alternatives.pageNumber,2);
+ await f.controller.previousSlotPage();assert.equal(f.states.at(-1).alternatives.pageNumber,1);
+ await f.controller.nextSlotPage();await f.controller.nextSlotPage();assert.equal(f.states.at(-1).alternatives.pageNumber,3);
+ assert.equal(f.states.at(-1).alternatives.slots.at(-1).id,selected.id);assert.equal(f.states.at(-1).alternatives.nextCursor,null);
+ assert.equal(f.controller.prepareReplacement(selected.id),true);await f.controller.confirm();
+ assert.equal(reads.at(-1).slotId,selected.id);assert.equal(f.states.at(-1).phase,'uncertain');await f.controller.confirm();assert.equal(writes,1);
+ await f.controller.load();assert.equal(f.states.at(-1).verified,true);assert.equal(f.states.at(-1).data.bookings[0].slotId,selected.id);f.controller.dispose();
+});
+
+test('calendar page and exact replacement responses fail closed on foreign cursor or wrong slot',async()=>{
+ for(const mode of ['cursor','foreign-exact','microseconds']){
+  let writes=0;const replacementSlot={id:replacement,startsAt:newStart,endsAt:newEnd};
+  const f=setup({readSlots:async opts=>{
+   if(opts.localDate){const slots=Array.from({length:50},(_,i)=>({id:id(200+i),startsAt:newStart,endsAt:newEnd}));return{state:'available',serviceListingId:service,slots,truncated:true,localDate:opts.localDate,nextCursor:{afterStart:newStart,afterId:other}};}
+   if(opts.slotId)return{state:'available',serviceListingId:service,slots:[mode==='foreign-exact'?{...replacementSlot,id:other}:{...replacementSlot,startsAt:'2030-01-04T10:00:00.000123Z'}],truncated:false,slotId:opts.slotId};
+   return availability();
+  },send:async()=>{writes++;}});
+  await f.controller.load();await f.controller.loadSlots(booking);
+  if(mode==='cursor'){await f.controller.loadSlotDay('2030-01-04');assert.equal(f.states.at(-1).phase,'error');}
+  else{assert.equal(f.controller.prepareReplacement(replacement),true);await f.controller.confirm();assert.ok(['error','changed'].includes(f.states.at(-1).phase));}
+  assert.equal(writes,0);f.controller.dispose();
  }
 });

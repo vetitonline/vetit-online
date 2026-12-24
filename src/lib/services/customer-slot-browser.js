@@ -1,9 +1,9 @@
 import {getAppointmentDashboard,getAppointmentPolicy,sendAppointmentCommand} from './appointment-lifecycle-client.js';
-import {appointmentId,normalizeAppointmentPolicy} from './appointment-lifecycle.js';
+import {appointmentId,normalizeAppointmentPolicy,previewAppointmentReschedule} from './appointment-lifecycle.js';
 import {requestAppointmentSlots} from './appointment-client.js';
-import {indiaSlotDate,parseAppointmentSlotQuery} from './appointment-slots.js';
+import {indiaSlotDate,parseAppointmentSlotQuery,parseAppointmentTimestamp,sameAppointmentInstant} from './appointment-slots.js';
 const format=v=>new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(v));
-const sameSlot=(a,b)=>a.id===b.id&&Date.parse(a.startsAt)===Date.parse(b.startsAt)&&Date.parse(a.endsAt)===Date.parse(b.endsAt);
+const sameSlot=(a,b)=>a.id===b.id&&sameAppointmentInstant(a.startsAt,b.startsAt)&&sameAppointmentInstant(a.endsAt,b.endsAt);
 /** Public availability navigator. No writes from selection or pagination.
  * Only explicit review invokes the caller's account-bound booking transaction. */
 export function bindCustomerSlotBrowser(form,{read=requestAppointmentSlots,externalBusy=()=>false,now=Date.now}={}){
@@ -29,7 +29,9 @@ export function bindCustomerSlotBrowser(form,{read=requestAppointmentSlots,exter
   controller?.abort();const signalController=new AbortController(),serial=++epoch,current=scope;controller=signalController;busy=true;page=null;message='Loading appointment times…';sync();
   try{
    const value=await read({serviceListingId:current.serviceId,...query,signal:signalController.signal});
-   if(epoch!==serial||scope!==current)return;page=value;selection=query;stack=pages;message='';
+   if(epoch!==serial||scope!==current)return;
+   // Preserve the server cursor even when the current appointment is excluded.
+   page={...value,slots:value.slots.filter(slot=>slot.id!==current.excludeSlotId)};selection=query;stack=pages;message='';
   }catch{if(epoch===serial)message='Appointment times could not be loaded. Try another date.';}
   finally{if(epoch===serial){busy=false;controller=null;sync();}}
  }
@@ -49,7 +51,7 @@ export function bindCustomerSlotBrowser(form,{read=requestAppointmentSlots,exter
    dispatched=true;
    const result=await current.onConfirm(slot,abort.signal);
    if(epoch!==serial||scope!==current)return;
-   chosen=null;page=null;message=result;
+   chosen=null;page=null;blocked=Boolean(current.singleChange);message=result;
   }catch{if(epoch===serial){chosen=null;page=null;blocked=dispatched;message=dispatched?'Request not confirmed. Refresh your appointments and check your records before trying again.':'Unable to verify the selected time. Choose a date again.';}}
   finally{if(epoch===serial){busy=false;controller=null;sync();}}
  });
@@ -75,7 +77,33 @@ export async function submitReviewedCustomerBooking({serviceId,actorId,slot,quot
  if(result){try{receipt=appointmentId(result.bookingId);}catch{/* A malformed receipt still requires read-only reconciliation. */}}
  if(signal?.aborted)throw Error('Request not confirmed.');
  const after=await dashboard();
- const matches=after.bookings.filter(b=>active(b)&&b.service_listing_id===service&&(!receipt||b.id===receipt)&&Date.parse(b.requested_start)===Date.parse(slot.startsAt)&&Date.parse(b.requested_end)===Date.parse(slot.endsAt)&&b.price_minor===quote.priceMinor&&b.currency_code===quote.currencyCode&&policyKey(b.lifecycle_policy_snapshot)===policyKey(quote.policy));
+ const matches=after.bookings.filter(b=>active(b)&&b.service_listing_id===service&&(!receipt||b.id===receipt)&&sameAppointmentInstant(b.requested_start,slot.startsAt)&&sameAppointmentInstant(b.requested_end,slot.endsAt)&&b.price_minor===quote.priceMinor&&b.currency_code===quote.currencyCode&&policyKey(b.lifecycle_policy_snapshot)===policyKey(quote.policy));
  if(matches.length!==1)throw Error('Request not confirmed.');
  return{message:receipt?'Appointment request verified. Provider confirmation is still required.':'The requested slot is now in your bookings. The original response was not confirmed.',dashboard:after};
+}
+
+/** Account- and revision-bound website replacement. The public slot browser
+ * has already confirmed that the exact replacement is still available; the
+ * existing transaction checks the slot and saved policy under its lock. */
+export async function submitReviewedCustomerReschedule({actorId,booking,slot,signal,read=getAppointmentDashboard,send=sendAppointmentCommand,now=Date.now}){
+ const actor=appointmentId(actorId),bookingId=appointmentId(booking.id),service=appointmentId(booking.service_listing_id),oldSlot=appointmentId(booking.appointment_slot_id),replacement=appointmentId(slot.id);
+ const policy=normalizeAppointmentPolicy(booking.lifecycle_policy_snapshot);
+ const revision=booking.lifecycle_revision,price=booking.price_minor,currency=booking.currency_code;
+ const unchangedPolicy=row=>JSON.stringify(normalizeAppointmentPolicy(row.lifecycle_policy_snapshot))===JSON.stringify(policy);
+ const active=row=>['requested','confirmed'].includes(row.status);
+ if(booking.customer_profile_id!==actor||replacement===oldSlot||!active(booking)||!Number.isInteger(revision)||revision<1||revision>=2147483647||!Number.isSafeInteger(price)||price<0||! /^[A-Z]{3}$/.test(currency)||parseAppointmentTimestamp(slot.endsAt)<=parseAppointmentTimestamp(slot.startsAt))throw Error('Invalid replacement review.');
+ const eligible=()=>{if(signal?.aborted||parseAppointmentTimestamp(slot.startsAt)<=now()||!previewAppointmentReschedule({policy,startsAt:booking.requested_start,now:now()}))throw Object.assign(Error('Appointment changed.'),{status:409});};
+ const options={expectedUserId:actor,signal};
+ const dashboard=async()=>{const d=await read(options);if(d.actorId!==actor||!Array.isArray(d.bookings)||d.bookings.some(b=>b.customer_profile_id!==actor)||new Set(d.bookings.map(b=>b.id)).size!==d.bookings.length)throw Error('Incomplete appointment records.');return d;};
+ const sameTerms=row=>row.service_listing_id===service&&row.price_minor===price&&row.currency_code===currency&&unchangedPolicy(row);
+ eligible();const before=await dashboard(),current=before.bookings.find(b=>b.id===bookingId);
+ if(!current||!active(current)||current.status!==booking.status||current.lifecycle_revision!==revision||current.appointment_slot_id!==oldSlot||!sameTerms(current)||!sameAppointmentInstant(current.requested_start,booking.requested_start)||!sameAppointmentInstant(current.requested_end,booking.requested_end))throw Object.assign(Error('Appointment changed.'),{status:409});
+ eligible();let result,receipt=null;
+ try{result=await send({action:'reschedule',bookingId,slotId:replacement,expectedRevision:revision},options);}
+ catch(error){if([400,401,403,404,409,415,422].includes(error?.status))throw error;}
+ if(result){try{receipt=appointmentId(result.bookingId);}catch{/* Verify the database even after an unconfirmed response. */}}
+ if(signal?.aborted)throw Error('Change not confirmed.');
+ const after=await dashboard(),moved=after.bookings.find(b=>b.id===bookingId);
+ if(!moved||!active(moved)||receipt&&receipt!==bookingId||!Number.isSafeInteger(moved.lifecycle_revision)||moved.lifecycle_revision<=revision||moved.appointment_slot_id!==replacement||!sameTerms(moved)||!sameAppointmentInstant(moved.requested_start,slot.startsAt)||!sameAppointmentInstant(moved.requested_end,slot.endsAt))throw Error('Change not confirmed.');
+ return{message:receipt?'Appointment rescheduled and verified. Your agreed price and saved terms are unchanged.':'The replacement time is now in your booking. The original response was not confirmed.',dashboard:after};
 }

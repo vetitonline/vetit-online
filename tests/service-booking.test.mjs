@@ -71,3 +71,16 @@ test('deadline before dispatch prevents late request and signed-out user never i
  let finish,writes=0;const f=setup({timeoutMs:20,read:()=>new Promise(r=>{finish=r;}),send:async()=>{writes++;}});await f.controller.load();f.controller.prepareBook(slot);await f.controller.confirm();assert.equal(f.states.at(-1).phase,'error');finish(data());await tick();assert.equal(writes,0);f.controller.dispose();
  const s=session();s.change(null);let reads=0;const g=setup({session:s,readPolicy:async()=>{reads++;return quote();}});await g.controller.load();assert.equal(g.states.at(-1).phase,'signin');assert.equal(reads,0);g.controller.dispose();
 });
+
+test('initial native booking compares PostgreSQL microseconds before dispatch and during readback',async()=>{
+ const exactStart='2030-01-03T10:00:00.123456Z',exactEnd='2030-01-03T10:30:00.123456Z';
+ for(const mode of ['changed-slot','wrong-readback','equivalent-offset']){
+  let reads=0,writes=0,value=data();
+  const f=setup({readSlots:async()=>({state:'available',serviceListingId:service,slots:[{id:slot,startsAt:++reads>1&&mode==='changed-slot'?exactStart.replace('123456','123457'):exactStart,endsAt:exactEnd}],truncated:false}),read:async()=>value,send:async()=>{
+   writes++;value={...value,bookings:[{...bookingRow,requested_start:mode==='wrong-readback'?exactStart.replace('123456','123457'):'2030-01-03T15:30:00.123456+05:30',requested_end:'2030-01-03T16:00:00.123456+05:30'}]};return{bookingId:booking};
+  }});
+  await f.controller.load();assert.equal(f.controller.prepareBook(slot),true);await f.controller.confirm();
+  assert.equal(f.states.at(-1).phase,mode==='changed-slot'?'changed':mode==='wrong-readback'?'uncertain':'success');assert.equal(writes,mode==='changed-slot'?0:1);
+  if(mode==='wrong-readback'){await f.controller.load();assert.equal(f.states.at(-1).phase,'uncertain');assert.equal(writes,1);}f.controller.dispose();
+ }
+});

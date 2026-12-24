@@ -427,3 +427,37 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   No payment, production deployment, hosted Test mutation or new database
   migration is part of this checkpoint. Populated Test release, full
   physical device journeys and payment/delivery acceptance remain open.
+
+
+### Customer replacement appointment calendar
+
+- Website and shared iOS/Android appointment management now reuse the India
+  date and paged slot availability for rescheduling. The current appointment
+  is excluded without changing the server cursor; the exact replacement is
+  rechecked before dispatch, including the database timestamp precision.
+- The verified customer's booking and revision, saved policy, agreed price,
+  original time and replacement interval are checked. The existing server
+  transaction retains the saved terms and handles allocation atomically.
+  A lost acknowledgement is reconciled against fresh records, never
+  automatically resent. The web review closes other appointment mutations
+  while its replacement form is active.
+- Offline interaction tests cover later-page options, stale or foreign slots,
+  changed revisions, and preserved pricing and terms. Disposable PostgreSQL
+  acceptance exercises a native reschedule followed by a website reschedule
+  and native cancellation. Hosted Test and physical-device acceptance still
+  remain release gates. No migration, production or payment change is part
+  of this checkpoint.
+
+### 24 December continuation verification
+
+- The recovered replacement calendar checkpoint adds date navigation and exact
+  replacement verification for the website and shared native customer screen.
+  Initial booking now also uses the same microsecond-aware instant comparison
+  on all three platforms, so a sub-millisecond discrepancy cannot be mistaken
+  for the reviewed time; equivalent timezone offsets remain accepted.
+- The resumed focused run passed 64 checks, including simulated iOS/Android
+  flows and changed-slot/readback regression cases. Strict TypeScript checking
+  of the recovered native customer screen passed. The disposable PostgreSQL
+  smoke suite was skipped in this particular run because a dedicated local
+  database was not configured. No hosted migration, live deployment, payment
+  activation or physical-device acceptance was performed.
