@@ -127,11 +127,5 @@ export function createNativeServiceBooking({session,apiBaseUrl,testApiOrigin,ser
  return{load:()=>run(),loadDay,nextPage,previousPage,browseDefault:()=>browse({},[]),prepareBook,prepareWaitlist,cancel,confirm:()=>pending??(prepared?run(prepared):Promise.resolve()),clear,dispose(){disposed=true;clear();unsub();}};
 }
 
-/** India launch waiting-list dates are whole local days, inclusive of the last
- * selected day. Server receives an explicit half-open timestamp window. */
-export function indiaWaitlistWindow(first,last){
- if(typeof first!=='string'||typeof last!=='string'||! /^\d{4}-\d{2}-\d{2}$/.test(first)||! /^\d{4}-\d{2}-\d{2}$/.test(last))throw Error('Invalid date');
- const start=parseAppointmentTimestamp(first+'T00:00:00+05:30'),end=parseAppointmentTimestamp(last+'T00:00:00+05:30')+86400000;
- if(end<=start||end-start>31*86400000)throw Error('Invalid date window');
- return {startsAt:new Date(start).toISOString(),endsAt:new Date(end).toISOString()};
-}
+// Preserve the existing native import while using the shared India date contract.
+export {indiaWaitlistWindow} from '../../src/lib/services/appointment-slots.js';

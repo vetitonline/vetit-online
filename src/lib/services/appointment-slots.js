@@ -72,3 +72,12 @@ export function sameAppointmentInstant(a,b){
     return parseAppointmentTimestamp(a)===parseAppointmentTimestamp(b)&&remainder(a)===remainder(b);
   }catch{return false;}
 }
+
+/** India launch waiting-list dates are whole local days, inclusive of the last
+ * selected day. Server receives an explicit half-open timestamp window. */
+export function indiaWaitlistWindow(first,last){
+ if(typeof first!=='string'||typeof last!=='string'||! /^\d{4}-\d{2}-\d{2}$/.test(first)||! /^\d{4}-\d{2}-\d{2}$/.test(last))throw Error('Invalid date');
+ const start=parseAppointmentTimestamp(first+'T00:00:00+05:30'),end=parseAppointmentTimestamp(last+'T00:00:00+05:30')+DAY;
+ if(end<=start||end-start>31*DAY)throw Error('Invalid date window');
+ return {startsAt:new Date(start).toISOString(),endsAt:new Date(end).toISOString()};
+}

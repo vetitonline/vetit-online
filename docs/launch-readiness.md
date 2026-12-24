@@ -461,3 +461,22 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   smoke suite was skipped in this particular run because a dedicated local
   database was not configured. No hosted migration, live deployment, payment
   activation or physical-device acceptance was performed.
+
+### Website waiting-list review and verified enrollment
+
+- The website now shares the native India-local waiting-list date contract:
+  tomorrow or later, a maximum of 31 inclusive calendar days, and an explicit
+  review step before any request. Enrollment does not book a service or collect
+  payment; the customer must review the actual offer separately.
+- Website enrollment is bound to the reviewed service and current authenticated
+  account, rechecks current price/terms and future dates, and reads the owner's
+  waiting-list records before dispatch. An existing active entry prevents a
+  duplicate. Success requires one new active India entry matching the exact
+  requested window; an uncertain response is reconciled by read only and is
+  locked until refresh. Other appointment mutations are blocked during review.
+- Native retains its existing booking UI and now reuses the shared date helper.
+  The repeatable customer appointment suite (`npm run test:customer-appointments`)
+  passed 63 focused checks, including six new waiting-list tests. Strict
+  TypeScript checks passed for the website appointment script and native service
+  booking screen. These are offline contract/component results, not hosted Test
+  or physical-device acceptance; no database migration or deployment was made.

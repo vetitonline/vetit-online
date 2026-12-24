@@ -11,3 +11,5 @@ export function parseAppointmentTimestamp(value: unknown, label?: string): numbe
 
 
 export function sameAppointmentInstant(a:unknown,b:unknown):boolean;
+
+export function indiaWaitlistWindow(first:string,last:string):{startsAt:string;endsAt:string};
