@@ -1,13 +1,9 @@
 import type {NativeModerationSession} from './moderation-session.js';
-import type {AppointmentPolicy} from '../../src/lib/services/appointment-lifecycle.js';
-type Window={id:string;status:string;startsAt:string;endsAt:string};
-type Money={priceMinor:number;currency:string};
-export type CustomerBooking=Window & Money & {serviceId:string;slotId:string|null;revision:number;policy:AppointmentPolicy|null};
-export type CustomerWaitlist=Window & {serviceId:string};
-export type CustomerOffer=Window & Money & {entryId:string;slotId:string;bookingId:string|null;expiresAt:string;policy:AppointmentPolicy};
-export type CustomerAppointmentData={bookings:CustomerBooking[];waitlist:CustomerWaitlist[];offers:CustomerOffer[];truncated:boolean};
+import type {CustomerBooking,CustomerWaitlist,CustomerOffer,CustomerAppointmentData} from '../../src/lib/services/customer-appointment-records.js';
+export type {CustomerBooking,CustomerWaitlist,CustomerOffer,CustomerAppointmentData} from '../../src/lib/services/customer-appointment-records.js';
+export {projectCustomerAppointments} from '../../src/lib/services/customer-appointment-records.js';
 export type CustomerAction='cancel'|'reschedule'|'leaveWaitlist'|'acceptOffer'|'declineOffer';
 export type ReplacementSlot={id:string;startsAt:string;endsAt:string};
 export type CustomerAppointmentState={phase:'idle'|'signin'|'loading'|'saving'|'ready'|'changed'|'error'|'uncertain'|'review'|'slots';data:CustomerAppointmentData|null;review:{action:CustomerAction;row:CustomerBooking|CustomerWaitlist|CustomerOffer;replacement?:ReplacementSlot}|null;verified:boolean;alternatives:{booking:CustomerBooking;slots:ReplacementSlot[];truncated:boolean;localDate:string|null;nextCursor:{afterStart:string;afterId:string}|null;pageNumber:number}|null};
-export function customerAppointmentActions(kind:'bookings'|'waitlist'|'offers',row:CustomerBooking|CustomerWaitlist|CustomerOffer,now?:number):CustomerAction[];
+export function customerAppointmentActions(kind:'bookings'|'waitlist'|'offers',row:CustomerBooking|CustomerWaitlist|CustomerOffer,now?:number,data?:CustomerAppointmentData):CustomerAction[];
 export function createCustomerAppointments(options:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;render:(state:CustomerAppointmentState)=>void}):{load():Promise<void>;prepare(action:CustomerAction,id:string):boolean;loadSlots(id:string):Promise<void>;loadSlotDay(date:string):Promise<void>;nextSlotPage():Promise<void>;previousSlotPage():Promise<void>;loadDefaultSlots():Promise<void>;prepareReplacement(id:string):boolean;confirm():Promise<void>;cancel():void;clear():void;dispose():void};

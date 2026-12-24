@@ -50,7 +50,7 @@ export function NativeCustomerAppointments({session,apiBaseUrl,testApiOrigin,lan
    <Text accessibilityRole="header">{c.waitlist}</Text>
    {data.waitlist.map(w=><View key={w.id} style={{gap:4}}><Text>{c.reference}: {w.id}</Text><Text>{status(w.status)} · {time(w.startsAt)} – {time(w.endsAt)} · IST</Text>{customerAppointmentActions('waitlist',w).map(kind=><View key={kind}>{action(kind,w.id)}</View>)}</View>)}
    <Text accessibilityRole="header">{c.offers}</Text>
-   {data.offers.map(o=><View key={o.id} style={{gap:4}}><Text>{c.reference}: {o.id}</Text><Text>{status(o.status)} · {formatWorkspaceMoney(o.priceMinor,o.currency,language)}</Text><Text>{time(o.startsAt)} – {time(o.endsAt)} · IST</Text><Text>{c.expiry}: {time(o.expiresAt)} · IST</Text>{customerAppointmentActions('offers',o).map(kind=><View key={kind}>{action(kind,o.id)}</View>)}</View>)}
+   {data.offers.map(o=><View key={o.id} style={{gap:4}}><Text>{c.reference}: {o.id}</Text><Text>{status(o.status)} · {formatWorkspaceMoney(o.priceMinor,o.currency,language)}</Text><Text>{time(o.startsAt)} – {time(o.endsAt)} · IST</Text><Text>{c.expiry}: {time(o.expiresAt)} · IST</Text>{customerAppointmentActions('offers',o,Date.now(),data).map(kind=><View key={kind}>{action(kind,o.id)}</View>)}</View>)}
    {data.truncated&&<Text>{c.partial}</Text>}
   </>}
   {state.phase==='slots'&&alternatives&&<View style={{gap:6}}>
@@ -69,6 +69,7 @@ export function NativeCustomerAppointments({session,apiBaseUrl,testApiOrigin,lan
   {state.phase==='review'&&review&&<View style={{gap:6}}>
    <Text accessibilityRole="header">{c.review}: {c[review.action]}</Text><Text>{c.reference}: {review.row.id}</Text><Text>{time(review.row.startsAt)} – {time(review.row.endsAt)} · IST</Text>
    {review.replacement&&<><Text>{c.newTime}: {time(review.replacement.startsAt)} – {time(review.replacement.endsAt)} · IST</Text><Text>{c.samePrice}</Text></>}
+   {'expiresAt' in review.row&&<><Text>{c.expiry}: {time(review.row.expiresAt)} · IST</Text><Text>{review.action==='acceptOffer'?(hi?'स्वीकार करने पर इन शर्तों के अनुसार अपॉइंटमेंट का अनुरोध बनेगा।':'Accepting creates an appointment request under these terms.'):(hi?'अस्वीकार करने से प्रस्तावित समय मुक्त होगा और प्रतीक्षा सूची की प्रविष्टि बंद होगी।':'Declining releases the offered time and closes this waiting-list entry.')}</Text></>}
    {'priceMinor' in review.row&&<Text>{formatWorkspaceMoney(review.row.priceMinor,review.row.currency,language)}</Text>}
    {'policy' in review.row&&review.row.policy&&terms(review.row.policy)}
    {button(c.confirm,()=>void host.current?.confirm())}{button(c.back,()=>host.current?.cancel())}

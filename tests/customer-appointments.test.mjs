@@ -7,7 +7,7 @@ const owner=id(1),other=id(2),booking=id(3),entry=id(4),offer=id(5),slot=id(6),s
 const starts='2030-01-03T10:00:00Z',ends='2030-01-03T10:30:00Z',expiry='2030-01-02T10:00:00Z',now=()=>Date.parse('2030-01-01T10:00:00Z');
 const policy={...INITIAL_APPOINTMENT_POLICY,marketCode:'IN'};
 const row={id:booking,customer_profile_id:owner,service_listing_id:service,appointment_slot_id:id(9),status:'requested',lifecycle_revision:1,lifecycle_policy_snapshot:policy,requested_start:starts,requested_end:ends,price_minor:25000,currency_code:'INR',private:'never'};
-const w={id:entry,customer_profile_id:owner,service_listing_id:service,status:'waiting',starts_at:starts,ends_at:ends};
+const w={id:entry,customer_profile_id:owner,service_listing_id:service,status:'offered',starts_at:starts,ends_at:ends};
 const o={id:offer,customer_profile_id:owner,entry_id:entry,slot_id:slot,booking_id:null,status:'offered',policy_snapshot:policy,starts_at:starts,ends_at:ends,expires_at:expiry,price_minor:25000,currency_code:'INR'};
 const data=()=>({bookings:[{...row}],waitlist:[{...w}],offers:[{...o}],truncated:false,notifications:[{private:'never'}]});
 function session(){let identity=owner;const listeners=new Set();return{snapshot:()=>({userId:identity}),getSession:async()=>({userId:identity,accessToken:'synthetic-token'}),subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},change:id=>{identity=id;for(const fn of listeners)fn(id?{userId:id}:null);}};}
@@ -54,7 +54,7 @@ test('stale revision or eligibility before dispatch blocks cancellation and expi
 test('waitlist leave and decline only report success after exact state readback',async()=>{
  for(const [act,key,target,final] of [['leaveWaitlist','waitlist',entry,'left'],['declineOffer','offers',offer,'declined']]){
   let value=data(),writes=0;
-  const f=setup({read:async()=>value,send:async command=>{writes++;assert.equal(command.action,act);value={...value,[key]:value[key].map(r=>({...r,status:final}))};return{status:final};}});
+  const f=setup({read:async()=>value,send:async command=>{writes++;assert.equal(command.action,act);value={...value,[key]:value[key].map(r=>({...r,status:final})),...(act==='declineOffer'?{waitlist:[{...w,status:'left'}]}:{})};return{status:final};}});
   await f.controller.load();f.controller.prepare(act,target);await f.controller.confirm();assert.equal(f.states.at(-1).verified,true);assert.equal(writes,1);f.controller.dispose();
  }
 });
@@ -62,7 +62,7 @@ test('offer acceptance requires exact linked booking with agreed slot, time and 
  for(const bad of [false,true]){
   let value=data(),writes=0;
   const f=setup({read:async()=>value,send:async cmd=>{assert.deepEqual(cmd,{action:'acceptOffer',offerId:offer});writes++;
-   value={...value,offers:[{...o,status:'accepted',booking_id:acceptedBooking}],bookings:[...value.bookings,{...row,id:acceptedBooking,appointment_slot_id:slot,price_minor:bad?999:25000}]};
+   value={...value,waitlist:[{...w,status:'accepted'}],offers:[{...o,status:'accepted',booking_id:acceptedBooking}],bookings:[...value.bookings,{...row,id:acceptedBooking,appointment_slot_id:slot,price_minor:bad?999:25000}]};
    return{bookingId:acceptedBooking};
   }});
   await f.controller.load();f.controller.prepare('acceptOffer',offer);await f.controller.confirm();assert.equal(f.states.at(-1).phase,bad?'uncertain':'ready');assert.equal(f.states.at(-1).verified,!bad);

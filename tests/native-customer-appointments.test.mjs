@@ -8,8 +8,8 @@ const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const actor=id(1),booking=id(2),slot=id(3),service=id(4),entry=id(5),offer=id(6),origin='https://test.example.invalid';
 const starts='2099-01-03T10:00:00Z',ends='2099-01-03T10:30:00Z',expiry='2099-01-02T10:00:00Z';
 const row={id:booking,customer_profile_id:actor,service_listing_id:service,appointment_slot_id:slot,status:'requested',lifecycle_revision:1,lifecycle_policy_snapshot:INITIAL_APPOINTMENT_POLICY,requested_start:starts,requested_end:ends,price_minor:10000,currency_code:'INR'};
-const wait={id:entry,customer_profile_id:actor,service_listing_id:service,status:'waiting',starts_at:starts,ends_at:ends};
-const offered={id:offer,entry_id:entry,slot_id:slot,booking_id:null,customer_profile_id:actor,status:'offered',policy_snapshot:INITIAL_APPOINTMENT_POLICY,starts_at:starts,ends_at:ends,expires_at:expiry,price_minor:10000,currency_code:'INR'};
+const wait={id:entry,customer_profile_id:actor,service_listing_id:service,status:'offered',starts_at:starts,ends_at:ends};
+const offered={id:offer,entry_id:entry,slot_id:id(8),booking_id:null,customer_profile_id:actor,status:'offered',policy_snapshot:INITIAL_APPOINTMENT_POLICY,starts_at:starts,ends_at:ends,expires_at:expiry,price_minor:10000,currency_code:'INR'};
 for(const platform of ['ios','android'])test(`Customer appointment cancellation is reviewed then verified in app on ${platform}`,async()=>{
  let value={bookings:[row],waitlist:[wait],offers:[offered],truncated:false},writes=0;
  const session={snapshot:()=>({userId:actor}),getSession:async()=>({userId:actor,accessToken:'synthetic'}),subscribe:()=>()=>{}};
@@ -63,4 +63,19 @@ for(const platform of ['ios','android'])test(`Native calendar moves an appointme
  const time=v=>new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(v));
  ui.button('Replacement appointment: '+time(start)+' – '+time(end)+' · IST').props.onPress();ui.render();assert.match(ui.text(),/agreed service price and saved terms stay unchanged/);assert.equal(writes.length,0);
  ui.button('Confirm appointment change').props.onPress();await settle();assert.equal(reads.at(-1).slotId,target.id);assert.equal(writes[0].slotId,target.id);assert.match(ui.text(),/Change verified in refreshed records/);ui.unmount();
+});
+
+for(const platform of ['ios','android'])test(`Native customer reviews and verifies a linked waiting-list offer on ${platform}`,async()=>{
+ const selected={...offered,slot_id:id(8)},newBooking=id(9);
+ let value={bookings:[],waitlist:[{...wait}],offers:[selected],truncated:false},writes=0;
+ const session={snapshot:()=>({userId:actor}),getSession:async()=>({userId:actor,accessToken:'synthetic'}),subscribe:()=>()=>{}};
+ const modules={'../../src/lib/services/appointment-slots.js':appointmentSlots,'./customer-appointments.js':{customerAppointmentActions,createCustomerAppointments:options=>createCustomerAppointments({...options,read:async()=>value,send:async(cmd,opts)=>{
+  writes++;assert.equal(opts.expectedUserId,actor);assert.deepEqual(cmd,{action:'acceptOffer',offerId:offer});
+  value={...value,waitlist:[{...wait,status:'accepted'}],offers:[{...selected,status:'accepted',booking_id:newBooking}],bookings:[{...row,id:newBooking,appointment_slot_id:selected.slot_id}]};return{bookingId:newBooking};
+ }})}};
+ const ui=mountNativeComponent('NativeCustomerAppointments.tsx','NativeCustomerAppointments',{session,apiBaseUrl:origin,testApiOrigin:origin,language:'en'},modules,{Platform:{OS:platform}});
+ const settle=async()=>{for(let i=0;i<4;i++)await drainNativeTasks();ui.render();};
+ await settle();ui.button('Accept offer').props.onPress();ui.render();
+ assert.match(ui.text(),/Accepting creates an appointment request/);assert.match(ui.text(),/Offer expires/);assert.equal(writes,0);
+ ui.button('Confirm appointment change').props.onPress();await settle();assert.equal(writes,1);assert.match(ui.text(),/Change verified in refreshed records/);assert.match(ui.text(),new RegExp(newBooking));assert.equal(ui.button('Accept offer'),undefined);assert.deepEqual(ui.openedLinks,[]);ui.unmount();
 });

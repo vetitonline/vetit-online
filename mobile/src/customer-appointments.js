@@ -1,40 +1,24 @@
 import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
-import {appointmentId,normalizeAppointmentPolicy,normalizeAppointmentCommand,previewAppointmentCancellation,previewAppointmentReschedule} from '../../src/lib/services/appointment-lifecycle.js';
+import {appointmentId,normalizeAppointmentCommand,previewAppointmentCancellation,previewAppointmentReschedule} from '../../src/lib/services/appointment-lifecycle.js';
 import {parseAppointmentTimestamp,parseAppointmentSlotQuery,indiaSlotDate,APPOINTMENT_DAY_PAGE_LIMIT,sameAppointmentInstant} from '../../src/lib/services/appointment-slots.js';
 import {getAppointmentDashboard,sendAppointmentCommand} from '../../src/lib/services/appointment-lifecycle-client.js';
 import {requestAppointmentSlots} from '../../src/lib/services/appointment-client.js';
 
-const list=(value)=>{if(!Array.isArray(value)||value.length>200)throw Error('Invalid appointment records');return value;};
+import {projectCustomerAppointments,prepareOfferReview,sameOfferReview,verifyOfferOutcome} from '../../src/lib/services/customer-appointment-records.js';
+export {projectCustomerAppointments} from '../../src/lib/services/customer-appointment-records.js';
 const id=appointmentId;
 const interval=(start,end)=>{if(parseAppointmentTimestamp(end)<=parseAppointmentTimestamp(start))throw Error('Invalid appointment interval');return{startsAt:start,endsAt:end};};
-const amount=row=>{if(!Number.isSafeInteger(row.price_minor)||row.price_minor<0||! /^[A-Z]{3}$/.test(row.currency_code))throw Error('Invalid appointment price');return{priceMinor:row.price_minor,currency:row.currency_code};};
-const status=value=>{if(typeof value!=='string'||! /^[a-z_]{1,32}$/.test(value))throw Error('Invalid appointment status');return value;};
-const actor=(row,owner)=>{if(!row||row.customer_profile_id!==owner)throw Error('Invalid customer scope');return id(row.id);};
 function unique(rows){if(new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Duplicate appointment records');return rows;}
-export function projectCustomerAppointments(data,owner){
- if(typeof data?.truncated!=='boolean')throw Error('Invalid appointment records');
- const bookings=unique(list(data.bookings).map(row=>{
-  const bookingId=actor(row,owner);
-  if(!Number.isSafeInteger(row.lifecycle_revision)||row.lifecycle_revision<1||row.lifecycle_revision>2147483647)throw Error('Invalid appointment revision');
-  // Historical bookings may not have lifecycle terms; they are visible but cannot be changed here.
-  let policy=null;
-  try{if(row.lifecycle_policy_snapshot)policy=normalizeAppointmentPolicy(row.lifecycle_policy_snapshot);}catch{/* read-only historical booking */}
-  return {id:bookingId,serviceId:id(row.service_listing_id),slotId:row.appointment_slot_id===null?null:id(row.appointment_slot_id),status:status(row.status),revision:row.lifecycle_revision,policy,...interval(row.requested_start,row.requested_end),...amount(row)};
- }));
- const waitlist=unique(list(data.waitlist).map(row=>({id:actor(row,owner),status:status(row.status),serviceId:id(row.service_listing_id),...interval(row.starts_at,row.ends_at)})));
- const offers=unique(list(data.offers).map(row=>{
-  const offerId=actor(row,owner);parseAppointmentTimestamp(row.expires_at);
-  return {id:offerId,entryId:id(row.entry_id),slotId:id(row.slot_id),bookingId:row.booking_id===null?null:id(row.booking_id),status:status(row.status),expiresAt:row.expires_at,policy:normalizeAppointmentPolicy(row.policy_snapshot),...interval(row.starts_at,row.ends_at),...amount(row)};
- }));
- return {bookings,waitlist,offers,truncated:data.truncated||[bookings,waitlist,offers].some(rows=>rows.length===200)};
-}
-export function customerAppointmentActions(kind,row,now=Date.now()){
+export function customerAppointmentActions(kind,row,now=Date.now(),data){
  if(!row)return [];
  if(kind==='bookings'&&['requested','confirmed'].includes(row.status)&&row.policy){
   try{return [...(previewAppointmentCancellation({policy:row.policy,startsAt:row.startsAt,now}).allowed?['cancel']:[]),...(row.slotId&&previewAppointmentReschedule({policy:row.policy,startsAt:row.startsAt,now})?['reschedule']:[])];}catch{return [];}
  }
  if(kind==='waitlist'&&['waiting','offered'].includes(row.status))return ['leaveWaitlist'];
- if(kind==='offers'&&row.status==='offered'&&Date.parse(row.expiresAt)>now&&Date.parse(row.startsAt)>now)return ['acceptOffer','declineOffer'];
+ if(kind==='offers'&&row.status==='offered'&&Date.parse(row.expiresAt)>now&&Date.parse(row.startsAt)>now){
+  if(data){try{prepareOfferReview(data,row.id,now);}catch{return [];}}
+  return ['acceptOffer','declineOffer'];
+ }
  return [];
 }
 const kinds={cancel:'bookings',reschedule:'bookings',leaveWaitlist:'waitlist',acceptOffer:'offers',declineOffer:'offers'};
@@ -67,10 +51,7 @@ function verifiedResult(data,operation,receipt){
  if(action==='cancel')return next?.status==='cancelled'&&next.revision>row.revision&&next.serviceId===row.serviceId;
  if(action==='reschedule'){const slot=operation.replacement;return !!next&&['requested','confirmed'].includes(next.status)&&next.revision>row.revision&&next.serviceId===row.serviceId&&next.slotId===slot.id&&sameInstant(next.startsAt,slot.startsAt)&&sameInstant(next.endsAt,slot.endsAt)&&next.priceMinor===row.priceMinor&&next.currency===row.currency&&JSON.stringify(next.policy)===JSON.stringify(row.policy);}
  if(action==='leaveWaitlist')return next?.status==='left';
- if(action==='declineOffer')return next?.status==='declined';
- if(next?.status!=='accepted'||!next.bookingId||receipt&&receipt.bookingId!==next.bookingId)return false;
- const booking=data.bookings.find(b=>b.id===next.bookingId);
- return !!booking&&booking.slotId===row.slotId&&booking.priceMinor===row.priceMinor&&booking.currency===row.currency&&booking.startsAt===row.startsAt&&booking.endsAt===row.endsAt;
+ return verifyOfferOutcome(data,operation.offerReview,action,receipt);
 }
 /** Dedicated customer-only workspace. No provider mode, no automatic write retries. */
 export function createCustomerAppointments({session,apiBaseUrl,testApiOrigin,render,read=getAppointmentDashboard,send=sendAppointmentCommand,readSlots=requestAppointmentSlots,timeoutMs=10000,now=Date.now}){
@@ -113,6 +94,7 @@ export function createCustomerAppointments({session,apiBaseUrl,testApiOrigin,ren
    if(operation){
     const row=getRow(fresh,operation.action,operation.row.id);
     if(JSON.stringify(row)!==JSON.stringify(operation.row)||!customerAppointmentActions(kinds[operation.action],row,now()).includes(operation.action))throw Object.assign(Error('Appointment changed'),{status:409});
+    if(operation.offerReview&&!sameOfferReview(operation.offerReview,prepareOfferReview(fresh,row.id,now())))throw Object.assign(Error('Waiting-list offer changed'),{status:409});
     if(operation.action==='reschedule'){
      const exact={slotId:operation.replacement.id};
      const available=await readSlots({baseUrl,serviceListingId:row.serviceId,...exact,signal:current.signal});requireCurrent();
@@ -153,7 +135,10 @@ export function createCustomerAppointments({session,apiBaseUrl,testApiOrigin,ren
   if(disposed||pending||prepared||unconfirmed||alternatives||!owner||!data||action==='reschedule')return false;
   const row=getRow(data,action,rowId);
   if(!customerAppointmentActions(kinds[action],row,now()).includes(action))return false;
-  prepared={action,row};emit('review',prepared);return true;
+  let offerReview;
+  if(action==='acceptOffer'||action==='declineOffer'){try{offerReview=prepareOfferReview(data,row.id,now());}catch{return false;}}
+
+  prepared={action,row,...(offerReview?{offerReview}:{})};emit('review',prepared);return true;
  }
  function loadSlots(bookingId){
   if(disposed||pending||prepared||unconfirmed||!owner||!data)return Promise.resolve();

@@ -1,0 +1,13 @@
+import type {AppointmentPolicy} from './appointment-lifecycle.js';
+type Window={id:string;status:string;startsAt:string;endsAt:string};
+type Money={priceMinor:number;currency:string};
+export type CustomerBooking=Window & Money & {serviceId:string;slotId:string|null;revision:number;policy:AppointmentPolicy|null};
+export type CustomerWaitlist=Window & {serviceId:string};
+export type CustomerOffer=Window & Money & {entryId:string;slotId:string;bookingId:string|null;expiresAt:string;policy:AppointmentPolicy};
+export type CustomerAppointmentData={bookings:CustomerBooking[];waitlist:CustomerWaitlist[];offers:CustomerOffer[];truncated:boolean};
+export type OfferReview={offer:CustomerOffer;entry:CustomerWaitlist};
+export type OfferAction='acceptOffer'|'declineOffer';
+export function projectCustomerAppointments(data:unknown,owner:string):CustomerAppointmentData;
+export function prepareOfferReview(data:CustomerAppointmentData,offerId:string,now?:number):OfferReview;
+export function sameOfferReview(a:OfferReview,b:OfferReview):boolean;
+export function verifyOfferOutcome(data:CustomerAppointmentData,review:OfferReview,action:OfferAction,receipt?:{bookingId?:string;status?:string}|null):boolean;

@@ -480,3 +480,23 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   TypeScript checks passed for the website appointment script and native service
   booking screen. These are offline contract/component results, not hosted Test
   or physical-device acceptance; no database migration or deployment was made.
+
+### Reviewed waiting-list offer acceptance and decline
+
+- Website customers now review the exact offered time in India time, expiry,
+  price and saved terms before confirming acceptance or decline. The request
+  is bound to the authenticated account and its exact linked waiting-list
+  entry; changed, expired, incomplete or foreign records prevent dispatch.
+  A decline closes the entry without booking; acceptance is reported only
+  when the linked active booking matches the offered service, original
+  policy, price, currency and microsecond-precision interval.
+- The website and native appointment controller share the customer record
+  projection and offer outcome verifier. Native screens retain the in-app
+  review, now showing the expiry and consequence again before confirmation.
+  Uncertain acknowledgements are reconciled read-only, never retried
+  automatically; the website locks further appointment writes until refresh.
+- The customer-appointment suite passed 70 offline checks (seven new tests,
+  including simulated iOS/Android offer acceptance). Strict TypeScript
+  passed for the browser appointment script and both native customer screens.
+  Hosted Test and physical-device acceptance remain pending. No migration,
+  deployment, payment activation or production change is part of this work.

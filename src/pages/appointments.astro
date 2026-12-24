@@ -33,7 +33,12 @@ const returnPath = Astro.url.pathname + Astro.url.search;
         <p data-slot-status role="status" aria-live="polite"></p>
       </form>
       <button id="appointment-reschedule-close" type="button">Return to bookings</button>
-    </div><h2>Waiting list and offers</h2><div id="appointment-offers"></div><h2>Notifications</h2><div id="appointment-notifications"></div></section>
+    </div><h2>Waiting list and offers</h2><div id="appointment-offers"></div>
+    <section id="appointment-offer-decision" hidden>
+      <div data-offer-review hidden><h3 data-offer-heading></h3><p data-offer-details></p><p data-offer-consequence></p>
+        <button type="button" data-offer-confirm>Confirm decision</button><button type="button" data-offer-cancel>Keep unchanged</button>
+      </div><p data-offer-status role="status" aria-live="polite"></p>
+    </section><h2>Notifications</h2><div id="appointment-notifications"></div></section>
   <section id="appointment-provider" hidden><h2>Provider schedule</h2><label>Business<select id="appointment-business"><option value="">My customer appointments</option></select></label>
     <div id="appointment-provider-controls" hidden>
       <form id="appointment-policy"><h3>Service policy</h3><label>Service<select name="serviceListingId" class="appointment-service-select" required></select></label>
@@ -97,24 +102,29 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   import {bindProviderAvailabilityForm} from '../lib/services/provider-availability-browser.js';
   import {bindCustomerSlotBrowser,submitReviewedCustomerBooking,submitReviewedCustomerReschedule} from '../lib/services/customer-slot-browser.js';
   import {bindCustomerWaitlist,submitReviewedCustomerWaitlist} from '../lib/services/customer-waitlist-browser.js';
+  import {bindCustomerOfferDecision,submitReviewedOfferDecision} from '../lib/services/customer-offer-browser.js';
+  import {projectCustomerAppointments,prepareOfferReview} from '../lib/services/customer-appointment-records.js';
+  import type {OfferAction} from '../lib/services/customer-appointment-records.js';
   const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(`appointment-${id}`) as T;
   const status = el('status'), business = el<HTMLSelectElement>('business');
   const serviceId = new URLSearchParams(location.search).get('service');
   const accountSection = ['#appointment-notifications', '#appointment-provider'].find(hash => hash === location.hash);
   if (accountSection) el<HTMLAnchorElement>('signin').href = `/login?next=${encodeURIComponent(location.pathname + location.search + accountSection)}`;
   let revealAccountSection = Boolean(accountSection);
-  let selectedBusiness = new URLSearchParams(location.search).get('business') || '', dashboard: AppointmentDashboard | null = null, busy = false, batchBusy = false, calendarBusy = false, rescheduleOpen = false, waitlistOpen = false;
+  let selectedBusiness = new URLSearchParams(location.search).get('business') || '', dashboard: AppointmentDashboard | null = null, busy = false, batchBusy = false, calendarBusy = false, rescheduleOpen = false, waitlistOpen = false, offerOpen = false, offerLocked = false;
   let activeRefresh: AbortController | null = null;
-  const batchForm=el<HTMLFormElement>('schedule'),calendarForm=el<HTMLFormElement>('provider-calendar'),slotForm=el<HTMLFormElement>('slot-calendar'),rescheduleForm=el<HTMLFormElement>('reschedule-calendar'),waitlistForm=el<HTMLFormElement>('waitlist');
+  const batchForm=el<HTMLFormElement>('schedule'),calendarForm=el<HTMLFormElement>('provider-calendar'),slotForm=el<HTMLFormElement>('slot-calendar'),rescheduleForm=el<HTMLFormElement>('reschedule-calendar'),waitlistForm=el<HTMLFormElement>('waitlist'),offerPanel=el('offer-decision');
   function syncAppointmentControls() {
-    document.querySelectorAll<HTMLButtonElement>('.appointment-workspace button').forEach(b => { if(!batchForm.contains(b)&&!calendarForm.contains(b)&&!slotForm.contains(b)&&!rescheduleForm.contains(b)&&!waitlistForm.contains(b)) b.disabled=busy||batchBusy||calendarBusy||waitlistOpen||(rescheduleOpen&&b.id!=='appointment-refresh'&&b.id!=='appointment-reschedule-close'); });
-    business.disabled=busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen;customerCalendar.sync();rescheduleCalendar.sync();waitlist.sync();
+    document.querySelectorAll<HTMLButtonElement>('.appointment-workspace button').forEach(b => { if(!batchForm.contains(b)&&!calendarForm.contains(b)&&!slotForm.contains(b)&&!rescheduleForm.contains(b)&&!waitlistForm.contains(b)&&!offerPanel.contains(b)) b.disabled=busy||batchBusy||calendarBusy||waitlistOpen||offerOpen||(offerLocked&&b.id!=='appointment-refresh')||(b.hasAttribute('data-offer-action')&&!offerDecision.canOpen())||(rescheduleOpen&&b.id!=='appointment-refresh'&&b.id!=='appointment-reschedule-close'); });
+    business.disabled=busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen||offerOpen||offerLocked;customerCalendar.sync();rescheduleCalendar.sync();waitlist.sync();offerDecision.sync();
   }
-  const customerCalendar=bindCustomerSlotBrowser(slotForm,{externalBusy:()=>busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen});
-  const rescheduleCalendar=bindCustomerSlotBrowser(rescheduleForm,{externalBusy:()=>busy||batchBusy||calendarBusy||waitlistOpen});
-  const planner=bindProviderAvailabilityForm(batchForm,{externalBusy:()=>busy||calendarBusy||rescheduleOpen||waitlistOpen,onBusy:value=>{if(batchBusy!==value){batchBusy=value;syncAppointmentControls();calendar.sync();}},onVerified:()=>{calendar.refresh();void refresh();}});
-  const calendar=bindProviderCalendar(calendarForm,{externalBusy:()=>busy||batchBusy||rescheduleOpen||waitlistOpen,onBusy:value=>{if(calendarBusy!==value){calendarBusy=value;syncAppointmentControls();planner.sync();}},onVerified:()=>{void refresh();}});
-  const waitlist=bindCustomerWaitlist(waitlistForm,{externalBusy:()=>busy||batchBusy||calendarBusy||rescheduleOpen,onReview:open=>{waitlistOpen=open;syncAppointmentControls();planner.sync();calendar.sync();}});
+  const customerCalendar=bindCustomerSlotBrowser(slotForm,{externalBusy:()=>busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen||offerOpen||offerLocked});
+  const rescheduleCalendar=bindCustomerSlotBrowser(rescheduleForm,{externalBusy:()=>busy||batchBusy||calendarBusy||waitlistOpen||offerOpen||offerLocked});
+  const planner=bindProviderAvailabilityForm(batchForm,{externalBusy:()=>busy||calendarBusy||rescheduleOpen||waitlistOpen||offerOpen||offerLocked,onBusy:value=>{if(batchBusy!==value){batchBusy=value;syncAppointmentControls();calendar.sync();}},onVerified:()=>{calendar.refresh();void refresh();}});
+  const calendar=bindProviderCalendar(calendarForm,{externalBusy:()=>busy||batchBusy||rescheduleOpen||waitlistOpen||offerOpen||offerLocked,onBusy:value=>{if(calendarBusy!==value){calendarBusy=value;syncAppointmentControls();planner.sync();}},onVerified:()=>{void refresh();}});
+  const waitlist=bindCustomerWaitlist(waitlistForm,{externalBusy:()=>busy||batchBusy||calendarBusy||rescheduleOpen||offerOpen||offerLocked,onReview:open=>{waitlistOpen=open;syncAppointmentControls();planner.sync();calendar.sync();}});
+  const offerDecision=bindCustomerOfferDecision(offerPanel,{externalBusy:()=>busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen,onReview:open=>{offerOpen=open;offerLocked=offerDecision.isBlocked();syncAppointmentControls();planner.sync();calendar.sync();}});
+
 
 
 
@@ -131,7 +141,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
     }
   }
   async function mutate(command: AppointmentCommand) {
-    if (busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen) return;
+    if (busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen||offerOpen||offerLocked) return;
     if (['cancel','reschedule'].includes(command.action) && !confirm(command.action === 'cancel' ? 'Cancel under the saved policy? Any refund requires review.' : 'Move to this slot, keeping the agreed service price?')) return;
     activeRefresh?.abort();
     busy = true; status.textContent = 'Saving…'; syncAppointmentControls();planner.sync();calendar.sync();
@@ -141,7 +151,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   }
   function replacements(booking: Booking) {
     const actorId=dashboard?.actorId,oldSlot=booking.appointment_slot_id;
-    if(busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen||selectedBusiness||!actorId||!oldSlot)return;
+    if(busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen||offerOpen||offerLocked||selectedBusiness||!actorId||!oldSlot)return;
     rescheduleOpen=true;customerCalendar.clear();waitlist.clear();el('booking').hidden=true;
     const panel=el('reschedule-panel'),indiaTime=(value:string)=>new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(value));
     el('reschedule-current').textContent='Current appointment: '+indiaTime(booking.requested_start)+' – '+indiaTime(booking.requested_end)+' IST · '+formatAppointmentAmount(booking.price_minor,booking.currency_code);
@@ -158,6 +168,22 @@ const returnPath = Astro.url.pathname + Astro.url.search;
         }finally{busy=false;syncAppointmentControls();planner.sync();calendar.sync();}
       }});
     panel.scrollIntoView({block:'start'});
+  }
+  function reviewOffer(action:OfferAction,offerId:string) {
+    if(busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen||offerOpen||offerLocked||selectedBusiness||!dashboard?.actorId)return;
+    const actorId=dashboard.actorId;
+    try{
+      const review=prepareOfferReview(projectCustomerAppointments(dashboard,actorId),offerId);
+      if(offerDecision.open({review,action,onConfirm:async(confirmed,decision,signal)=>{
+        if(busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen||selectedBusiness||!offerOpen)throw new Error('Another appointment change is in progress.');
+        busy=true;syncAppointmentControls();planner.sync();calendar.sync();
+        try{const result=await submitReviewedOfferDecision({actorId,review:confirmed,action:decision,signal});if(signal.aborted)throw new Error('Decision not confirmed.');dashboard=result.dashboard;render(dashboard);return result.message;}
+        finally{busy=false;syncAppointmentControls();planner.sync();calendar.sync();}
+      }}))offerPanel.scrollIntoView({block:'start'});
+    }catch{status.textContent='This offer is no longer reviewable. Refresh your appointments.';}
+  }
+  function offerButton(parent:HTMLElement,label:string,action:OfferAction,offerId:string){
+    const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('data-offer-action','');b.addEventListener('click',()=>reviewOffer(action,offerId));parent.append(b);
   }
   function render(data: AppointmentDashboard) {
     const bookings = el('bookings'); bookings.replaceChildren(); if (!data.bookings.length) text(bookings,'No booking history found.');
@@ -183,7 +209,9 @@ const returnPath = Astro.url.pathname + Astro.url.search;
     if (data.truncated) text(bookings,'Showing recent history only; earlier records remain in the ledger.');
     const offers = el('offers'); offers.replaceChildren();
     data.waitlist.filter(w => ['waiting','offered'].includes(w.status)).forEach(w => { const c = card(offers); text(c,`${w.status} · ${date(w.starts_at)} – ${date(w.ends_at)}`); button(c,'Leave waiting list',{ action:'leaveWaitlist', entryId:w.id }); });
-    data.offers.filter(o => o.status === 'offered').forEach(o => { const c = card(offers); text(c,`Offered appointment: ${date(o.starts_at)} – ${date(o.ends_at)} · ${formatAppointmentAmount(o.price_minor,o.currency_code)}. Offer expires ${date(o.expires_at)}.`); text(c,`Saved terms: notice ${o.policy_snapshot.noticeMinutes} minutes; timely refund ${o.policy_snapshot.refundBasisPoints / 100}%; late refund ${o.policy_snapshot.lateRefundBasisPoints / 100}%. Customer cancellation ${o.policy_snapshot.allowCustomerCancellation ? 'allowed' : 'not allowed'}, late cancellation ${o.policy_snapshot.allowLateCancellation ? 'allowed' : 'not allowed'}, rescheduling ${o.policy_snapshot.allowReschedule ? 'allowed' : 'not allowed'}. Late charge terms: ${o.policy_snapshot.lateCancellationChargePermitted ? o.policy_snapshot.lateCancellationChargeDisclosure : 'No late charge authorized'}. Refunds require review.`); if (Date.parse(o.expires_at) > Date.now()) { button(c,'Accept offer',{ action:'acceptOffer', offerId:o.id }); button(c,'Decline offer',{ action:'declineOffer', offerId:o.id }); } else text(c,'Offer expired; pending expiry processing.'); });
+    let customerOfferRecords:ReturnType<typeof projectCustomerAppointments>|null=null;
+    if(!selectedBusiness&&data.actorId){try{customerOfferRecords=projectCustomerAppointments(data,data.actorId);}catch{/* no review controls for inconsistent data */}}
+    data.offers.filter(o => o.status === 'offered').forEach(o => { const c = card(offers); text(c,`Offered appointment: ${date(o.starts_at)} – ${date(o.ends_at)} · ${formatAppointmentAmount(o.price_minor,o.currency_code)}. Offer expires ${date(o.expires_at)}.`); text(c,`Saved terms: notice ${o.policy_snapshot.noticeMinutes} minutes; timely refund ${o.policy_snapshot.refundBasisPoints / 100}%; late refund ${o.policy_snapshot.lateRefundBasisPoints / 100}%. Customer cancellation ${o.policy_snapshot.allowCustomerCancellation ? 'allowed' : 'not allowed'}, late cancellation ${o.policy_snapshot.allowLateCancellation ? 'allowed' : 'not allowed'}, rescheduling ${o.policy_snapshot.allowReschedule ? 'allowed' : 'not allowed'}. Late charge terms: ${o.policy_snapshot.lateCancellationChargePermitted ? o.policy_snapshot.lateCancellationChargeDisclosure : 'No late charge authorized'}. Refunds require review.`); if(!selectedBusiness){try{if(!customerOfferRecords)throw new Error('Offer unavailable.');prepareOfferReview(customerOfferRecords,o.id);offerButton(c,'Review acceptance','acceptOffer',o.id);offerButton(c,'Review decline','declineOffer',o.id);}catch{text(c,'Offer expired or unavailable; refresh your appointments.');}} });
     if (!data.waitlist.some(w => ['waiting','offered'].includes(w.status)) && !data.offers.some(o => o.status === 'offered')) text(offers,'No active waiting-list entries or offers. / कोई सक्रिय प्रतीक्षा अनुरोध या प्रस्ताव नहीं है।');
     const notices = el('notifications'); notices.replaceChildren(); if (!data.notifications.length) text(notices,'No notifications recorded. / कोई सूचना दर्ज नहीं है।'); data.notifications.forEach(n => { const c = card(notices); text(c,`${date(n.created_at)} · ${n.event_type.replaceAll('_',' ')}`); if (!n.read_at) button(c,'Mark read',{ action:'readNotification', notificationId:n.id }); });
     el('provider').hidden = !data.providerBusinesses.length; business.replaceChildren(new Option('My customer appointments','')); data.providerBusinesses.forEach(b => business.add(new Option(b.display_name,b.id))); business.value = selectedBusiness;
@@ -192,20 +220,20 @@ const returnPath = Astro.url.pathname + Astro.url.search;
     syncAppointmentControls();
   }
   async function refresh() {
-    rescheduleOpen=false;rescheduleCalendar.clear();el('reschedule-panel').hidden=true;customerCalendar.clear();waitlist.clear();activeRefresh?.abort(); const controller = new AbortController(); activeRefresh = controller;
+    rescheduleOpen=false;rescheduleCalendar.clear();el('reschedule-panel').hidden=true;customerCalendar.clear();waitlist.clear();offerDecision.clear();activeRefresh?.abort(); const controller = new AbortController(); activeRefresh = controller;
     try { const data = await getAppointmentDashboard({ businessId:selectedBusiness || undefined, signal:controller.signal }); if (controller.signal.aborted) return; dashboard = data; render(dashboard); el('customer').hidden = false; status.textContent = 'Appointment management loaded. Times use this device’s timezone.'; el('booking').hidden = true; scrollToAccountSection();
       if (serviceId && !selectedBusiness) { try { const { policy:p, title, priceMinor, currencyCode } = await getAppointmentPolicy(serviceId,{signal:controller.signal}); if (controller.signal.aborted) return;
         el('title').textContent = title; el('terms').textContent = `Service price: ${formatAppointmentAmount(priceMinor,currencyCode)}. Notice: ${p.noticeMinutes} minutes. Customer cancellation: ${p.allowCustomerCancellation ? 'allowed' : 'not allowed'}. Late cancellation: ${p.allowLateCancellation ? 'allowed' : 'not allowed'}. Rescheduling: ${p.allowReschedule ? 'allowed' : 'not allowed'}. Timely refund: ${p.refundBasisPoints / 100}%; late refund: ${p.lateRefundBasisPoints / 100}%. Late charge terms: ${p.lateCancellationChargePermitted ? p.lateCancellationChargeDisclosure : 'No late charge authorized'}. Offer expiry: ${p.offerExpiryMinutes} minutes or slot start, whichever is earlier. Refunds require review; no cancellation charges are collected.`;
         const actorId=data.actorId;if(!actorId)throw new Error('Verified account unavailable.');
         customerCalendar.setScope({serviceId,reviewText:title+' · '+formatAppointmentAmount(priceMinor,currencyCode),
           onConfirm:async(slot,signal)=>{
-            if(busy||batchBusy||calendarBusy||waitlistOpen)throw new Error('Another appointment change is in progress.');
+            if(busy||batchBusy||calendarBusy||waitlistOpen||offerOpen||offerLocked)throw new Error('Another appointment change is in progress.');
             busy=true;syncAppointmentControls();planner.sync();calendar.sync();
             try{const result=await submitReviewedCustomerBooking({serviceId,actorId,slot,quote:{title,priceMinor,currencyCode,policy:p},signal});if(signal.aborted)throw new Error('Request unconfirmed.');dashboard=result.dashboard;render(dashboard);return result.message;}
             finally{busy=false;syncAppointmentControls();planner.sync();calendar.sync();}
           }});
         waitlist.setScope({title,onConfirm:async(dates,signal)=>{
-          if(busy||batchBusy||calendarBusy||rescheduleOpen||selectedBusiness||!waitlistOpen)throw new Error('Another appointment change is in progress.');
+          if(busy||batchBusy||calendarBusy||rescheduleOpen||offerOpen||offerLocked||selectedBusiness||!waitlistOpen)throw new Error('Another appointment change is in progress.');
           busy=true;syncAppointmentControls();planner.sync();calendar.sync();
           try{const result=await submitReviewedCustomerWaitlist({actorId,serviceId,...dates,quote:{title,priceMinor,currencyCode,policy:p},signal});if(signal.aborted)throw new Error('Request unconfirmed.');dashboard=result.dashboard;render(dashboard);return result.message;}
           finally{busy=false;syncAppointmentControls();planner.sync();calendar.sync();}
@@ -222,7 +250,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
     }
   }
   el('reschedule-close').addEventListener('click',()=>{if(!busy&&!batchBusy&&!calendarBusy)void refresh();});
-  el('refresh').addEventListener('click',() => { if (!busy&&!batchBusy&&!calendarBusy&&!waitlistOpen) void refresh(); }); business.addEventListener('change',() => { if (!busy&&!batchBusy&&!calendarBusy&&!rescheduleOpen&&!waitlistOpen) { selectedBusiness = business.value; planner.clear();calendar.clear(); void refresh(); } });
+  el('refresh').addEventListener('click',() => { if (!busy&&!batchBusy&&!calendarBusy&&!waitlistOpen&&!offerOpen) void refresh(); }); business.addEventListener('change',() => { if (!busy&&!batchBusy&&!calendarBusy&&!rescheduleOpen&&!waitlistOpen&&!offerOpen&&!offerLocked) { selectedBusiness = business.value; planner.clear();calendar.clear(); void refresh(); } });
 
   const policyForm = el<HTMLFormElement>('policy');
   policyForm.querySelector<HTMLSelectElement>('[name=serviceListingId]')!.addEventListener('change', e => { const id = (e.target as HTMLSelectElement).value, saved = dashboard?.policies.find(p => p.service_listing_id === id)?.policy ?? INITIAL_APPOINTMENT_POLICY; policyForm.reset(); policyForm.querySelector<HTMLSelectElement>('[name=serviceListingId]')!.value = id;
@@ -232,7 +260,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
     policyForm.querySelector<HTMLInputElement>('[name=lateCancellationChargeDisclosure]')!.value = saved.lateCancellationChargeDisclosure;
   });
   policyForm.addEventListener('submit',e => { e.preventDefault(); const f = new FormData(policyForm); void mutate({ action:'setPolicy', serviceListingId:String(f.get('serviceListingId')), policy:{ allowCustomerCancellation:f.has('allowCustomerCancellation'), allowReschedule:f.has('allowReschedule'), allowLateCancellation:f.has('allowLateCancellation'), noticeMinutes:Number(f.get('noticeMinutes')), refundBasisPoints:Math.round(Number(f.get('refundPercent')) * 100), lateRefundBasisPoints:Math.round(Number(f.get('lateRefundPercent')) * 100), offerExpiryMinutes:Number(f.get('offerExpiryMinutes')), lateCancellationChargePermitted:f.has('lateCancellationChargePermitted'), lateCancellationChargeDisclosure:String(f.get('lateCancellationChargeDisclosure') || '') } }); });
-  window.addEventListener('pagehide',()=>{rescheduleOpen=false;rescheduleCalendar.clear();customerCalendar.clear();waitlist.clear();planner.clear();calendar.clear();});
+  window.addEventListener('pagehide',()=>{rescheduleOpen=false;rescheduleCalendar.clear();customerCalendar.clear();waitlist.clear();offerDecision.clear();planner.clear();calendar.clear();});
   window.addEventListener('pageshow',event=>{if(event.persisted)void refresh();});
   void refresh();
 </script></body></html>
