@@ -3,7 +3,7 @@ import test from 'node:test';
 import {drainNativeTasks, mountNativeComponent} from './native-component-harness.mjs';
 
 const modules = Object.fromEntries(
- ['NativeSignIn','NativeModeration','ModerationWorkspace','NativeBuyerOrders','NativeAddressBook','NativeAppointments','NativeCustomerAppointments','NativeAppointmentNotifications','NativeSellerCatalogue','NativeSellerOperations','NativeSellerOnboarding','NativeProviderSetup','NativeProviderServices']
+ ['NativeSignIn','NativeModeration','ModerationWorkspace','NativeBuyerOrders','NativeAddressBook','NativeAppointments','NativeCustomerAppointments','NativeAppointmentNotifications','NativeSellerCatalogue','NativeSellerOperations','NativeSellerOnboarding','NativeProviderSetup','NativeProviderServices','NativeProviderActivation']
   .map(name => [`./${name}`, {[name]: name}]),
 );
 
@@ -50,7 +50,7 @@ for (const platform of ['ios','android']) {
   f.ui.button('‹ Back to account').props.onPress();f.ui.render();
   f.press('Notifications');assert.ok(f.find('NativeAppointmentNotifications'));
   f.ui.button('‹ Back to account').props.onPress();f.ui.render();
-  f.press('Provider schedule');assert.equal(f.find('NativeAppointments').props.audience,'provider');assert.ok(f.find('NativeProviderSetup'));assert.ok(f.find('NativeProviderServices'));
+  f.press('Provider schedule');assert.equal(f.find('NativeAppointments').props.audience,'provider');assert.ok(f.find('NativeProviderSetup'));assert.equal(f.find('NativeProviderActivation').props.reviewer,undefined);assert.ok(f.find('NativeProviderServices'));
   assert.deepEqual(f.opened,[]);f.ui.unmount();
  });
 }
@@ -65,9 +65,9 @@ test('native sign-in is a dedicated screen and verified sign-out returns it to t
 
 test('review access follows the verified session and the seller editor is retained within Account',async()=>{
  const f=mount('android',{userId:'reviewer',reviewerHint:true});await f.settle();
- f.press('Listing review');assert.equal(f.find('NativeModeration').props.section,'review');
+ f.press('Listing review');assert.equal(f.find('NativeModeration').props.section,'review');assert.equal(f.find('NativeProviderActivation').props.reviewer,true);
  f.publish({userId:'buyer',reviewerHint:false});f.ui.render();
- assert.equal(f.find('NativeModeration'),undefined);assert.equal(f.row('Listing review'),undefined);
+ assert.equal(f.find('NativeModeration'),undefined);assert.equal(f.find('NativeProviderActivation'),undefined);assert.equal(f.row('Listing review'),undefined);
  f.press('Seller workspace');assert.equal(f.find('NativeSellerCatalogue').props.webOrigin,f.props.webOrigin);assert.ok(f.find('NativeSellerOperations'));assert.ok(f.find('NativeSellerOnboarding'));assert.equal(f.find('NativeSellerCatalogue').props.nativeOnboarding,true);
  f.ui.button('‹ Back to account').props.onPress();f.ui.render();
  assert.equal(f.find('NativeSellerCatalogue').props.key,'buyer');assert.equal(f.find('NativeSellerOperations'),undefined);

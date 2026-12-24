@@ -1,0 +1,37 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import ActivationDetails from '../../components/seller/ActivationDetails.astro';
+import ActivationChecks from '../../components/seller/ActivationChecks.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {loadOwnerActivation} from '../../lib/seller/provider-activation.server.js';
+import {activationBlockers,type OwnerActivation} from '../../lib/seller/provider-activation.js';
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+const auth=await authenticateApiRequest(Astro.request,Astro.cookies);
+if(auth.state==='unauthenticated')return Astro.redirect('/login?next=%2Fseller%2Fprovider-activation',302);
+let data:OwnerActivation|null=null;
+if(auth.state==='authenticated'){try{data=await loadOwnerActivation(auth.supabase,auth.user.id);}catch{Astro.response.status=503;}}else Astro.response.status=503;
+---
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Provider verification | Vetit Online</title></head><body><div class="page-shell"><SiteHeader sellerMode/><main class="seller-page"><section class="seller-panel">
+<h1>Provider verification and publication / प्रदाता सत्यापन</h1><nav aria-label="Provider workspace"><a href="/seller/provider">Provider setup</a> · <a href="/seller">Business verification</a> · <a href="/seller/services">Service listings</a></nav>
+{!data?<p role="alert">Provider review is temporarily unavailable. Refresh to try again.</p>:data.state==='setup_required'?<p>Complete <a href="/seller/provider">private provider setup</a> first.</p>:data.state==='manual_review'?<p role="alert">Your existing provider account needs manual review.</p>:<>
+<h2>{data.details.businessName}</h2>
+<p>Profile: <strong>{data.profileStatus}</strong> · Credentials: <strong>{data.credentialStatus}</strong> · {data.locationPublic&&data.profileStatus==='published'&&data.credentialStatus==='verified'?'Public location':'Location not confirmed public'}</p>
+{data.blockers.length>0&&<ul>{data.blockers.map(code=><li>{activationBlockers[code]}</li>)}</ul>}
+{data.request&&<section><h2>Latest publication request</h2><p>Status: <strong>{data.request.state}</strong></p>{data.request.reason&&<p>Reviewer reason: {data.request.reason}</p>}{data.request.state==='pending'&&<><p>While under review, the requested location stays private.</p><ActivationChecks review={data.request}/></>}</section>}
+{data.canRequest&&auth.state==='authenticated'&&<>
+<h2>Review the exact details for publication</h2><ActivationDetails details={data.details}/>
+<form method="post" class="seller-form" data-activation-form data-mode="owner" data-business={data.businessId} data-location={data.details.locationId} data-revision={data.revision} data-actor={auth.user.id}>
+<fieldset data-fields><label><input type="checkbox" name="consent" required/> I consent to publication of the business profile, contact details and exact location displayed above, if independently approved.</label><button type="submit" class="button button-primary" value="request">Review publication request</button></fieldset>
+<section data-review hidden><p data-review-text></p><button type="button" class="button button-primary" data-confirm>Confirm publication request</button> <button type="button" class="button button-secondary" data-cancel>Cancel</button></section>
+<p role="status" aria-live="polite" data-status></p><a href="/seller/provider-activation" data-refresh hidden>Refresh provider review</a></form>
+</>}
+</>}
+</section></main></div>
+<script>
+import {bindProviderActivationForm} from '../../lib/seller/provider-activation-browser.js';
+document.querySelectorAll<HTMLFormElement>('[data-activation-form]').forEach(form=>bindProviderActivationForm(form));
+window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
+</script></body></html>

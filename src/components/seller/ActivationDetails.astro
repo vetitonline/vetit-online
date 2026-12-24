@@ -1,0 +1,8 @@
+---
+import {activationDetailLines,type ActivationDetails} from '../../lib/seller/provider-activation.js';
+interface Props {details:ActivationDetails}
+const lines=activationDetailLines(Astro.props.details);
+---
+<dl style="display:grid;gap:.55rem;overflow-wrap:anywhere">
+{lines.map(([label,value])=><div><dt style="font-weight:600">{label}</dt><dd style="margin:0;white-space:pre-wrap">{value}</dd></div>)}
+</dl>

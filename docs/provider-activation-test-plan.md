@@ -28,9 +28,17 @@ The isolated PostgreSQL workflow exercises authorization, concurrency, privacy,
 evidence expiry, rejection, resubmission, stale decisions, acceptance,
 immutability and the downstream service submission gate.
 
+The owner consent and reviewer queue now share the versioned, actor-bound Test
+API across the web and native iOS/Android. Both platforms show the exact public
+profile/location, trusted check statuses and review reasons, require an explicit
+confirmation, and lock uncertain submissions until a fresh read. The web entry
+points are /seller/provider-activation and /admin/provider-activation; the native
+entry points are Account → Provider schedule and Account → Listing review.
+Component and route tests cover the real application code with synthetic data;
+they do not substitute for a full hosted Test deployment or physical devices.
+
 The credential attestation RPC is a trust boundary, not a credential-verification
-provider. Actual credential and location validation, owner consent UI, reviewer
-queue on web and native iOS/Android, revocation/reverification operations,
+provider. Actual credential and location validation, revocation/reverification operations,
 legacy data reconciliation, Test project adoption and real-device/launch
 acceptance remain separate tasks. Synthetic CI evidence must never be used for
 real providers. No hosted migration or production action is authorized by this

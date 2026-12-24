@@ -1,0 +1,38 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import ActivationDetails from '../../components/seller/ActivationDetails.astro';
+import ActivationChecks from '../../components/seller/ActivationChecks.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {loadActivationView,isActivationReviewer} from '../../lib/seller/provider-activation.server.js';
+import {projectActivationQueue,type ActivationQueue} from '../../lib/seller/provider-activation.js';
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+const auth=await authenticateApiRequest(Astro.request,Astro.cookies);
+if(auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
+let data:ActivationQueue|null=null;
+if(auth.state==='authenticated'&&isActivationReviewer(auth.user)){
+ try{data=projectActivationQueue(await loadActivationView(auth.supabase,auth.user,{kind:'queue'}));}catch(error){Astro.response.status=typeof error==='object'&&error&&'status' in error&&error.status===403?403:503;}
+}else Astro.response.status=auth.state==='authenticated'?403:503;
+---
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Provider publication review | Vetit Online</title></head><body><div class="page-shell"><SiteHeader adminMode/><main class="seller-page"><section class="seller-panel">
+<h1>Provider publication review / प्रदाता प्रकाशन समीक्षा</h1><nav aria-label="Review queues"><a href="/admin/cases">Moderation cases</a> · <a href="/admin/provider-activation">Refresh queue</a></nav>
+{data&&auth.state==='authenticated'?<>
+<p>{data.items.length} pending requests. All three trusted checks must pass before approval. No service is published by provider approval.</p>
+{data.hasMore&&<p>Showing the oldest 50 requests. Refresh after decisions to see more.</p>}
+{data.items.length===0&&<p>No pending provider publication requests.</p>}
+{data.items.map(item=><article class="seller-panel"><h2>{item.details.businessName}</h2><p>Requested <time datetime={item.requestedAt}>{item.requestedAt}</time></p>
+<ActivationDetails details={item.details}/><h3>Required verification checks</h3><ActivationChecks review={item}/>
+<form method="post" class="seller-form" data-activation-form data-mode="reviewer" data-can-approve={String(item.canApprove)} data-request={item.requestId} data-revision={item.decisionRevision} data-actor={auth.user.id}>
+<fieldset data-fields><label>Decision reason (required for rejection)<textarea name="reason" maxlength="1000" rows="3"></textarea></label><button type="submit" class="button button-primary" value="approve" disabled={!item.canApprove}>Review approval</button> <button type="submit" class="button button-secondary" value="reject">Review rejection</button></fieldset>
+<section data-review hidden><p data-review-text></p><button type="button" class="button button-primary" data-confirm>Confirm reviewed decision</button> <button type="button" class="button button-secondary" data-cancel>Cancel</button></section>
+<p role="status" aria-live="polite" data-status></p><a href="/admin/provider-activation" data-refresh hidden>Refresh review queue</a></form>
+</article>)}
+</>:<p role="alert">Provider review unavailable or independent reviewer access denied.</p>}
+</section></main></div>
+<script>
+import {bindProviderActivationForm} from '../../lib/seller/provider-activation-browser.js';
+document.querySelectorAll<HTMLFormElement>('[data-activation-form]').forEach(form=>bindProviderActivationForm(form));
+window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
+</script></body></html>

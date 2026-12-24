@@ -1,0 +1,9 @@
+---
+import {activationChecks,activationCheckLabels,activationBlockers,type ActivationCase} from '../../lib/seller/provider-activation.js';
+interface Props {review:ActivationCase}
+const {review}=Astro.props;
+---
+<ul>
+{activationChecks.map(code=><li>{activationCheckLabels[code]}: <strong>{review.checks[code].status}</strong>{review.state==='pending'&&review.checks[code].expiresAt&&<> · expires <time datetime={review.checks[code].expiresAt}>{review.checks[code].expiresAt}</time></>}</li>)}
+{review.blockers.map(code=><li>{activationBlockers[code]}</li>)}
+</ul>

@@ -18,7 +18,7 @@ if(!review&&Astro.response.status!==503)Astro.response.status=valid?403:400;
 const action=review?.canResume?'resume_corrections':review?.canSubmit?'submit_review':null;
 ---
 <!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Service review | Vetit Online</title></head><body><div class="page-shell"><SiteHeader sellerMode/><main class="seller-page seller-onboarding"><section class="seller-panel seller-form-panel">
-<p><a href="/seller/services">Service listings</a></p><h1>Service review / सेवा समीक्षा</h1>
+<p><a href="/seller/services">Service listings</a> · <a href="/seller/provider-activation">Provider verification and publication</a></p><h1>Service review / सेवा समीक्षा</h1>
 {review&&data?.state==='ready'&&auth.state==='authenticated'?<>
 <h2>{review.title}</h2><p>Listing: {review.status} · Review: {review.caseState??'Not submitted'}</p>
 {review.caseReasons.length>0&&<ul>{review.caseReasons.map(reason=><li>{reason}</li>)}</ul>}

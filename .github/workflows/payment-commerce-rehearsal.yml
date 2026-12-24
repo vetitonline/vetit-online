@@ -70,6 +70,14 @@ on:
       - 'src/lib/seller/provider-services*'
       - 'src/lib/seller/provider-service-photos*'
       - 'src/lib/seller/provider-service-review*'
+      - 'src/lib/seller/provider-activation*'
+      - 'src/components/seller/Activation*.astro'
+      - 'src/pages/api/seller/provider-activation.ts'
+      - 'src/pages/seller/provider-activation.astro'
+      - 'src/pages/admin/provider-activation.astro'
+      - 'mobile/src/NativeProviderActivation.tsx'
+      - 'mobile/src/provider-activation.*'
+      - 'tests/provider-activation.test.mjs'
       - 'src/pages/seller/service-review.astro'
       - 'supabase/test-project/development/provider-service-review-v1.proposal.sql'
       - 'supabase/test-project/development/provider-activation-v1.proposal.sql'
@@ -211,7 +219,7 @@ jobs:
       - name: Native seller onboarding and catalogue regression
         run: node --test tests/seller-onboarding-native.test.mjs tests/seller-business-route.test.mjs tests/seller-validation.test.mjs tests/native-seller-handoff.test.mjs tests/native-seller-catalogue.test.mjs
       - name: Provider setup contract, API and native component regression
-        run: node --test tests/native-provider-setup.test.mjs tests/native-provider-services.test.mjs tests/provider-service-photos.test.mjs
+        run: node --test tests/native-provider-setup.test.mjs tests/native-provider-services.test.mjs tests/provider-service-photos.test.mjs tests/provider-activation.test.mjs
       - name: Seller verification and reviewer regression
         run: node --test tests/native-seller-review.test.mjs tests/moderation-api.test.mjs tests/moderation-mobile.test.mjs tests/moderation-panel.test.mjs tests/moderation-session-workspace.test.mjs tests/native-moderation-session.test.mjs tests/native-moderation-queue.test.mjs tests/native-component-compatibility.test.mjs tests/secure-native-auth.test.mjs
       - name: Native order component regression
