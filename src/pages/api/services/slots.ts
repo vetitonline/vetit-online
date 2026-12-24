@@ -3,6 +3,7 @@ import type { APIRoute } from 'astro';
 import type { Database } from '../../../lib/supabase/database.types';
 import {
   APPOINTMENT_SLOT_PAGE_LIMIT,
+  APPOINTMENT_DAY_PAGE_LIMIT,
   APPOINTMENT_SLOTS_API_VERSION,
   AppointmentSlotQueryError,
   parseAppointmentSlotQuery,
@@ -38,23 +39,33 @@ export const GET: APIRoute = async ({ url }) => {
     const supabase = createClient<Database>(config.url, config.publishableKey, {
       auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
     });
-    const { data, error } = await supabase.from('appointment_slots')
+    const limit=query.mode==='day'?APPOINTMENT_DAY_PAGE_LIMIT:query.mode==='slot'?1:APPOINTMENT_SLOT_PAGE_LIMIT;
+    let read=supabase.from('appointment_slots')
       .select('id,service_listing_id,starts_at,ends_at')
       .eq('service_listing_id', query.serviceListingId)
       .eq('status', 'available')
       .gt('starts_at', new Date().toISOString())
       .gte('starts_at', query.from)
       .lt('starts_at', query.to)
-      .order('starts_at', { ascending: true })
-      .limit(APPOINTMENT_SLOT_PAGE_LIMIT);
+      .order('starts_at', { ascending: true }).order('id',{ascending:true});
+    if(query.mode==='slot')read=read.eq('id',query.slotId!);
+    if(query.mode==='day'&&query.afterStart&&query.afterId){
+      // Both cursor values passed strict ISO/UUID validation. Preserve the raw
+      // timestamp, including database microseconds, for equal-time resources.
+      read=read.or(`starts_at.gt.${query.afterStart},and(starts_at.eq.${query.afterStart},id.gt.${query.afterId})`);
+    }
+    const {data,error}=await read.limit(limit+1);
     if (error) return json({ apiVersion: APPOINTMENT_SLOTS_API_VERSION, state: 'unavailable' }, 503);
-    const slots = data ?? [];
+    const rows=data??[],slots=rows.slice(0,limit),truncated=rows.length>limit;
+    const last=slots.at(-1);
     return json({
       apiVersion: APPOINTMENT_SLOTS_API_VERSION,
       state: slots.length ? 'available' : 'empty',
       serviceListingId: query.serviceListingId,
       slots,
-      truncated: slots.length === APPOINTMENT_SLOT_PAGE_LIMIT,
+      truncated,
+      ...(query.mode==='day'?{localDate:query.localDate,nextCursor:truncated&&last?{afterStart:last.starts_at,afterId:last.id}:null}:{}),
+      ...(query.mode==='slot'?{slotId:query.slotId}:{}),
     });
   } catch {
     return json({ apiVersion: APPOINTMENT_SLOTS_API_VERSION, state: 'unavailable' }, 503);

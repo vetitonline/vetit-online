@@ -405,3 +405,25 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   hosted Test storage/auth/worker acceptance, provider profile and location
   publication, appointment availability, native image selection and
   physical-device acceptance remain launch gates.
+
+### Customer appointment calendar and verified web booking
+
+- The public appointment-slot API retains the existing 14-day discovery
+  summary and adds an India-local date view for today through the next 30
+  calendar days. Fifty-slot pages use a deterministic timestamp/UUID
+  keyset, retaining timestamp microseconds across pages. An exact service
+  and slot ID read projects only a currently available public slot under the
+  same anonymous RLS and no-store rules. Existing booked, held, closed and
+  suspended-provider slots remain ineligible.
+- Website and shared iOS/Android appointment booking now let customers
+  choose a date, page forward/back, review a selected time and verify that
+  exact slot before writing. The website binds the confirmed account,
+  price and policy and verifies the resulting customer-owned record,
+  including read-only recovery from a lost response; no automatic write
+  retry is introduced. The native flow retains its existing account and
+  readback guards. The default summary remains available for convenience.
+- The new calendar is for initial booking. Existing rescheduling and
+  waiting-list commands retain their earlier behavior and authorization.
+  No payment, production deployment, hosted Test mutation or new database
+  migration is part of this checkpoint. Populated Test release, full
+  physical device journeys and payment/delivery acceptance remain open.

@@ -42,6 +42,7 @@ export function getAppointmentDashboard({ baseUrl, businessId, accessToken, expe
     if (!lists.every(key => Array.isArray(data[key]) && data[key].every(value => value !== null && typeof value === 'object' && !Array.isArray(value))) || typeof data.truncated !== 'boolean') {
       throw new AppointmentLifecycleError('Appointment dashboard returned an unsupported response.');
     }
+    if(data.actorId!==undefined&&appointmentId(data.actorId)!==(expectedUserId===undefined?data.actorId:appointmentId(expectedUserId)))throw new AppointmentLifecycleError('Appointment account changed.',401);
     return data;
   });
 }

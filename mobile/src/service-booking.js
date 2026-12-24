@@ -1,6 +1,6 @@
 import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
 import {appointmentId,normalizeAppointmentCommand,normalizeAppointmentPolicy} from '../../src/lib/services/appointment-lifecycle.js';
-import {parseAppointmentTimestamp,APPOINTMENT_SLOT_PAGE_LIMIT} from '../../src/lib/services/appointment-slots.js';
+import {parseAppointmentTimestamp,APPOINTMENT_SLOT_PAGE_LIMIT,parseAppointmentSlotQuery,indiaSlotDate,APPOINTMENT_DAY_PAGE_LIMIT} from '../../src/lib/services/appointment-slots.js';
 import {requestAppointmentSlots} from '../../src/lib/services/appointment-client.js';
 import {getAppointmentDashboard,getAppointmentPolicy,sendAppointmentCommand} from '../../src/lib/services/appointment-lifecycle-client.js';
 import {projectCustomerAppointments} from './customer-appointments.js';
@@ -9,16 +9,18 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const timeEqual=(a,b)=>Date.parse(a)===Date.parse(b);
 const activeBooking=b=>['requested','confirmed'].includes(b.status);
 const activeWaiting=w=>['waiting','offered'].includes(w.status);
-function quoteView(quote,slots,serviceId,now){
+function quoteView(quote,slots,serviceId,now,selection={}){
  if(typeof quote?.title!=='string'||!quote.title.trim()||quote.title.length>256||!Number.isSafeInteger(quote.priceMinor)||quote.priceMinor<0||! /^[A-Z]{3}$/.test(quote.currencyCode))throw Error('Invalid appointment quote');
  if(slots?.serviceListingId!==serviceId||!Array.isArray(slots.slots)||slots.slots.length>APPOINTMENT_SLOT_PAGE_LIMIT||typeof slots.truncated!=='boolean'||!['available','empty'].includes(slots.state)||(slots.state==='available')!==Boolean(slots.slots.length))throw Error('Invalid appointment availability');
+ if(selection.localDate&&(slots.localDate!==selection.localDate||slots.slots.length>APPOINTMENT_DAY_PAGE_LIMIT||slots.truncated!==Boolean(slots.nextCursor)||slots.slots.some(s=>indiaSlotDate(Date.parse(s.startsAt))!==selection.localDate)))throw Error('Invalid calendar page');
+ if(selection.slotId&&slots.slots.some(s=>s.id!==selection.slotId))throw Error('Wrong appointment slot');
  const seen=new Set();
  const available=slots.slots.map(s=>{
   const slotId=id(s.id),start=parseAppointmentTimestamp(s.startsAt),end=parseAppointmentTimestamp(s.endsAt);
   if(end<=start||seen.has(slotId))throw Error('Invalid appointment time');
   seen.add(slotId);return{id:slotId,startsAt:s.startsAt,endsAt:s.endsAt};
  }).filter(s=>Date.parse(s.startsAt)>now);
- return {quote:{title:quote.title,priceMinor:quote.priceMinor,currencyCode:quote.currencyCode,policy:normalizeAppointmentPolicy(quote.policy)},slots:available,truncated:slots.truncated};
+ return {quote:{title:quote.title,priceMinor:quote.priceMinor,currencyCode:quote.currencyCode,policy:normalizeAppointmentPolicy(quote.policy)},slots:available,truncated:slots.truncated,localDate:slots.localDate??null,nextCursor:slots.nextCursor??null};
 }
 function freshMatch(view,review,now){
  if(!same(view.quote,review.quote))return false;
@@ -38,11 +40,11 @@ function hasExisting(dashboard,operation){
 export function createNativeServiceBooking({session,apiBaseUrl,testApiOrigin,serviceListingId,render,readPolicy=getAppointmentPolicy,readSlots=requestAppointmentSlots,read=getAppointmentDashboard,send=sendAppointmentCommand,now=Date.now,timeoutMs=12000}){
  const baseUrl=resolveMobileApiBase(apiBaseUrl,testApiOrigin),serviceId=id(serviceListingId);
  if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>15000)throw Error('Invalid booking timeout');
- let owner=session.snapshot()?.userId??null,epoch=0,disposed=false,pending=null,controller,view=null,prepared=null,uncertain=null,receipt=null,completed=false;
- const emit=(phase,result=null)=>{if(!disposed)render({phase,view,review:prepared,result});};
- const clear=()=>{epoch++;controller?.abort();pending=null;controller=undefined;view=null;prepared=null;uncertain=null;receipt=null;completed=false;emit('signin');};
+ let owner=session.snapshot()?.userId??null,epoch=0,disposed=false,pending=null,controller,view=null,prepared=null,uncertain=null,receipt=null,completed=false,selection={},pageStack=[];
+ const emit=(phase,result=null)=>{if(!disposed)render({phase,view,review:prepared,result,pageNumber:pageStack.length+1});};
+ const clear=()=>{epoch++;controller?.abort();pending=null;controller=undefined;view=null;prepared=null;uncertain=null;receipt=null;completed=false;selection={};pageStack=[];emit('signin');};
  const unsub=session.subscribe(identity=>{const next=identity?.userId??null;if(next!==owner){owner=next;clear();}});
- function run(operation=null){
+ function run(operation=null,requested=selection,requestedStack=pageStack){
   if(disposed)return Promise.resolve();if(pending)return pending;
   if(!owner){clear();return Promise.resolve();}
   if(completed)return Promise.resolve();
@@ -59,14 +61,14 @@ export function createNativeServiceBooking({session,apiBaseUrl,testApiOrigin,ser
    const opts=await auth();requireCurrent();const raw=await read(opts);requireCurrent();await auth();requireCurrent();
    return projectCustomerAppointments(raw,initial);
   }
-  async function publicView(){
+  async function publicView(query){
    await auth();requireCurrent();
-   const [q,s]=await Promise.all([readPolicy(serviceId,{baseUrl,signal:current.signal}),readSlots({baseUrl,serviceListingId:serviceId,signal:current.signal})]);
-   requireCurrent();await auth();requireCurrent();return quoteView(q,s,serviceId,now());
+   const [q,s]=await Promise.all([readPolicy(serviceId,{baseUrl,signal:current.signal}),readSlots({baseUrl,serviceListingId:serviceId,...query,signal:current.signal})]);
+   requireCurrent();await auth();requireCurrent();return quoteView(q,s,serviceId,now(),query);
   }
   const work=async()=>{
    if(uncertain&&!operation)return{dashboard:await dashboard()};
-   const fresh=await publicView();
+   const fresh=await publicView(operation?.slot?{slotId:operation.slot.id}:requested);
    if(!operation)return{view:fresh};
    if(!freshMatch(fresh,operation,now()))throw Object.assign(Error('Appointment changed'),{status:409});
    const before=await dashboard();
@@ -88,7 +90,7 @@ export function createNativeServiceBooking({session,apiBaseUrl,testApiOrigin,ser
      if(!result.dashboard.truncated&&matches.length===1&&(!receipt||matches[0].id===receipt)){
       const kind=uncertain.command.action;uncertain=null;receipt=null;completed=true;emit('success',{kind,id:matches[0].id});
      }else emit('uncertain');
-    }else{view=result.view;emit('ready');}
+    }else{selection=requested;pageStack=requestedStack;view=result.view;emit('ready');}
    }).catch(error=>{
     if(disposed||epoch!==generation)return;
     if(operation&&dispatched&&!receipt&&[400,401,403,404,409,415,422].includes(error?.status))uncertain=null;
@@ -111,7 +113,18 @@ export function createNativeServiceBooking({session,apiBaseUrl,testApiOrigin,ser
   }catch{return false;}
  }
  function cancel(){if(!pending&&prepared){prepared=null;emit('ready');}}
- return{load:()=>run(),prepareBook,prepareWaitlist,cancel,confirm:()=>pending??(prepared?run(prepared):Promise.resolve()),clear,dispose(){disposed=true;clear();unsub();}};
+ function browse(query,stack){
+  if(disposed||pending||prepared||uncertain||completed||!owner)return Promise.resolve();
+  return run(null,query,stack);
+ }
+ function loadDay(localDate){
+  try{parseAppointmentSlotQuery(new URLSearchParams({serviceListingId:serviceId,localDate}),now());}catch{return Promise.resolve();}
+  return browse({localDate},[]);
+ }
+ function nextPage(){const cursor=view?.nextCursor;if(!selection.localDate||!cursor)return Promise.resolve();return browse({localDate:selection.localDate,...cursor},[...pageStack,cursor]);}
+ function previousPage(){if(!selection.localDate||!pageStack.length)return Promise.resolve();const stack=pageStack.slice(0,-1);return browse({localDate:selection.localDate,...stack.at(-1)},stack);}
+
+ return{load:()=>run(),loadDay,nextPage,previousPage,browseDefault:()=>browse({},[]),prepareBook,prepareWaitlist,cancel,confirm:()=>pending??(prepared?run(prepared):Promise.resolve()),clear,dispose(){disposed=true;clear();unsub();}};
 }
 
 /** India launch waiting-list dates are whole local days, inclusive of the last

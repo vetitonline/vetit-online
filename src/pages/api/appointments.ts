@@ -56,7 +56,7 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
     const result = await callAppointmentLifecycle(auth.supabase, 'appointment_lifecycle_dashboard', { p_business_id: business ? appointmentId(business) : null });
     if (result.error) return json('unavailable', appointmentRpcStatus(result.error.code));
     if (!result.data) return json('unavailable', 503);
-    return json('available', 200, view==='notifications'?projectAppointmentNotifications(result.data,auth.user.id):result.data);
+    return json('available', 200, view==='notifications'?projectAppointmentNotifications(result.data,auth.user.id):{...result.data,actorId:auth.user.id});
   } catch (error) { return json('unavailable', error instanceof AppointmentLifecycleError ? error.status : 503); }
 };
 export const POST: APIRoute = async ({ request, cookies }) => {

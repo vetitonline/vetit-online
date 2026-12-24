@@ -2,6 +2,7 @@ import type { AppointmentCommand, AppointmentPolicy, AvailabilityBatch, Availabi
 export { AppointmentLifecycleError } from './appointment-lifecycle.js';
 export type Booking = { id: string; service_listing_id: string; appointment_slot_id: string | null; status: string; requested_start: string; requested_end: string; price_minor: number; currency_code: string; lifecycle_revision: number; lifecycle_policy_snapshot: AppointmentPolicy | null };
 export type AppointmentDashboard = {
+  actorId?:string;
   bookings: Booking[]; events: Array<{ id: string; booking_id: string; event_type: string; created_at: string; details: Record<string, unknown> }>;
   waitlist: Array<{ id: string; service_listing_id: string; status: string; starts_at: string; ends_at: string }>;
   offers: Array<{ id: string; slot_id: string; expires_at: string; status: string; starts_at: string; ends_at: string; price_minor: number; currency_code: string; policy_snapshot: AppointmentPolicy }>;
