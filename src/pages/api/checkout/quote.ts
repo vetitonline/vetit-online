@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { readBoundedBody, RequestTooLargeError } from '../../../lib/api/read-bounded-body';
 import type { QuoteRequestLine } from '../../../lib/commerce/checkout-quote.js';
 import { CheckoutQuoteError } from '../../../lib/commerce/checkout-quote.js';
+import {allowTestCheckoutHold} from '../../../lib/commerce/checkout-hold.js';
 import {allowTestCheckoutAvailability,reviewCheckoutStock} from '../../../lib/commerce/stock-review.js';
 import {callProposedCommerceRpc} from '../../../lib/supabase/proposed-commerce-rpc';
 import { calculateSelectionQuote, normalizeSelectionLines } from '../../../lib/commerce/selection-quote.js';
@@ -47,6 +48,8 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     if (auth.state === 'unavailable') return json({ state: 'unavailable', message: 'Marketplace quoting is temporarily unavailable.' }, 503);
     if (auth.state !== 'authenticated') return json({ state: 'unauthorized', message: 'Sign in to request a cart quote.' }, 401);
 
+    const expected=request.headers.get('x-vetit-expected-user');
+    if(expected!==null&&expected!==auth.user?.id)return json({state:'unauthorized'},401);
     const listingIds = [...new Set(lines.map((line) => line.listingId))];
     const catalogue = await getMarketplaceProducts(request, cookies, listingIds.length, {
       marketCode: 'IN',
@@ -58,7 +61,8 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     const quote = calculateSelectionQuote({lines}, catalogue.products);
     const reviewed=allowTestCheckoutAvailability(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_CHECKOUT_STOCK_REVIEW)
       ?await reviewCheckoutStock(quote,args=>callProposedCommerceRpc(auth.supabase,'review_buyer_variant_availability',args)):quote;
-    return json({ ...reviewed, apiVersion: 1 }, 200);
+    const holdReviewOwnerId=allowTestCheckoutHold(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_CHECKOUT_HOLD)?auth.user.id:undefined;
+    return json({ ...reviewed, apiVersion: 1,...(holdReviewOwnerId?{holdReviewOwnerId}:{}) }, 200);
   } catch (error) {
     if (error instanceof CheckoutQuoteError) {
       const status = error.code === 'listing_unavailable' ? 409 : 422;

@@ -685,3 +685,33 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   duplicate attempt, release/expiry and payment coexistence denial. It has not
   been executed because PostgreSQL is unavailable here. No hosted mutation,
   active scheduler, migration, flag activation, payment, or deployment.
+
+### Customer stock hold review and recovery — web and shared native checkout
+- Connected the separately gated unpaid hold bridge to checkout. The website
+  renders the section only under the exact Test capability; native discovers
+  status for the verified account and hides disabled/signed-out controls.
+  Current holds and releases remain accessible with an empty cart. A price
+  quote now includes its verified review owner only when the hold capability is
+  enabled; the expected-account header and shared client verify it.
+- Customers explicitly review the selected variants, counts and accepted
+  subtotal before confirming a hold. The controller rechecks identity, current
+  owned hold and fresh server-priced/stock-reviewed selections before dispatch;
+  exact receipt and a fresh attempt-specific readback are required. Release
+  also requires review and exact preflight/receipt verification. A changed
+  cart, identity, source or background invalidates unconfirmed review.
+  Failed/unknown mutations require manual status recovery; no automatic replay.
+  Recovery shows the last checked state, expiry, accepted option identifiers,
+  quantities and prices independently of the current cart. Recovered titles
+  are not inferred from potentially different current products. Price review
+  and a temporary hold do not create an order, calculate charges or take payment.
+- `npm run test:checkout-hold-workspace` passed 39 local checks (11 new and
+  28 existing regressions), including actual web event/form handlers, shared
+  native component interaction, preflight price/stock/account changes, recovery,
+  release and disabled feature responses. Focused strict TypeScript passed
+  for extracted browser scripts and affected native screens/contracts, and
+  the affected app/API TS sources transpiled. Tests use simulated database
+  responses. Full Astro/native builds, isolated database execution/concurrency,
+  trusted expiry scheduling, hosted Test acceptance, device journeys and
+  payment-aware hold integration remain pending. The previously documented
+  private database creation gate and environment flags remain closed. No hosted
+  writes, activation, migration or deployment.

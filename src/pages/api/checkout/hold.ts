@@ -11,7 +11,7 @@ export const POST:APIRoute=async({request,cookies})=>{
  if(!isSameOriginMutation(request))return json({state:'forbidden'},403);
  if(request.headers.get('content-type')?.split(';',1)[0]?.trim().toLowerCase()!=='application/json')return json({state:'invalid_request'},415);
  const enabled=allowTestCheckoutHold(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_CHECKOUT_HOLD);
- if(!enabled)return json({state:'unavailable'},503);
+ if(!enabled)return json({state:'disabled'},503);
  const auth=await authenticateApiRequest(request,cookies);
  if(auth.state!=='authenticated')return json({state:auth.state==='unavailable'?'unavailable':'unauthorized'},auth.state==='unavailable'?503:401);
  if(request.headers.get('x-vetit-expected-user')!==auth.user.id)return json({state:'unauthorized'},401);

@@ -4,7 +4,7 @@ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}
 const positive=v=>Number.isSafeInteger(v)&&v>0;
 const fail=()=>{throw Error('Checkout hold not confirmed.');};
 export const allowTestCheckoutHold=(url,flag)=>url===TEST_SUPABASE_ORIGIN&&flag==='true';
-export class HoldClientError extends Error{constructor(status){super('Checkout hold not confirmed. Check its current status before retrying.');this.status=status;}}
+export class HoldClientError extends Error{constructor(status,disabled=false){super('Checkout hold not confirmed. Check its current status before retrying.');this.status=status;this.disabled=disabled;}}
 export function normalizeHoldCommand(value){
  if(!value||!uuid(value.expectedActorId)||!['reserve','status','release'].includes(value.action))fail();
  const action=value.action,attemptId=value.attemptId==null?null:uuid(value.attemptId)?value.attemptId.toLowerCase():fail();
@@ -79,7 +79,7 @@ export async function requestCheckoutHold(input,{baseUrl,accessToken,signal,fetc
  if(!['https:','http:'].includes(origin.protocol)||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash||/(^|\.)vetit\.online$/i.test(origin.hostname.replace(/\.+$/,'')))fail();
  if(accessToken!==undefined&&(typeof accessToken!=='string'||!accessToken||accessToken.length>8192||/\s/.test(accessToken)))fail();
  const r=await fetchImpl(new URL('/api/checkout/hold',origin).href,{method:'POST',credentials:accessToken?'omit':'same-origin',redirect:'error',cache:'no-store',headers:{'content-type':'application/json',accept:'application/json','x-vetit-expected-user':c.expectedActorId,...(accessToken?{authorization:'Bearer '+accessToken}:{})},body:JSON.stringify(c),signal});
- if(!r.ok||r.redirected)throw new HoldClientError(r.status);
+ if(!r.ok||r.redirected){let disabled=false;if(r.status===503&&!r.redirected){try{disabled=(await r.json())?.state==='disabled';}catch{}}throw new HoldClientError(r.status,disabled);}
  try{const body=await r.json();if(body?.apiVersion!==1||body.ownerId!==c.expectedActorId)fail();return normalizeHoldReceipt(body.hold,c);}
  catch{throw new HoldClientError(503);}
 }

@@ -1,0 +1,69 @@
+<section id="checkout-hold" class="seller-panel">
+ <h2>Stock reservation / स्टॉक आरक्षण</h2>
+ <p>A temporary hold is separate from the cart. It does not create an order or take payment.</p>
+ <p data-hold-status role="status" aria-live="polite"></p>
+ <div data-hold-details></div>
+ <button data-hold-check class="button button-secondary" type="button" disabled>Check reservation status</button>
+ <button data-hold-reserve class="button button-secondary" type="button" hidden>Review stock hold</button>
+ <button data-hold-release class="button button-secondary" type="button" hidden>Review release</button>
+ <div data-hold-review hidden>
+  <h3 data-hold-confirm-title></h3><div data-hold-review-lines></div>
+  <button data-hold-confirm class="button button-primary" type="button">Confirm</button>
+  <button data-hold-back class="button button-secondary" type="button">Back</button>
+ </div>
+ <a data-hold-signin href="/login?next=%2Fcheckout" hidden>Sign in</a>
+</section>
+<script>
+ import {createCheckoutHoldWorkspace,type HoldWorkspaceState,type HoldReviewLine} from '../lib/commerce/checkout-hold-workspace.js';
+ import type {CheckoutQuoteResponse} from '../lib/commerce/checkout-quote.js';
+ import {normalizeSelectionLines,selectionKey} from '../lib/commerce/selection-quote.js';
+ import {formatWorkspaceMoney} from '../lib/marketplace/workspace-copy.js';
+ const root=document.getElementById('checkout-hold')!;
+ const node=(key:string)=>root.querySelector<HTMLElement>('[data-hold-'+key+']')!;
+ const button=(key:string)=>node(key) as HTMLButtonElement;
+ let quote:CheckoutQuoteResponse|null=null,phase:HoldWorkspaceState['phase']='idle';
+ const messages:Record<HoldWorkspaceState['phase'],string>={idle:'Check current reservation status.',checking:'Checking reservation…',ready:'Reservation status checked.',review_reserve:'Review this temporary stock hold.',review_release:'Review releasing the held stock.',submitting:'Checking and saving reservation…',uncertain:'Change not confirmed. Check reservation status before another action.',disabled:'Stock reservations are not enabled.',signin:'Sign in to check reservations.',unavailable:'Reservation status unavailable. Try checking again.'};
+ const label=(line:HoldReviewLine)=>`${line.title??'Product option '+line.variantId?.slice(-8)}${line.variantLabel?' · '+line.variantLabel:''} · ${line.quantity} × ${formatWorkspaceMoney(line.unitAmountMinor)}`;
+ const p=(text:string)=>{const el=document.createElement('p');el.textContent=text;return el;};
+ function render(state:HoldWorkspaceState){
+  phase=state.phase;node('status').textContent=messages[phase];const busy=phase==='checking'||phase==='submitting';
+  button('check').disabled=busy;button('reserve').hidden=!state.canReserve;
+  button('release').hidden=phase!=='ready'||!(state.receipt?.state==='held'||state.receipt?.state==='expired');node('signin').hidden=phase!=='signin';
+  const details=node('details');details.replaceChildren();
+  if(state.receipt?.state==='none')details.append(p('No current reservation.'));
+  else if(state.receipt){
+   const h=state.receipt;const names={held:'Stock held temporarily at last check',expired:'Hold expired; release or check again.',released:'Stock released',closed:'Hold closed'};
+   details.append(p(names[h.state]),p('Expiry: '+new Date(h.expiresAt).toLocaleString('en-IN')), ...h.lines.map(l=>p(label(l))),p('Held items subtotal: '+formatWorkspaceMoney(h.subtotalMinor)));
+  }
+  node('review').hidden=!state.review;node('review-lines').replaceChildren();
+  if(state.review){node('confirm-title').textContent=phase==='review_reserve'?'Confirm temporary stock hold':'Confirm release of held stock';button('confirm').textContent=phase==='review_reserve'?'Confirm stock hold':'Confirm release';
+   node('review-lines').append(...state.review.lines.map(l=>p(label(l))),p('Items subtotal: '+formatWorkspaceMoney(state.review.subtotalMinor)));
+  }
+ }
+ const host=createCheckoutHoldWorkspace({baseUrl:location.origin,makeAttemptId:()=>crypto.randomUUID(),getIdentity:async signal=>{
+  const response=await fetch('/api/moderation-session',{credentials:'same-origin',redirect:'error',cache:'no-store',signal});
+  if(response.redirected||!response.ok)throw Object.assign(Error('Session unavailable'),{status:response.status||503});
+  const body=await response.json();if(body?.apiVersion!==1||body.state!=='available'||typeof body.userId!=='string')throw Object.assign(Error('Session unavailable'),{status:503});
+  return{userId:body.userId};
+ },render});
+ function currentCartMatches(){
+  if(!quote)return false;
+  try{
+   const saved=JSON.parse(localStorage.getItem('vetit-cart-v1')||'[]');
+   const lines=normalizeSelectionLines({lines:saved.map((l:{id:string;variantId?:string;quantity:number})=>({listingId:l.id,variantId:l.variantId,quantity:l.quantity}))});
+   const expected=new Map(quote.lines.map(l=>[selectionKey(l.listingId,l.variantId),l.quantity]));
+   return lines.length===expected.size&&lines.every(l=>expected.get(selectionKey(l.listingId,l.variantId))===l.quantity);
+  }catch{return false;}
+ }
+ button('check').addEventListener('click',()=>void host.load());
+ button('reserve').addEventListener('click',()=>{if(currentCartMatches())host.stageReserve();else{quote=null;host.setQuote(null);}});
+ button('release').addEventListener('click',()=>host.stageRelease());
+ button('back').addEventListener('click',()=>host.back());
+ button('confirm').addEventListener('click',()=>{if(phase==='review_reserve'&&!currentCartMatches()){quote=null;host.setQuote(null);return;}void host.confirm();});
+ window.addEventListener('vetit-checkout-quote',event=>{quote=(event as CustomEvent<CheckoutQuoteResponse|null>).detail;host.setQuote(quote);});
+ window.addEventListener('storage',event=>{if(event.key==='vetit-cart-v1'||event.key===null){quote=null;host.setQuote(null);}});
+ window.addEventListener('pagehide',()=>{quote=null;host.clear();});
+ window.addEventListener('focus',()=>{if(!document.hidden){quote=null;host.clear();void host.load();}});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){quote=null;host.clear();}else void host.load();});
+ void host.load();
+</script>

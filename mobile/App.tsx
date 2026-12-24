@@ -414,7 +414,9 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
       })}
       <Text accessibilityLiveRegion="polite" style={styles.productPrice}>{copy.subtotal}: {cartTotal === null ? '—' : formatWorkspaceMoney(cartTotal,'INR',language)}</Text>
       <Text style={styles.note}>{copy.unknownTotal} {copy.unavailable}</Text>
-      {nativeModeration&&<NativeCheckoutReview session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} lines={cart.map(line=>({listingId:line.product.id,variantId:line.variant?.id,quantity:line.quantity}))} language={language} onManageAddresses={()=>{setDetailKey(null);setAccountScreen('addresses');setTab('account');}}/>}
+    </>}
+    {nativeModeration&&<NativeCheckoutReview session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} lines={cart.map(line=>({listingId:line.product.id,variantId:line.variant?.id,quantity:line.quantity}))} language={language} onManageAddresses={()=>{setDetailKey(null);setAccountScreen('addresses');setTab('account');}}/>}
+    {!!cart.length&&<>
       <Pressable disabled style={[styles.primaryButton,styles.buttonDisabled]} accessibilityRole="button" accessibilityState={{disabled:true}}><Text style={styles.primaryButtonText}>{copy.checkout}</Text></Pressable>
       <Pressable onPress={() => setCart([])} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Clear preview cart</Text></Pressable>
     </>}

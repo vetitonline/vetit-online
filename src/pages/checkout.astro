@@ -1,11 +1,14 @@
 ---
 import '../../styles.css';
+import CheckoutHoldReview from '../components/CheckoutHoldReview.astro';
+import {allowTestCheckoutHold} from '../lib/commerce/checkout-hold.js';
+const holdEnabled=allowTestCheckoutHold(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_CHECKOUT_HOLD);
 import CheckoutDeliveryReview from '../components/CheckoutDeliveryReview.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 ---
 <!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Price review | Vetit Online</title></head><body><div class="page-shell"><SiteHeader/>
 <main class="product-showcase checkout-review"><h1>Review current product prices / मौजूदा कीमतें देखें</h1>
-<p>This is a read-only review of this browser’s cart. Where enabled, stock is checked for the requested product options. It does not reserve stock, calculate a final payable total, create an order or take payment.</p>
+<p>This is a read-only review of this browser’s cart. Where enabled, stock is checked for the requested product options. Price review alone does not reserve stock, calculate a final payable total, create an order or take payment.</p>
 <noscript>Price review needs JavaScript. / कीमतों की समीक्षा के लिए JavaScript सक्षम करें।</noscript>
 <p>यह केवल इस ब्राउज़र की कार्ट की कीमतों की समीक्षा है। इससे स्टॉक आरक्षित, ऑर्डर या भुगतान नहीं होता।</p>
 <p id="quote-status" role="status" aria-live="polite">Select “Check current prices” to request a quote.</p>
@@ -14,6 +17,7 @@ import SiteHeader from '../components/SiteHeader.astro';
 <div id="quote-lines"></div><p id="quote-subtotal"></p>
 <button id="quote-refresh" class="button button-secondary" type="button" disabled>Check current prices / मौजूदा कीमतें देखें</button>
 <button id="quote-payment" class="button button-primary" type="button" disabled>Order and payment unavailable / ऑर्डर और भुगतान उपलब्ध नहीं हैं</button>
+{holdEnabled&&<CheckoutHoldReview/>}
 <CheckoutDeliveryReview/>
 <p>Delivery, tax and final total: not calculated. Any quoted subtotal is informational and can change.</p>
 </main></div>
@@ -28,7 +32,8 @@ import SiteHeader from '../components/SiteHeader.astro';
   const signin = document.getElementById('quote-signin')!;
   const refresh = document.getElementById('quote-refresh') as HTMLButtonElement;
   let active: AbortController | undefined;
-  const invalidate = () => { active?.abort(); active = undefined; lines.replaceChildren(); subtotal.textContent = ''; refresh.disabled = false; };
+  const notifyHold=(quote:import('../lib/commerce/checkout-quote.js').CheckoutQuoteResponse|null)=>window.dispatchEvent?.(new CustomEvent('vetit-checkout-quote',{detail:quote}));
+  const invalidate = () => { notifyHold(null);active?.abort(); active = undefined; lines.replaceChildren(); subtotal.textContent = ''; refresh.disabled = false; };
   refresh.addEventListener('click', async () => {
     invalidate(); signin.hidden = true;
     let input;
@@ -54,6 +59,7 @@ import SiteHeader from '../components/SiteHeader.astro';
         row.append(title,detail,availability); lines.append(row);
       });
       subtotal.textContent = `Current items subtotal / वस्तुओं का मूल्य: ${formatWorkspaceMoney(quote.subtotalMinor)}`;
+      notifyHold(quote);
       status.textContent = 'Price review complete. Checkout remains unavailable. / कीमतों की समीक्षा पूरी हुई। चेकआउट उपलब्ध नहीं है।';
     } catch(error) {
       if (controller.signal.aborted) return;
@@ -69,6 +75,7 @@ import SiteHeader from '../components/SiteHeader.astro';
   });
   refresh.disabled = false;
   window.addEventListener('storage', event => { if (event.key === 'vetit-cart-v1' || event.key === null) { invalidate(); signin.hidden = true; status.textContent = 'The cart changed. Check current prices again. / कार्ट बदल गई है। कीमतें फिर जाँचें।'; } });
+  document.addEventListener?.('visibilitychange',()=>{if(document.hidden)invalidate();});
   window.addEventListener('pagehide', () => {
     invalidate();
     signin.hidden = true;

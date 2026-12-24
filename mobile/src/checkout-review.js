@@ -13,7 +13,7 @@ export function createNativeCheckoutReview({session,apiBaseUrl,testApiOrigin,lin
   const current=()=>!disposed&&generation===epoch&&!controller.signal.aborted;
   async function verifyAndRead(){
    const auth=await session.getSession();if(!current())throw Error('Session unavailable.');if(auth.userId!==owner)throw Object.assign(Error('Session changed.'),{status:401});
-   const quote=await read(input,{baseUrl,accessToken:auth.accessToken,signal:controller.signal});
+   const quote=await read(input,{baseUrl,accessToken:auth.accessToken,expectedUserId:auth.userId,signal:controller.signal});
    if(!current())throw Error('Session unavailable.');const latest=await session.getSession();if(!current())throw Error('Session unavailable.');if(latest.userId!==auth.userId||owner!==auth.userId)throw Object.assign(Error('Session changed.'),{status:401});
    return quote;
   }

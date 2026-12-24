@@ -20,6 +20,7 @@ export type CheckoutQuote = {
   feesMinor: null;
   totalMinor: null;
   checkoutEnabled: false;
+  holdReviewOwnerId?: string;
 };
 export type CheckoutQuoteResponse = CheckoutQuote & { apiVersion: 1 };
 export class CheckoutQuoteError extends Error { code: string; }

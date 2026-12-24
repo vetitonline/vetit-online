@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
+import * as checkoutHold from '../src/lib/commerce/checkout-hold.js';
 import * as stock from '../src/lib/commerce/stock-review.js';
 import * as quoteContract from '../src/lib/commerce/checkout-quote.js';
 import * as selections from '../src/lib/commerce/selection-quote.js';
@@ -44,7 +45,7 @@ test('partial, duplicate, foreign, changed quantity, malformed or failed RPC ret
 test('actual authenticated quote route calls only the read RPC when Test flag is enabled',async()=>{
  const output=ts.transpileModule(source('src/pages/api/checkout/quote.ts').replaceAll('import.meta.env','env'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const env={PUBLIC_SUPABASE_URL:TEST_SUPABASE_ORIGIN,VETIT_TEST_CHECKOUT_STOCK_REVIEW:'true'},exports={};let calls=0,signed=true;
- const modules={'../../../lib/api/read-bounded-body':{readBoundedBody:request=>request.text()},'../../../lib/commerce/checkout-quote.js':quoteContract,'../../../lib/commerce/selection-quote.js':selections,'../../../lib/commerce/stock-review.js':stock,'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>signed?{state:'authenticated',user:{id:actor},supabase:{}}:{state:'unauthenticated'}},'../../../lib/marketplace/featured-products':{getMarketplaceProducts:async()=>({state:'available',products})},'../../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(_client,name,args)=>{calls++;assert.equal(name,'review_buyer_variant_availability');assert.equal(args.p_lines.length,2);return{data:reviewedRows,error:null};}}};
+ const modules={'../../../lib/api/read-bounded-body':{readBoundedBody:request=>request.text()},'../../../lib/commerce/checkout-quote.js':quoteContract,'../../../lib/commerce/selection-quote.js':selections,'../../../lib/commerce/stock-review.js':stock,'../../../lib/commerce/checkout-hold.js':checkoutHold,'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>signed?{state:'authenticated',user:{id:actor},supabase:{}}:{state:'unauthenticated'}},'../../../lib/marketplace/featured-products':{getMarketplaceProducts:async()=>({state:'available',products})},'../../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(_client,name,args)=>{calls++;assert.equal(name,'review_buyer_variant_availability');assert.equal(args.p_lines.length,2);return{data:reviewedRows,error:null};}}};
  new Function('require','exports','env',output)(name=>modules[name],exports,env);
  const post=async()=>exports.POST({request:new Request(origin+'/api/checkout/quote',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({lines})}),cookies:{}});
  let r=await post();assert.equal(r.status,200);assert.deepEqual((await r.json()).lines.map(l=>l.stockAvailability),['available','insufficient','unverified']);assert.equal(calls,1);
