@@ -371,3 +371,37 @@ The populated HTTP acceptance test treats missing products, photos, services or 
 - Next: service review submission and provider credentials/publication,
   recurring availability and appointment slot generation, followed by
   populated end-to-end acceptance across the three platforms.
+
+### Private service submission and correction review checkpoint
+
+- Service listings on web, iOS and Android now display readiness blockers,
+  current moderation state, reasons and returned corrections. Submission and
+  correction reopening in the shared mobile provider screen are in-app, with
+  an explicit confirmation, expected-account header, database revision and
+  verified fresh readback. Lost acknowledgements lock writes until refresh.
+- The forward-only Test review proposal follows the photo proposal. Submit
+  requires verified business, configured permitted India service policy,
+  eligible private details, at least one uploaded photo and no pending or
+  hidden reservations. The submission opens the existing audited moderation
+  case, locks the listing and does not publish it. Generic service opening
+  is denied at both API and database boundaries; seller/product entry points
+  remain unchanged. Scheduled/booked legacy content is outside this first
+  version, matching the private editor.
+- Only a current reviewer-requested correction (not a terminal rejection)
+  can return to an unscheduled private draft. The scoped transaction appends
+  an actor-bound audit event, clears review metadata, restores pending market
+  compliance and closes the old case while preserving history. Reopening
+  requires a fresh revision; the old case cannot approve the corrected draft.
+  The listing guard requires the private audit event, not just a custom GUC.
+- Existing web and native administrator review controls reuse database
+  screening, decision and publication gates. Trusted service-role evidence,
+  independent reviewer identity and applicable credential checks remain
+  mandatory; no client-generated evidence or automatic publication is enabled.
+- Focused local regression passed 159 tests, plus the final generic-route
+  denial test and strict TypeScript checks. The disposable PostgreSQL
+  acceptance exercises real submission, corrections, resubmission, synthetic
+  trusted evidence and reviewer approval. Synthetic evidence is not live
+  credential, compliance or media screening. The proposal remains Test-only;
+  hosted Test storage/auth/worker acceptance, provider profile and location
+  publication, appointment availability, native image selection and
+  physical-device acceptance remain launch gates.

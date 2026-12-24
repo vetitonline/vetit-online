@@ -1,0 +1,11 @@
+export type ServiceReviewBlocker='SELLER_NOT_VERIFIED'|'POLICY_UNAVAILABLE'|'PROHIBITED'|'SERVICE_DETAILS_REQUIRED'|'IMAGES_REQUIRED';
+export type ServiceReview={listingId:string;title:string;status:'draft'|'submitted'|'published'|'rejected';revision:string|null;blockers:ServiceReviewBlocker[];canSubmit:boolean;canResume:boolean;caseId:string|null;caseState:'pending'|'screened'|'eligible'|'approved'|'rejected'|'corrections'|'escalated'|'blocked'|null;caseVersion:number|null;caseCurrent:boolean;caseReasons:string[];correction:string};
+export type ServiceReviewAction={action:'submit_review'|'resume_corrections';businessId:string;listingId:string;expectedRevision:string};
+export type ServiceReviewReceipt={apiVersion:1;action:ServiceReviewAction['action'];businessId:string;review:ServiceReview};
+export const serviceReviewBlockers:Record<ServiceReviewBlocker,string>;
+export function isServiceReviewAction(v:unknown):v is ServiceReviewAction;
+export function projectServiceReview(v:unknown):ServiceReview;
+export function projectServiceReviews(v:unknown):ServiceReview[];
+export function normalizeServiceReviewAction(v:unknown):ServiceReviewAction;
+export function validateServiceReviewAction(v:unknown,w:unknown):ServiceReviewAction;
+export function projectServiceReviewReceipt(v:unknown,command:unknown):ServiceReviewReceipt;

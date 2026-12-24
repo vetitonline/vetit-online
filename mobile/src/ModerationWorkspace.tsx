@@ -29,7 +29,7 @@ export function ModerationWorkspace({client,getSession,sessionUserId,requestId,k
  async function run(action?:ModerationCommand['action']){
   if(current.current!==workspace||workspace.snapshot().busy||action&&readOnly)return;
   if(action==='approve'){
-   if(!reviewer||!c||!moderationNeedsReview(c)||snapshot.refreshRequired)return;
+   if(!reviewer||!c||!(moderationNeedsReview(c)||kind==='service'&&c.state==='eligible')||snapshot.refreshRequired)return;
    if(approval!==approvalKey){setApproval(approvalKey);return;}
   }
   setApproval(null);
@@ -51,10 +51,10 @@ export function ModerationWorkspace({client,getSession,sessionUserId,requestId,k
    {c?.automaticApproval?.status==='approved'&&<Text>{hi?'स्वतः अनुमोदित; प्रकाशन लंबित':'Automatically approved; publication pending'}</Text>}
    {c?.automaticApproval?.status==='review_required'&&<Text>{hi?'नई समीक्षा आवश्यक':'Fresh review required'}</Text>}
    <Text>{hi?'स्वचालित प्रकाशन बंद है।':'Automatic publication is disabled.'}</Text>
-   {!readOnly&&(!c||['rejected','corrections'].includes(c.state))&&button(hi?'समीक्षा के लिए भेजें':'Submit / resubmit','open')}
+   {!readOnly&&kind!=='service'&&(!c||['rejected','corrections'].includes(c.state))&&button(hi?'समीक्षा के लिए भेजें':'Submit / resubmit','open')}
    {!readOnly&&c&&!['approved','rejected','corrections'].includes(c.state)&&<>
     {button(hi?'जाँचें':'Check screening','screen')}
-    {reviewer&&moderationNeedsReview(c)&&<>
+    {reviewer&&(moderationNeedsReview(c)||kind==='service'&&c.state==='eligible')&&<>
      <TextInput accessibilityLabel={hi?'कारण कोड':'Reason code'} value={reason} onChangeText={value=>{setApproval(null);setReason(value);}} maxLength={64} autoCapitalize="characters"/>
      <TextInput accessibilityLabel={hi?'निजी समीक्षा टिप्पणी':'Private reviewer note'} value={note} onChangeText={value=>{setApproval(null);setNote(value);}} maxLength={1000} multiline/>
      <TextInput accessibilityLabel={hi?'आवश्यक सुधार':'Required corrections'} value={correction} onChangeText={value=>{setApproval(null);setCorrection(value);}} maxLength={1000} multiline/>

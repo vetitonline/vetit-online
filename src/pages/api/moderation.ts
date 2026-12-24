@@ -17,6 +17,6 @@ export const POST:APIRoute=async({request,cookies})=>{
  const auth=await authenticateApiRequest(request,cookies);if(auth.state!=='authenticated')return reply(auth.state==='unauthenticated'?401:503,auth.state);
  const expected=request.headers.get('x-vetit-expected-user');if(expected!==null&&expected!==auth.user.id)return reply(401,'unauthenticated');
  const body=await readJsonBody(request,8192);if(!body.ok)return reply(body.status,'invalid_request');
- try{const command=normalizeModerationCommand(body.value);if(!['open','screen'].includes(command.action)&&![true,'true'].includes(auth.user.app_metadata?.vetit_reviewer))return reply(403,'forbidden');return reply(200,'accepted',await executeModeration(auth.supabase as unknown as QueueClient,command));}
+ try{const command=normalizeModerationCommand(body.value);if(command.action==='open'&&command.kind==='service')return reply(403,'forbidden');if(!['open','screen'].includes(command.action)&&![true,'true'].includes(auth.user.app_metadata?.vetit_reviewer))return reply(403,'forbidden');return reply(200,'accepted',await executeModeration(auth.supabase as unknown as QueueClient,command));}
  catch(error){return reply(error instanceof ModerationError?error.status:503,'unavailable');}
 };

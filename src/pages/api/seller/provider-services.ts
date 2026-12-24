@@ -2,7 +2,8 @@ import type {APIRoute} from 'astro';
 import {authenticateApiRequest} from '../../../lib/supabase/api-auth';
 import {isSameOriginMutation} from '../../../lib/api/request-security.js';
 import {readJsonBody} from '../../../lib/api/json-body.js';
-import {loadProviderServices,createProviderService,editProviderService} from '../../../lib/seller/provider-services.server.js';
+import {isServiceReviewAction} from '../../../lib/seller/provider-service-review.js';
+import {loadProviderServices,createProviderService,editProviderService,changeProviderServiceReview} from '../../../lib/seller/provider-services.server.js';
 export const prerender=false;
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Vary':'Authorization, Cookie'}});
 const errorResponse=(error:unknown)=>{
@@ -28,7 +29,8 @@ const mutation:APIRoute=async({request,cookies})=>{
  if(expected!==null&&expected!==auth.user.id)return json({apiVersion:1,state:'unauthenticated'},401);
  const body=await readJsonBody(request,16384);
  if(!body.ok)return json({apiVersion:1,state:'invalid'},body.status);
- try{return json({apiVersion:1,data:await (request.method==='PATCH'?editProviderService:createProviderService)(auth.supabase,auth.user.id,body.value)});}catch(error){return errorResponse(error);}
+ if(isServiceReviewAction(body.value)&&(request.method!=='POST'||expected!==auth.user.id))return json({apiVersion:1,state:'forbidden'},403);
+ try{return json({apiVersion:1,data:await (isServiceReviewAction(body.value)?changeProviderServiceReview:request.method==='PATCH'?editProviderService:createProviderService)(auth.supabase,auth.user.id,body.value)});}catch(error){return errorResponse(error);}
 };
 export const POST=mutation;
 export const PATCH=mutation;

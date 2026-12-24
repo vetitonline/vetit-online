@@ -31,7 +31,7 @@ test('provider setup uses real atomic private profile/location creation on compo
  await apply('test-project/20261009000000_vetit_marketplace_baseline.sql');
  // Set up synthetic legacy ownership and status before installing write guards.
  await sql(`insert into auth.users(id) values ${Array.from({length:9},(_,i)=>"('"+uid(i+1)+"')").join(',')};
- insert into public.businesses(id,display_name,business_type,verification_status) values ${Array.from({length:9},(_,i)=>"('"+bid(i+1)+"','Synthetic business "+(i+1)+"','company','"+(i===2?'verified':'pending')+"')").join(',')};
+ insert into public.businesses(id,display_name,business_type,verification_status,public_email) values ${Array.from({length:9},(_,i)=>"('"+bid(i+1)+"','Synthetic business "+(i+1)+"','company','"+(i===2?'verified':'pending')+"','synthetic-"+(i+1)+"@example.invalid')").join(',')};
  insert into public.business_memberships(business_id,profile_id,member_role,membership_status) values ${Array.from({length:8},(_,i)=>"('"+bid(i+1)+"','"+uid(i+1)+"','owner','"+(i===6?'suspended':'active')+"')").join(',')}, ('${bid(9)}','${uid(8)}','owner','active');
  insert into public.provider_locations(business_id,city,country_code,is_public) values ('${bid(4)}','Legacy area','IN',false);`);
  for(const path of ['migrations/20261008092024_vetit_seller_backend_foundation.sql','migrations/20261008210707_vetit_seller_security_hardening.sql','test-project/20261009010000_business_private_fields.sql','test-project/development/20261205104935_test_catalogue_anon_membership_policy_dependencies.sql','test-project/migrations/20261019102037_vetit_durable_moderation.sql','test-project/development/provider-setup-v1.proposal.sql'])await apply(path);
@@ -180,6 +180,66 @@ test('provider setup uses real atomic private profile/location creation on compo
   assert.equal(await sql(`select count(*) from storage.objects where name='${path}' and owner='${uid(1)}';`),'1');
   assert.equal((await read()).status,'draft');
   assert.equal(await sql(`select count(*) from public.listings where id='${listing}' and moderation_status='published';`),'0');
+ });
+
+ await apply('test-project/development/provider-service-review-v1.proposal.sql');
+ await t.test('actual service submission, audited corrections, resubmission and evidence-gated administrator approval',async()=>{
+  const listing=await sql("select id from public.listings where title='Additional draft';"),location=await sql(`select id from public.provider_locations where business_id='${bid(1)}';`),cat=uid(101),dog=uid(102);
+  const reviewer=uid(9),sellerPolicy=uid(301),servicePolicy=uid(302);
+  const asReviewer=(source,actor=reviewer)=>sql(`set role authenticated; set request.jwt.claim.sub='${actor}'; set request.jwt.claims='{"app_metadata":{"vetit_admin":true,"vetit_reviewer":true}}'; ${source}`);
+  const read=(actor=uid(1))=>as(actor,`select public.read_provider_service_reviews_v1('${bid(1)}');`).then(JSON.parse).then(rows=>rows.find(r=>r.listingId===listing));
+  const change=(rev,action='submit_review',actor=uid(1))=>as(actor,`select public.change_provider_service_review_v1('${bid(1)}','${listing}','${rev}','${action}');`).then(JSON.parse);
+  const status=(kind,subject)=>as(uid(1),`select public.moderation_status('${kind}','${subject}');`).then(JSON.parse).then(r=>r.case);
+  const decide=(actor,c,action,request,reasons='array[]::text[]',correction='')=>asReviewer(`select public.moderation_decide('${c.caseId}',${c.version},'${action}','${request}',${reasons},'', '${correction}');`,actor).then(JSON.parse);
+  const attest=async(c,policy,codes,n)=>{for(let i=0;i<codes.length;i++)await sql(`set role service_role; select public.moderation_attest('${c.caseId}','${c.revision}','${policy}','${codes[i]}','passed','synthetic_ci',clock_timestamp()+interval '1 hour','${uid(n+i)}');`);};
+  const before=await read();assert.equal(before.canSubmit,false);assert.deepEqual(before.blockers,['SELLER_NOT_VERIFIED','POLICY_UNAVAILABLE','IMAGES_REQUIRED']);
+  await assert.rejects(change(before.revision),/submission requirements are incomplete/i);
+  await assert.rejects(read(uid(2)),/Eligible sole provider owner required/);
+  await assert.rejects(as(uid(1),`select public.moderation_open('service','${listing}');`),/private service review submission/i);
+  await assert.rejects(as(uid(1),`select vetit_provider_services.legacy_moderation_open('service','${listing}');`),/permission denied/i);
+  await assert.rejects(sql(`set role anon; select public.read_provider_service_reviews_v1('${bid(1)}');`),/permission denied/i);
+  await sql(`insert into vetit_moderation.reviewers(profile_id,enabled) values('${reviewer}',true);
+   insert into vetit_moderation.policies(id,version,subject_kind,market,business_type,classification) values('${sellerPolicy}','synthetic-seller-v1','seller','IN','company','ordinary');
+   insert into vetit_moderation.policies(id,version,subject_kind,market,category_id,classification) values('${servicePolicy}','synthetic-service-v1','service','IN','${cat}','ordinary');`);
+  await as(uid(1),`select public.moderation_open('seller','${bid(1)}');`);
+  const seller=await status('seller',bid(1));await attest(seller,sellerPolicy,['content','legal'],310);
+  await decide(reviewer,await status('seller',bid(1)),'screen',uid(312));
+  await decide(reviewer,await status('seller',bid(1)),'approve',uid(313));
+  assert.equal(await sql(`select verification_status from public.businesses where id='${bid(1)}';`),'verified');
+  const missing=await read();assert.deepEqual(missing.blockers,['IMAGES_REQUIRED']);assert.notEqual(missing.revision,before.revision);
+  for(let i=202;i<=205;i++)await as(uid(1),`insert into storage.objects(bucket_id,name,owner) values('listing-images','${bid(1)}/${listing}/${uid(i)}.png','${uid(1)}');`);
+  const complete=await read();assert.equal(complete.canSubmit,true);assert.deepEqual(complete.blockers,[]);
+  await assert.rejects(change(missing.revision),/Service review changed; refresh/);
+  const attempts=await Promise.allSettled([change(complete.revision),change(complete.revision)]);
+  assert.equal(attempts.filter(x=>x.status==='fulfilled').length,1);assert.match(attempts.find(x=>x.status==='rejected').reason.message,/Service review changed; refresh/);
+  const pending=await read();assert.equal(pending.status,'submitted');assert.equal(pending.caseState,'pending');assert.equal(pending.caseCurrent,true);
+  assert.equal(await sql(`set role anon; select count(*) from public.listings where id='${listing}';`),'0');
+  const submitted=await status('service',listing);
+  await assert.rejects(decide(uid(1),submitted,'approve',uid(320)),/Moderator access required/);
+  await assert.rejects(decide(reviewer,submitted,'approve',uid(321)),/Mandatory screening has not passed/);
+  await decide(reviewer,submitted,'corrections',uid(322),"array['DETAILS_REQUIRED']::text[]",'Clarify service details');
+  const correction=await read();assert.equal(correction.status,'rejected');assert.equal(correction.canResume,true);assert.equal(correction.correction,'Clarify service details');
+  // A forgeable GUC alone cannot reopen a listing; no private audit is present.
+  await assert.rejects(as(uid(1),`select set_config('vetit.seller_action','resume_service_corrections',true); update public.listings set moderation_status='draft',moderated_by=null,moderated_at=null where id='${listing}';`),/permission denied|row-level security|scoped/i).catch(async error=>{if(error.code!=='ERR_ASSERTION')throw error;assert.equal((await read()).status,'rejected');});
+  await assert.rejects(change(correction.revision,'resume_corrections',uid(2)),/Eligible sole provider owner required/);
+  const reopened=await change(correction.revision,'resume_corrections');assert.equal(reopened.review.status,'draft');assert.equal(reopened.review.caseCurrent,false);assert.equal(reopened.review.caseId,pending.caseId);
+  assert.equal(await sql(`select compliance_status from public.listing_markets where listing_id='${listing}';`),'pending');
+  assert.equal(await sql(`select count(*) from vetit_moderation.events where case_id='${pending.caseId}' and operation='resume_corrections';`),'1');
+  assert.equal(await sql(`select count(*) from vetit_moderation.cases where id='${pending.caseId}' and state='corrections' and not is_current;`),'1');
+  await assert.rejects(change(correction.revision,'resume_corrections'),/Service review changed; refresh/);
+  const draft=(JSON.parse(await as(uid(1),`select public.read_provider_service_drafts_v1('${bid(1)}');`))).find(d=>d.listingId===listing);
+  await as(uid(1),`select public.edit_provider_service_draft_v1('${bid(1)}','${listing}','${draft.revision}','Additional draft corrected','Clarified private service','${cat}',array['${dog}'::uuid],23000,35,'${location}','at_provider');`);
+  const resubmitted=await change((await read()).revision);assert.notEqual(resubmitted.review.caseId,pending.caseId);
+  const service=await status('service',listing);
+  await assert.rejects(decide(reviewer,service,'approve',uid(323)),/Mandatory screening has not passed/);
+  await attest(service,servicePolicy,['content','legal','images'],330);
+  const screened=await decide(reviewer,await status('service',listing),'screen',uid(333));assert.equal(screened.state,'screened');
+  await decide(reviewer,await status('service',listing),'approve',uid(334));
+  const published=await read();assert.equal(published.status,'published');assert.equal(published.caseState,'approved');assert.equal(published.canSubmit,false);
+  assert.equal(await sql(`select count(*) from public.provider_profiles where business_id='${bid(1)}' and published_status='draft';`),'1');
+  assert.equal(await sql(`select count(*) from public.provider_locations where business_id='${bid(1)}' and not is_public;`),'1');
+  assert.equal(await sql(`select count(*) from public.bookings where service_listing_id='${listing}';`),'0');
+  assert.equal(await sql(`select count(*) from vetit_moderation.cases where subject_kind='service' and subject_id='${listing}';`),'2');
  });
 
 });

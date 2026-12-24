@@ -12,9 +12,10 @@ const labels={pending:'Pending / लंबित',screened:'Screened; review req
 {c ? <><p role="status">{labels[c.state]}</p><p>Policy / नीति: {c.policyVersion ?? 'Not configured / उपलब्ध नहीं'}</p><ul>{c.reasons.map(reason=><li><code>{reason}</code></li>)}</ul>{c.correction&&<p>Required changes / आवश्यक सुधार: {c.correction}</p>}</> : <p>No moderation case is open. / समीक्षा शुरू नहीं हुई है।</p>}
 <p>Automatic publication is disabled. Missing screening or verification blocks approval.</p>
 {c?.automaticApproval?.status==='review_required'&&<p>Previous automatic approval requires a fresh review. / पिछले स्वतः अनुमोदन की नई समीक्षा आवश्यक है।</p>}
-{(!c||['rejected','corrections'].includes(c.state))&&<button type="button" class="button button-secondary" data-moderation-action="open">Submit / resubmit · समीक्षा के लिए भेजें</button>}
+{kind==='service'&&!reviewer&&<p><a href={`/seller/service-review?listing=${subject}`}>Service submission and corrections</a></p>}
+{kind!=='service'&&(!c||['rejected','corrections'].includes(c.state))&&<button type="button" class="button button-secondary" data-moderation-action="open">Submit / resubmit · समीक्षा के लिए भेजें</button>}
 {c&&!['approved','rejected','corrections'].includes(c.state)&&<button type="button" class="button button-secondary" data-moderation-action="screen">Check screening / जाँचें</button>}
-{reviewer&&c&&moderationNeedsReview(c)&&!['approved','rejected','corrections'].includes(c.state)&&<>
+{reviewer&&c&&(moderationNeedsReview(c)||kind==='service'&&c.state==='eligible')&&!['approved','rejected','corrections'].includes(c.state)&&<>
 <label>Reason code / कारण कोड<input class="moderation-reason" maxlength="64" placeholder="CORRECTION_REQUIRED" /></label>
 <label>Private reviewer note / निजी समीक्षा टिप्पणी<textarea class="moderation-note" maxlength="1000"></textarea></label>
 <label>Seller correction requirements / विक्रेता के लिए सुधार<textarea class="moderation-correction" maxlength="1000"></textarea></label>

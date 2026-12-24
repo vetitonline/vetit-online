@@ -1,3 +1,4 @@
+import {projectServiceReviews,normalizeServiceReviewAction,validateServiceReviewAction,projectServiceReviewReceipt} from './provider-service-review.js';
 import {readProviderServicePhotos} from './provider-service-photos.server.js';
 import {summarizeServicePhotos} from './provider-service-photos.js';
 import {loadProviderSetup} from './provider-setup.server.js';
@@ -32,7 +33,9 @@ export async function loadProviderServices(client,userId){
  }
  const photoStates=listings.length?await readProviderServicePhotos(client,business.id):[];
  if(photoStates.length!==listings.length||listings.some(l=>!photoStates.some(p=>p.listingId===l.id&&p.title===l.title&&p.status===l.moderation_status)))fail(409);
- return projectProviderServices({state:'ready',business,locations,categories:categories.map(c=>({id:c.id,label:c.name,speciesIds:links.filter(x=>x.category_id===c.id).map(x=>x.species_id)})),animals:animals.map(a=>({id:a.id,label:a.display_name})),services:listings.map(l=>({id:l.id,title:l.title,status:l.moderation_status,photos:summarizeServicePhotos(photoStates.find(p=>p.listingId===l.id)),...(editable.some(e=>e.listingId===l.id)?{edit:editable.find(e=>e.listingId===l.id)}:{})}))});
+ let reviews=[];
+ if(listings.length){const {data,error}=await client.rpc('read_provider_service_reviews_v1',{p_business:business.id});if(error)fail(503);reviews=projectServiceReviews(data);if(reviews.length!==listings.length||listings.some(l=>!reviews.some(r=>r.listingId===l.id&&r.title===l.title&&r.status===l.moderation_status)))fail(409);}
+ return projectProviderServices({state:'ready',business,locations,categories:categories.map(c=>({id:c.id,label:c.name,speciesIds:links.filter(x=>x.category_id===c.id).map(x=>x.species_id)})),animals:animals.map(a=>({id:a.id,label:a.display_name})),services:listings.map(l=>({id:l.id,title:l.title,status:l.moderation_status,photos:summarizeServicePhotos(photoStates.find(p=>p.listingId===l.id)),review:reviews.find(r=>r.listingId===l.id),...(editable.some(e=>e.listingId===l.id)?{edit:editable.find(e=>e.listingId===l.id)}:{})}))});
 }
 export async function createProviderService(client,userId,input){
  const d=normalizeServiceDraft(input);validateServiceSelection(d,await loadProviderServices(client,userId));
@@ -52,5 +55,14 @@ export async function editProviderService(client,userId,input){
  const receipt=projectServiceEditReceipt(data,edit);
  const after=await loadProviderServices(client,userId);
  if(after.state!=='ready'||after.business.id!==d.businessId||!after.services.some(x=>x.id===receipt.listingId&&x.edit?.revision===receipt.revision&&JSON.stringify(x.edit.details)===JSON.stringify(receipt.details)))fail(503);
+ return receipt;
+}
+
+export async function changeProviderServiceReview(client,userId,input){
+ const command=normalizeServiceReviewAction(input);validateServiceReviewAction(command,await loadProviderServices(client,userId));
+ const {data,error}=await client.rpc('change_provider_service_review_v1',{p_business:command.businessId,p_listing:command.listingId,p_revision:command.expectedRevision,p_action:command.action});
+ if(error)fail(error.code==='42501'?403:['21000','23505','40001','40P01'].includes(error.code)?409:['22023','23514','22P02'].includes(error.code)?422:503);
+ const receipt=projectServiceReviewReceipt(data,command),after=await loadProviderServices(client,userId);
+ if(after.state!=='ready'||after.business.id!==command.businessId||!after.services.some(s=>s.id===command.listingId&&JSON.stringify(s.review)===JSON.stringify(receipt.review)))fail(503);
  return receipt;
 }

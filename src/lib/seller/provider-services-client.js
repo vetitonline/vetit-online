@@ -1,3 +1,4 @@
+import {isServiceReviewAction,normalizeServiceReviewAction} from './provider-service-review.js';
 import {normalizeServiceDraft,projectProviderServices,projectProviderServiceWriteReceipt,isServiceEdit,normalizeServiceEdit} from './provider-services.js';
 import {SellerOnboardingError} from './onboarding.js';
 import {isSellerUuid} from './validation.js';
@@ -8,7 +9,7 @@ export async function requestProviderServices({apiBaseUrl,testApiOrigin,accessTo
  const writing=details!==undefined,editing=isServiceEdit(details);
  const headers={accept:'application/json',authorization:'Bearer '+accessToken,'x-vetit-expected-user':expectedUserId.toLowerCase()};
  const init={method:editing?'PATCH':writing?'POST':'GET',headers,credentials:'omit',redirect:'error',cache:'no-store',signal};
- if(writing){headers['content-type']='application/json';init.body=JSON.stringify(editing?normalizeServiceEdit(details):normalizeServiceDraft(details));}
+ if(writing){headers['content-type']='application/json';init.body=JSON.stringify(isServiceReviewAction(details)?normalizeServiceReviewAction(details):editing?normalizeServiceEdit(details):normalizeServiceDraft(details));}
  let response;
  try{response=await fetchImpl(new URL('/api/seller/provider-services',base).href,init);}
  catch{throw new SellerOnboardingError(503);}

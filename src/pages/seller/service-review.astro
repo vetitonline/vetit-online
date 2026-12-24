@@ -1,0 +1,56 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {loadProviderServices} from '../../lib/seller/provider-services.server.js';
+import {isSellerUuid} from '../../lib/seller/validation.js';
+import {serviceReviewBlockers} from '../../lib/seller/provider-service-review.js';
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+const listing=Astro.url.searchParams.get('listing'),valid=isSellerUuid(listing),back=valid?'/seller/service-review?listing='+encodeURIComponent(listing!):'/seller/services';
+const auth=await authenticateApiRequest(Astro.request,Astro.cookies);
+if(auth.state==='unauthenticated')return Astro.redirect('/login?next='+encodeURIComponent(back),302);
+let data:Awaited<ReturnType<typeof loadProviderServices>>|null=null;
+if(valid&&auth.state==='authenticated'){try{data=await loadProviderServices(auth.supabase,auth.user.id);}catch{Astro.response.status=503;}}
+const service=data?.state==='ready'?data.services.find(s=>s.id===listing?.toLowerCase()):undefined,review=service?.review;
+if(!review&&Astro.response.status!==503)Astro.response.status=valid?403:400;
+const action=review?.canResume?'resume_corrections':review?.canSubmit?'submit_review':null;
+---
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Service review | Vetit Online</title></head><body><div class="page-shell"><SiteHeader sellerMode/><main class="seller-page seller-onboarding"><section class="seller-panel seller-form-panel">
+<p><a href="/seller/services">Service listings</a></p><h1>Service review / सेवा समीक्षा</h1>
+{review&&data?.state==='ready'&&auth.state==='authenticated'?<>
+<h2>{review.title}</h2><p>Listing: {review.status} · Review: {review.caseState??'Not submitted'}</p>
+{review.caseReasons.length>0&&<ul>{review.caseReasons.map(reason=><li>{reason}</li>)}</ul>}
+{review.correction&&<p><strong>Required corrections:</strong> {review.correction}</p>}
+{review.blockers.length>0&&<><h3>Before submitting</h3><ul>{review.blockers.map(code=><li>{serviceReviewBlockers[code]}</li>)}</ul><p><a href="/seller">Business verification</a> · <a href={`/seller/service-photos?listing=${review.listingId}`}>Service photos</a></p></>}
+{review.caseCurrent&&<p><a href={`/seller/review?kind=service&subject=${review.listingId}`}>View screening, decision and audit history</a></p>}
+{action&&review.revision&&<form class="seller-form" id="service-review" data-actor={auth.user.id} data-business={data.business.id} data-listing={review.listingId} data-revision={review.revision} data-action={action}>
+<p>{action==='submit_review'?'Submission locks this private listing for review. It does not publish it or enable bookings.':'Reopen the private draft to make the requested changes. The previous decision and audit history are retained.'}</p>
+<label><input type="checkbox" name="confirm" required/> {action==='submit_review'?'I confirm this service is ready for review.':'I confirm I want to resume private editing.'}</label>
+<button type="submit" class="button button-primary">{action==='submit_review'?'Submit for review':'Resume corrections'}</button>
+<p data-status role="status" aria-live="polite"></p><a href={back} data-refresh hidden>Refresh review status</a>
+</form>}
+</>:<p role="alert">This private service review is unavailable or access is denied.</p>}
+</section></main></div>
+<script>
+import {normalizeServiceReviewAction,projectServiceReviewReceipt} from '../../lib/seller/provider-service-review.js';
+const form=document.querySelector<HTMLFormElement>('#service-review');
+if(form){
+ const checkbox=form.querySelector<HTMLInputElement>('[name=confirm]')!,button=form.querySelector<HTMLButtonElement>('button[type=submit]')!,status=form.querySelector<HTMLElement>('[data-status]')!,refresh=form.querySelector<HTMLAnchorElement>('[data-refresh]')!;
+ let locked=false;
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();if(locked||!checkbox.checked)return;
+  let command;try{command=normalizeServiceReviewAction({action:form.dataset.action,businessId:form.dataset.business,listingId:form.dataset.listing,expectedRevision:form.dataset.revision});}catch{status.textContent='Refresh the service review.';return;}
+  locked=true;checkbox.disabled=true;button.disabled=true;status.textContent='Saving review action…';
+  const controller=new AbortController(),timer=window.setTimeout(()=>controller.abort(),12000);
+  try{
+   const response=await fetch('/api/seller/provider-services',{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',headers:{'content-type':'application/json','accept':'application/json','x-vetit-expected-user':form.dataset.actor??''},body:JSON.stringify(command),signal:controller.signal});
+   if(!response.ok||response.redirected)throw Error('unconfirmed');const payload=await response.json();if(payload?.apiVersion!==1)throw Error('invalid');projectServiceReviewReceipt(payload.data,command);
+   status.textContent=command.action==='submit_review'?'Submitted for review. Not published.':'Private correction draft reopened.';
+  }catch{status.textContent='Review action not confirmed. Refresh to check the latest state before trying again.';}
+  finally{window.clearTimeout(timer);refresh.hidden=false;refresh.focus();}
+ });
+}
+</script>
+<style>#service-review [hidden]{display:none!important}</style></body></html>

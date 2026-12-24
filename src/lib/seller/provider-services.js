@@ -1,3 +1,4 @@
+import {isServiceReviewAction,projectServiceReview,validateServiceReviewAction,projectServiceReviewReceipt} from './provider-service-review.js';
 import {projectServicePhotoSummary} from './provider-service-photos.js';
 import {isSellerUuid} from './validation.js';
 import {SellerOnboardingError,projectSellerOnboardingStatus} from './onboarding.js';
@@ -33,6 +34,7 @@ export function projectProviderServices(v){
   if(!object(row)||!['draft','submitted','published','rejected'].includes(row.status))fail();
   const result={id:id(row.id),title:text(row.title,1,160),status:row.status,...(row.photos===undefined?{}:{photos:projectServicePhotoSummary(row.photos)})};
   if(row.status!=='draft'&&result.photos?.canUpload)fail();
+  if(row.review!==undefined){const review=projectServiceReview(row.review);if(review.listingId!==result.id||review.title!==result.title||review.status!==result.status)fail();result.review=review;}
   if(row.edit!==undefined){const edit=projectEditableService(row.edit);if(row.status!=='draft'||edit.listingId!==result.id||edit.details.businessId!==business.id||edit.details.title!==result.title)fail();return{...result,edit};}
   return result;
  });
@@ -62,8 +64,9 @@ export function normalizeServiceEdit(v){
  if(!object(v)||Object.keys(v).some(k=>!['listingId','expectedRevision','details'].includes(k))||!revision(v.expectedRevision))fail(400,'Refresh the private service draft before editing.');
  return{listingId:id(v.listingId),expectedRevision:v.expectedRevision,details:normalizeServiceDraft(v.details)};
 }
-export const isServiceEdit=v=>object(v)&&Object.hasOwn(v,'listingId');
+export const isServiceEdit=v=>object(v)&&!isServiceReviewAction(v)&&Object.hasOwn(v,'listingId');
 export function validateProviderServiceRequest(v,workspace){
+ if(isServiceReviewAction(v))return validateServiceReviewAction(v,projectProviderServices(workspace));
  if(!isServiceEdit(v))return validateServiceSelection(v,workspace);
  const edit=normalizeServiceEdit(v),w=projectProviderServices(workspace);
  validateServiceSelection(edit.details,w);
@@ -77,5 +80,6 @@ export function projectServiceEditReceipt(v,request){
  return{apiVersion:1,...snapshot,status:'draft',outcome:v.outcome};
 }
 export function projectProviderServiceWriteReceipt(v,request){
+ if(isServiceReviewAction(request))return projectServiceReviewReceipt(v,request);
  return isServiceEdit(request)?projectServiceEditReceipt(v,request):projectServiceDraftReceipt(v,request);
 }

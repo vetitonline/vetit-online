@@ -41,3 +41,9 @@ test('expected account mismatch denies native moderation before any private read
  assert.equal((await routes.GET({request:new Request(url,{headers:{'x-vetit-expected-user':fixtureId}}),url,cookies:{}})).status,200);
  assert.equal(calls,1);
 });
+
+test('service opening is restricted to the revision-checked provider workflow, including reviewers',async()=>{
+ let calls=0;const routes=createModerationRoutes(auth(async()=>{calls++;return{data:{caseId:fixtureId,state:'pending',version:1}};}));
+ assert.equal((await routes.POST(post({action:'open',kind:'service',subject:fixtureId}))).status,403);assert.equal(calls,0);
+ assert.equal((await routes.POST(post({action:'open',kind:'seller',subject:fixtureId}))).status,200);assert.equal(calls,1);
+});

@@ -1,3 +1,4 @@
+import {isServiceReviewAction} from '../../src/lib/seller/provider-service-review.js';
 import {isSellerUuid} from '../../src/lib/seller/validation.js';
 import {validateProviderServiceRequest,projectProviderServices,projectProviderServiceWriteReceipt,isServiceEdit} from '../../src/lib/seller/provider-services.js';
 import {requestProviderServices} from '../../src/lib/seller/provider-services-client.js';
@@ -37,8 +38,12 @@ export function createNativeProviderServices({session,apiBaseUrl,testApiOrigin,r
     const receipt=projectProviderServiceWriteReceipt(result,details);
     const after=await request({apiBaseUrl:base,testApiOrigin:base,accessToken:verified.accessToken,expectedUserId:expected,signal:controller.signal});
     if(!live())return;const data=projectProviderServices(after);
+    if(isServiceReviewAction(details)){
+     if(data.state!=='ready'||data.business.id!==receipt.businessId||!data.services.some(s=>s.id===details.listingId&&JSON.stringify(s.review)===JSON.stringify(receipt.review)))throw Error('Service review readback unconfirmed');
+    }else{
     const editing=isServiceEdit(details);
     if(data.state!=='ready'||data.business.id!==(editing?receipt.details.businessId:receipt.businessId)||!data.services.some(x=>x.id===receipt.listingId&&x.status==='draft'&&(!editing||x.edit?.revision===receipt.revision)))throw Error('Service readback unconfirmed');
+    }
     publish({...blank('ready'),data,receipt});
    }else publish({...blank('ready'),data:projectProviderServices(result)});
   };

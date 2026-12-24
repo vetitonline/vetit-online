@@ -1,3 +1,4 @@
+import {isServiceReviewAction,serviceReviewBlockers} from '../../src/lib/seller/provider-service-review.js';
 import React,{useEffect,useRef,useState} from 'react';
 import {AppState,Pressable,Text,TextInput,View} from 'react-native';
 import {createNativeProviderServices,type ProviderServicesView} from './provider-services.js';
@@ -26,8 +27,14 @@ export function NativeProviderServices({session,apiBaseUrl,testApiOrigin,languag
  const field=(key:'title'|'description'|'rupees'|'durationMinutes',label:string,maxLength:number,keyboardType:'default'|'decimal-pad'|'number-pad'='default')=><View><Text>{label}</Text><TextInput accessibilityLabel={label} value={form[key]} maxLength={maxLength} keyboardType={keyboardType} multiline={key==='description'} onChangeText={value=>setForm(s=>({...s,[key]:value}))} style={{padding:8,minHeight:48,borderWidth:1,borderColor:'#ddd',borderRadius:8}}/></View>;
  const ready=state.phase==='ready'?state.data:null;
  const selection=ready?.state==='ready'?ready.categories.find(x=>x.id===form.categoryId):null;
- const reviewDetails=state.review?(isServiceEdit(state.review)?state.review.details:state.review):null;
+ const reviewCommand=state.review&&isServiceReviewAction(state.review)?state.review:null;
+ const reviewDetails=state.review&&!isServiceReviewAction(state.review)?(isServiceEdit(state.review)?state.review.details:state.review):null;
  const hasUnsavedForm=editing!==null||JSON.stringify(form)!==JSON.stringify(blank());
+ const startReview=(item:NonNullable<Extract<NonNullable<typeof ready>,{state:'ready'}>>['services'][number])=>{
+  if(hasUnsavedForm){setIssue(t('Save or discard your service draft before starting review.','समीक्षा से पहले ड्राफ्ट सहेजें या रद्द करें।'));return;}
+  if(ready?.state!=='ready'||!item.review?.revision)return;
+  host.current?.prepare({action:item.review.canResume?'resume_corrections':'submit_review',businessId:ready.business.id,listingId:item.id,expectedRevision:item.review.revision});
+ };
  const startEdit=(edit:EditableService)=>{const d=edit.details;setEditing(edit);setForm({title:d.title,description:d.description,categoryId:d.categoryId,speciesIds:d.speciesIds,rupees:(d.amountMinor/100).toFixed(2),durationMinutes:String(d.durationMinutes),locationId:d.locationId,deliveryMode:d.deliveryMode});setIssue('');setCategorySearch('');};
  return <View style={{gap:8,borderTopWidth:1,borderColor:'#ddd',paddingTop:10}}>
   <Text accessibilityRole="header" style={{fontWeight:'700'}}>{t('Service listings','सेवा सूची')}</Text>
@@ -39,9 +46,9 @@ export function NativeProviderServices({session,apiBaseUrl,testApiOrigin,languag
   {state.phase==='uncertain'&&<Text accessibilityRole="alert">{t('Draft was not confirmed. Refresh and check your service list before submitting again.','ड्राफ्ट की पुष्टि नहीं हुई। दोबारा भेजने से पहले सूची जाँचें।')}</Text>}
   {state.phase==='saving'&&<Text accessibilityLiveRegion="polite">{t('Saving private service draft…','निजी सेवा ड्राफ्ट बना रहे हैं…')}</Text>}
   {ready?.state==='ready'&&<>
-   {ready.services.map(item=><View key={item.id}><Text style={{fontWeight:'600'}}>{item.title}</Text><Text>{t('Status','स्थिति')}: {item.status}</Text>{item.photos&&<Text>{`${item.photos.uploaded}/5 ${t('photos uploaded','फ़ोटो अपलोड')}`}{item.photos.pending>0?` · ${item.photos.pending} ${t('pending','लंबित')}`:''}</Text>}{item.photos&&onPhotos&&button(t('Manage photos online: '+item.title,item.title+' फ़ोटो ऑनलाइन प्रबंधित करें'),()=>{if(hasUnsavedForm){setIssue(t('Save or discard your service draft before opening photos.','फ़ोटो खोलने से पहले सेवा ड्राफ्ट सहेजें या रद्द करें।'));return;}onPhotos(item.id);})}{item.edit&&button(t('Edit '+item.title,item.title+' संपादित करें'),()=>startEdit(item.edit!))}</View>)}
+   {ready.services.map(item=><View key={item.id}><Text style={{fontWeight:'600'}}>{item.title}</Text><Text>{t('Status','स्थिति')}: {item.status}</Text>{item.photos&&<Text>{`${item.photos.uploaded}/5 ${t('photos uploaded','फ़ोटो अपलोड')}`}{item.photos.pending>0?` · ${item.photos.pending} ${t('pending','लंबित')}`:''}</Text>}{item.photos&&onPhotos&&button(t('Manage photos online: '+item.title,item.title+' फ़ोटो ऑनलाइन प्रबंधित करें'),()=>{if(hasUnsavedForm){setIssue(t('Save or discard your service draft before opening photos.','फ़ोटो खोलने से पहले सेवा ड्राफ्ट सहेजें या रद्द करें।'));return;}onPhotos(item.id);})}{item.review&&<View><Text>{t('Review','समीक्षा')}: {item.review.caseState??t('Not submitted','नहीं भेजा')}</Text>{item.review.blockers.map(code=><Text key={code}>{serviceReviewBlockers[code]}</Text>)}{item.review.caseReasons.map(code=><Text key={code}>{code}</Text>)}{!!item.review.correction&&<Text>{item.review.correction}</Text>}{(item.review.canSubmit||item.review.canResume)&&button((item.review.canResume?t('Resume corrections: ','सुधार शुरू करें: '):t('Submit for review: ','समीक्षा के लिए भेजें: '))+item.title,()=>startReview(item))}</View>}{item.edit&&button(t('Edit '+item.title,item.title+' संपादित करें'),()=>startEdit(item.edit!))}</View>)}
    {!ready.services.length&&<Text>{t('No service listings yet.','अभी कोई सेवा सूची नहीं है।')}</Text>}
-   {state.receipt&&<Text accessibilityLiveRegion="polite">{t('Private service draft confirmed. Not published or available for booking.','निजी सेवा ड्राफ्ट की पुष्टि हुई। अभी प्रकाशित या बुकिंग के लिए उपलब्ध नहीं है।')}</Text>}
+   {state.receipt&&<Text accessibilityLiveRegion="polite">{'action' in state.receipt?(state.receipt.action==='submit_review'?t('Service submitted for review. Not published.','सेवा समीक्षा के लिए भेजी गई। प्रकाशित नहीं हुई।'):t('Private correction draft reopened.','निजी सुधार ड्राफ्ट फिर खुल गया।')):t('Private service draft confirmed. Not published or available for booking.','निजी सेवा ड्राफ्ट की पुष्टि हुई। अभी प्रकाशित या बुकिंग के लिए उपलब्ध नहीं है।')}</Text>}
    <Text accessibilityRole="header">{editing?t('Edit private service draft','निजी सेवा ड्राफ्ट संपादित करें'):t('New appointment service','नई अपॉइंटमेंट सेवा')}</Text>
    {hasUnsavedForm&&button(editing?t('Cancel draft editing','ड्राफ्ट संपादन रद्द करें'):t('Discard unsaved details','न सहेजे गए विवरण रद्द करें'),()=>{setEditing(null);setForm(blank());setIssue('');setCategorySearch('');})}
    {field('title',t('Service name','सेवा का नाम'),160)}
@@ -58,6 +65,11 @@ export function NativeProviderServices({session,apiBaseUrl,testApiOrigin,languag
    {deliveryModes.map(mode=><Pressable key={mode} accessibilityRole="radio" accessibilityState={{checked:form.deliveryMode===mode}} onPress={()=>setForm(s=>({...s,deliveryMode:mode}))} style={{minHeight:44,justifyContent:'center'}}><Text>{form.deliveryMode===mode?'✓ ':''}{labels[mode]}</Text></Pressable>)}
    {(issue||state.message)&&<Text accessibilityRole="alert">{issue||state.message}</Text>}
    {button(t('Review service draft','सेवा ड्राफ्ट की समीक्षा करें'),()=>{try{setIssue('');const {rupees,...fields}=form;const draft={...fields,businessId:ready.business.id,amountMinor:rupeesToMinor(rupees)};host.current?.prepare(editing?{listingId:editing.listingId,expectedRevision:editing.revision,details:draft}:draft);}catch(error){setIssue(error instanceof Error?error.message:'Invalid details.');}})}
+  </>}
+  {state.phase==='review'&&reviewCommand&&state.data?.state==='ready'&&<>
+   <Text accessibilityRole="header">{reviewCommand.action==='submit_review'?t('Confirm service submission','सेवा जमा करने की पुष्टि करें'):t('Confirm private correction draft','निजी सुधार ड्राफ्ट की पुष्टि करें')}</Text>
+   <Text>{state.data.services.find(s=>s.id===reviewCommand.listingId)?.title}</Text><Text>{reviewCommand.action==='submit_review'?t('The submitted listing is locked for review, not published.','सूची समीक्षा के लिए लॉक होगी, प्रकाशित नहीं होगी।'):t('Return to private editing. Previous review history is kept.','निजी संपादन पर लौटें। पिछली समीक्षा सुरक्षित है।')}</Text>
+   {button(t('Confirm review action','समीक्षा कार्रवाई की पुष्टि करें'),()=>void host.current?.confirm())}{button(t('Cancel review action','समीक्षा कार्रवाई रद्द करें'),()=>host.current?.cancel())}
   </>}
   {state.phase==='review'&&reviewDetails&&state.data?.state==='ready'&&<>
    <Text accessibilityRole="header">{t('Check service draft','सेवा ड्राफ्ट जाँचें')}</Text><Text>{reviewDetails.title}</Text><Text>{reviewDetails.description}</Text>

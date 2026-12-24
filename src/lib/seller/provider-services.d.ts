@@ -1,3 +1,4 @@
+import type {ServiceReview,ServiceReviewAction,ServiceReviewReceipt} from './provider-service-review.js';
 import type {ServicePhotoSummary} from './provider-service-photos.js';
 import type {SellerOnboardingBusiness} from './onboarding.js';
 export type DeliveryMode='at_provider'|'mobile'|'remote'|'farm_visit';
@@ -5,7 +6,7 @@ export const deliveryModes:DeliveryMode[];
 export const deliveryLabels:Record<DeliveryMode,string>;
 export type ServiceDraft={businessId:string;title:string;description:string;categoryId:string;speciesIds:string[];amountMinor:number;durationMinutes:number;locationId:string;deliveryMode:DeliveryMode};
 export type ServiceOption={id:string;label:string};
-export type ProviderServices={state:'setup_required'|'review_required';business:null;locations:[];categories:[];animals:[];services:[]}|{state:'ready';business:SellerOnboardingBusiness;locations:ServiceOption[];categories:(ServiceOption&{speciesIds:string[]})[];animals:ServiceOption[];services:{id:string;title:string;status:'draft'|'submitted'|'published'|'rejected';edit?:EditableService;photos?:ServicePhotoSummary}[]};
+export type ProviderServices={state:'setup_required'|'review_required';business:null;locations:[];categories:[];animals:[];services:[]}|{state:'ready';business:SellerOnboardingBusiness;locations:ServiceOption[];categories:(ServiceOption&{speciesIds:string[]})[];animals:ServiceOption[];services:{id:string;title:string;status:'draft'|'submitted'|'published'|'rejected';edit?:EditableService;photos?:ServicePhotoSummary;review?:ServiceReview}[]};
 export type ServiceDraftReceipt=ServiceDraft&{apiVersion:1;listingId:string;status:'draft';appointmentRequired:true;outcome:'created'|'reused'};
 export function normalizeServiceDraft(v:unknown):ServiceDraft;
 export function rupeesToMinor(v:string):number;
@@ -16,8 +17,8 @@ export function projectServiceDraftReceipt(v:unknown,d?:unknown):ServiceDraftRec
 export type EditableService={listingId:string;revision:string;details:ServiceDraft};
 export type ServiceEdit={listingId:string;expectedRevision:string;details:ServiceDraft};
 export type ServiceEditReceipt=EditableService&{apiVersion:1;status:'draft';outcome:'updated'|'unchanged'};
-export type ServiceWrite=ServiceDraft|ServiceEdit;
-export type ServiceWriteReceipt=ServiceDraftReceipt|ServiceEditReceipt;
+export type ServiceWrite=ServiceDraft|ServiceEdit|ServiceReviewAction;
+export type ServiceWriteReceipt=ServiceDraftReceipt|ServiceEditReceipt|ServiceReviewReceipt;
 export function isServiceEdit(v:unknown):v is ServiceEdit;
 export function projectEditableService(v:unknown):EditableService;
 export function normalizeServiceEdit(v:unknown):ServiceEdit;

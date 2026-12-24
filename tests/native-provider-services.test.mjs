@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
+import * as reviewContract from '../src/lib/seller/provider-service-review.js';
 import * as contract from '../src/lib/seller/provider-services.js';
 import * as server from '../src/lib/seller/provider-services.server.js';
 import * as security from '../src/lib/api/request-security.js';
@@ -22,26 +23,28 @@ const editDetails={...details,title:'Updated grooming',amountMinor:140050,durati
 const editRequest={listingId:listing,expectedRevision:revision,details:editDetails};
 const editReceipt={apiVersion:1,listingId:listing,revision:nextRevision,details:editDetails,status:'draft',outcome:'updated'};
 const photoSummary={reserved:0,uploaded:0,pending:0,canUpload:true};
-const existing={...ready,services:[{id:listing,title:details.title,status:'draft',photos:photoSummary,edit:snapshot}]};
-const updated={...ready,services:[{id:listing,title:editDetails.title,status:'draft',photos:photoSummary,edit:{listingId:listing,revision:nextRevision,details:editDetails}}]};
-function database({membership=true,profile=true,market=true,badReceipt=false,suspended=false,foreign=false}={}){
- let saved=false,edited=false;const calls=[];
+const makeReview=(title=details.title,opts={})=>({listingId:listing,title,status:'draft',revision:'d'.repeat(64),blockers:['SELLER_NOT_VERIFIED','IMAGES_REQUIRED'],canSubmit:false,canResume:false,caseId:null,caseState:null,caseVersion:null,caseCurrent:false,caseReasons:[],correction:'',...opts});
+const existing={...ready,services:[{id:listing,title:details.title,status:'draft',photos:photoSummary,review:makeReview(),edit:snapshot}]};
+const updated={...ready,services:[{id:listing,title:editDetails.title,status:'draft',photos:photoSummary,review:makeReview(editDetails.title),edit:{listingId:listing,revision:nextRevision,details:editDetails}}]};
+function database({membership=true,profile=true,market=true,badReceipt=false,suspended=false,foreign=false,reviewReady=false,corrections=false,badReviewReceipt=false}={}){
+ let saved=reviewReady||corrections,edited=false,reviewState=corrections?'corrections':'draft';const calls=[];
+ const review=()=>makeReview(edited?editDetails.title:details.title,reviewState==='submitted'?{status:'submitted',revision:null,blockers:[],caseId:id(50),caseState:'pending',caseVersion:1,caseCurrent:true}:reviewState==='corrections'?{status:'rejected',revision:'e'.repeat(64),blockers:[],canResume:true,caseId:id(50),caseState:'corrections',caseVersion:2,caseCurrent:true,correction:'Correct details'}:reviewState==='resumed'?{revision:'f'.repeat(64),blockers:[],canSubmit:true,caseId:id(50),caseState:'corrections',caseVersion:2,correction:'Correct details'}:reviewReady?{blockers:[],canSubmit:true}:{});
  const rows=name=>{
   switch(name){
    case 'business_memberships':return membership?[{profile_id:actor,business_id:business,member_role:'owner',membership_status:'active'}]:[];
-   case 'businesses':return[{id:business,display_name:owner.displayName,business_type:'company',verification_status:'pending',is_active:true,archived_at:null,country_code:'IN'}];
+   case 'businesses':return[{id:business,display_name:owner.displayName,business_type:'company',verification_status:reviewReady||corrections?'verified':'pending',is_active:true,archived_at:null,country_code:'IN'}];
    case 'provider_profiles':return profile?[{business_id:business,provider_type:'groomer',biography:'',credential_verification_status:'pending',published_status:suspended?'suspended':'draft'}]:[];
    case 'provider_locations':return profile?[{id:location,business_id:business,address_line1:'PRIVATE ADDRESS',city:'Pune',country_code:'IN',timezone:'Asia/Kolkata',latitude:null,longitude:null,is_active:true,is_public:false}]:[];
    case 'categories':return [{id:category,name:'Grooming',kind:'service',moderation_status:'active'}];
    case 'animal_species':return [{id:dog,display_name:'Dogs',is_active:true},{id:cat,display_name:'Cats',is_active:true}];
    case 'category_species':return [{category_id:category,species_id:dog}];
    case 'markets':return market?[{country_code:'IN',currency_code:'INR',market_status:'active'}]:[];
-   case 'listings':return saved?[{id:listing,business_id:foreign?other:business,kind:'service',title:edited?editDetails.title:details.title,moderation_status:'draft',archived_at:null,private:'DO_NOT_RETURN'}]:[];
+   case 'listings':return saved?[{id:listing,business_id:foreign?other:business,kind:'service',title:edited?editDetails.title:details.title,moderation_status:review().status,archived_at:null,private:'DO_NOT_RETURN'}]:[];
    default:throw Error(name);
   }
  };
  return {calls,client:{from(name){const q={};for(const op of ['select','eq','in','is','order','limit'])q[op]=(...args)=>{calls.push({name,op,args});return q;};q.then=(r,j)=>Promise.resolve({data:rows(name),count:rows(name).length,error:null}).then(r,j);q.maybeSingle=async()=>({data:rows(name)[0]??null,error:null});return q;},
- async rpc(name,args){calls.push({name,args});if(name==='moderation_status')return{data:{case:null,events:[]}};if(name==='read_provider_service_drafts_v1')return {data:saved?[edited?updated.services[0].edit:snapshot]:[]};if(name==='read_provider_service_photos_v1')return{data:saved?[{listingId:listing,title:edited?editDetails.title:details.title,status:'draft',revision:edited?nextRevision:revision,images:[]}]:[]};if(name==='edit_provider_service_draft_v1'){assert.equal(args.p_revision,revision);assert.equal(args.p_listing,listing);assert.equal(args.p_price,editDetails.amountMinor);edited=true;return {data:editReceipt};}assert.equal(name,'create_provider_service_draft_v1');assert.equal(args.p_price,details.amountMinor);saved=true;return{data:badReceipt?{...receipt,status:'published'}:receipt};}}};
+ async rpc(name,args){calls.push({name,args});if(name==='moderation_status')return{data:{case:null,events:[]}};if(name==='read_provider_service_reviews_v1')return{data:saved?[review()]:[]};if(name==='change_provider_service_review_v1'){assert.equal(args.p_listing,listing);assert.equal(args.p_revision,review().revision);reviewState=args.p_action==='submit_review'?'submitted':'resumed';return{data:{apiVersion:1,action:args.p_action,businessId:business,review:badReviewReceipt?{...review(),listingId:other}:review()}};}if(name==='read_provider_service_drafts_v1')return {data:saved&&review().status==='draft'?[edited?updated.services[0].edit:snapshot]:[]};if(name==='read_provider_service_photos_v1')return{data:saved?[{listingId:listing,title:edited?editDetails.title:details.title,status:review().status,revision:review().status==='draft'?(edited?nextRevision:revision):null,images:[]}]:[]};if(name==='edit_provider_service_draft_v1'){assert.equal(args.p_revision,revision);assert.equal(args.p_listing,listing);assert.equal(args.p_price,editDetails.amountMinor);edited=true;return {data:editReceipt};}assert.equal(name,'create_provider_service_draft_v1');assert.equal(args.p_price,details.amountMinor);saved=true;return{data:badReceipt?{...receipt,status:'published'}:receipt};}}};
 }
 test('strict input, decimal INR conversion, dynamic taxonomy and receipt verification',()=>{
  assert.equal(contract.rupeesToMinor('1250.50'),125050);assert.equal(contract.rupeesToMinor('0.01'),1);assert.equal(contract.rupeesToMinor('999999.99'),99999999);
@@ -61,7 +64,7 @@ test('read and create are sole-owner scoped, no private address, exact receipt a
 function routes(f,auth){
  const source=readFileSync(new URL('../src/pages/api/seller/provider-services.ts',import.meta.url),'utf8');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const mods={'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>auth.value==='authenticated'?{state:auth.value,user:{id:actor},supabase:f.client}:{state:auth.value}},'../../../lib/api/request-security.js':security,'../../../lib/api/json-body.js':jsonBody,'../../../lib/seller/provider-services.server.js':server};
+ const mods={'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>auth.value==='authenticated'?{state:auth.value,user:{id:actor},supabase:f.client}:{state:auth.value}},'../../../lib/api/request-security.js':security,'../../../lib/api/json-body.js':jsonBody,'../../../lib/seller/provider-services.server.js':server,'../../../lib/seller/provider-service-review.js':reviewContract};
  const exp={};new Function('require','exports',compiled)(n=>{assert.ok(n in mods,n);return mods[n];},exp);return exp;
 }
 const endpoint='/api/seller/provider-services';
@@ -94,7 +97,7 @@ test('native uncertain write recovers by read only; switch account invalidates l
 for(const os of ['ios','android'])test('actual '+os+' service draft uses dynamic category, species, location and review with one authenticated write',async()=>{
  const s=session(),f=database(),r=routes(f,{value:'authenticated'});
  const fetchImpl=async(url,init)=>{assert.equal(url,origin+endpoint);assert.equal(init.credentials,'omit');assert.equal(init.redirect,'error');assert.equal(init.headers['x-vetit-expected-user'],actor);const req=new Request(url,init);return nativeTestApiRejection(req)??r[req.method]({request:req,cookies:{}});};
- const photoHandoffs=[];const ui=mountNativeComponent('NativeProviderServices.tsx','NativeProviderServices',{session:s,apiBaseUrl:origin,testApiOrigin:origin,language:'en',onPhotos:id=>photoHandoffs.push(id)},{'./provider-services.js':{createNativeProviderServices:opts=>createNativeProviderServices({...opts,request:args=>requestProviderServices({...args,fetchImpl})})},'../../src/lib/seller/provider-services.js':contract},{Platform:{OS:os}});
+ const photoHandoffs=[];const ui=mountNativeComponent('NativeProviderServices.tsx','NativeProviderServices',{session:s,apiBaseUrl:origin,testApiOrigin:origin,language:'en',onPhotos:id=>photoHandoffs.push(id)},{'./provider-services.js':{createNativeProviderServices:opts=>createNativeProviderServices({...opts,request:args=>requestProviderServices({...args,fetchImpl})})},'../../src/lib/seller/provider-services.js':contract,'../../src/lib/seller/provider-service-review.js':reviewContract},{Platform:{OS:os}});
  const settle=async()=>{for(let i=0;i<4;i++){await new Promise(r=>setImmediate(r));await drainNativeTasks();ui.render();}};
  try{
   await settle();ui.input('Service name',details.title);ui.input('Description (optional)',details.description);ui.input('Price (INR ₹)','1250.50');ui.input('Duration (minutes)','30');
@@ -132,7 +135,7 @@ test('edit contract rejects stale, wrong target and changed receipt, allows expl
 for(const os of ['ios','android'])test('actual '+os+' edits the existing private service with its revision and does not create another',async()=>{
  const s=session(),f=database(),r=routes(f,{value:'authenticated'});await server.createProviderService(f.client,actor,details);
  const fetchImpl=async(url,init)=>{assert.equal(url,origin+endpoint);const req=new Request(url,init);return nativeTestApiRejection(req)??r[req.method]({request:req,cookies:{}});};
- const ui=mountNativeComponent('NativeProviderServices.tsx','NativeProviderServices',{session:s,apiBaseUrl:origin,testApiOrigin:origin,language:'en'},{'./provider-services.js':{createNativeProviderServices:opts=>createNativeProviderServices({...opts,request:args=>requestProviderServices({...args,fetchImpl})})},'../../src/lib/seller/provider-services.js':contract},{Platform:{OS:os}});
+ const ui=mountNativeComponent('NativeProviderServices.tsx','NativeProviderServices',{session:s,apiBaseUrl:origin,testApiOrigin:origin,language:'en'},{'./provider-services.js':{createNativeProviderServices:opts=>createNativeProviderServices({...opts,request:args=>requestProviderServices({...args,fetchImpl})})},'../../src/lib/seller/provider-services.js':contract,'../../src/lib/seller/provider-service-review.js':reviewContract},{Platform:{OS:os}});
  const settle=async()=>{for(let i=0;i<4;i++){await new Promise(r=>setImmediate(r));await drainNativeTasks();ui.render();}};
  try{
   await settle();ui.button('Edit Dog grooming').props.onPress();ui.render();
@@ -156,5 +159,45 @@ test('web actual edit script uses the rendered revision, PATCH only after review
   new Function('require','exports','document','FormData','window','fetch',compiled)(()=>contract,{}, {querySelector:()=>form},MockFormData,{setTimeout,clearTimeout},fetchImpl);
   handlers.submit({preventDefault(){}});assert.equal(writes,0);assert.match(elements.summary.textContent,/1400.50/);
   await Promise.all([handlers['confirm:click'](),handlers['confirm:click']()]);assert.equal(writes,1);assert.match(elements.status.textContent,success?/Private service draft confirmed/:/Refresh and check/);assert.equal(elements.refresh.hidden,false);
+ }
+});
+
+test('review command strictly validates target, actor, revision, blockers, current case and receipt',async()=>{
+ const f=database({reviewReady:true}),w=await server.loadProviderServices(f.client,actor),command={action:'submit_review',businessId:business,listingId:listing,expectedRevision:w.services[0].review.revision};
+ for(const bad of [{...command,businessId:other},{...command,listingId:other},{...command,expectedRevision:revision},{...command,action:'approve'},{...command,caseState:'approved'}])await assert.rejects(server.changeProviderServiceReview(f.client,actor,bad));
+ const r=routes(f,{value:'authenticated'}),ctx=request=>({request,cookies:{}});
+ assert.equal((await r.POST(ctx(request('POST',command)))).status,403);
+ assert.equal((await r.PATCH(ctx(request('PATCH',command,{'x-vetit-expected-user':actor})))).status,403);
+ assert.equal((await r.POST(ctx(request('POST',command,{'x-vetit-expected-user':other})))).status,401);
+ const response=await r.POST(ctx(request('POST',command,{'x-vetit-expected-user':actor})));assert.equal(response.status,200);
+ const receipt=(await response.json()).data;assert.equal(receipt.review.status,'submitted');assert.equal(receipt.review.caseState,'pending');assert.equal(receipt.review.canSubmit,false);assert.equal(f.calls.filter(c=>c.name==='change_provider_service_review_v1').length,1);
+ await assert.rejects(server.changeProviderServiceReview(f.client,actor,command));
+ const g=database({corrections:true}),returned=await server.loadProviderServices(g.client,actor),resume={...command,action:'resume_corrections',expectedRevision:returned.services[0].review.revision};
+ const after=await server.changeProviderServiceReview(g.client,actor,resume);assert.equal(after.review.status,'draft');assert.equal(after.review.caseCurrent,false);assert.equal(after.review.correction,'Correct details');
+ const h=database({reviewReady:true,badReviewReceipt:true});await assert.rejects(server.changeProviderServiceReview(h.client,actor,command));
+ const blocked=database();await server.createProviderService(blocked.client,actor,details);await assert.rejects(server.changeProviderServiceReview(blocked.client,actor,command),e=>e.status===422);
+});
+for(const os of ['ios','android'])for(const correction of [false,true])test('actual '+os+' explicitly confirms '+(correction?'correction reopening':'service submission')+' in-app and reads back the result',async()=>{
+ const s=session(),f=database(correction?{corrections:true}:{reviewReady:true}),r=routes(f,{value:'authenticated'});
+ const fetchImpl=async(url,init)=>{const req=new Request(url,init);return nativeTestApiRejection(req)??r[req.method]({request:req,cookies:{}});};
+ const ui=mountNativeComponent('NativeProviderServices.tsx','NativeProviderServices',{session:s,apiBaseUrl:origin,testApiOrigin:origin,language:'en'},{'./provider-services.js':{createNativeProviderServices:opts=>createNativeProviderServices({...opts,request:args=>requestProviderServices({...args,fetchImpl})})},'../../src/lib/seller/provider-services.js':contract,'../../src/lib/seller/provider-service-review.js':reviewContract},{Platform:{OS:os}});
+ const settle=async()=>{for(let i=0;i<4;i++){await new Promise(r=>setImmediate(r));await drainNativeTasks();ui.render();}};
+ try{await settle();const button=correction?'Resume corrections: Dog grooming':'Submit for review: Dog grooming';ui.input('Service name','Unsaved details');ui.button(button).props.onPress();ui.render();assert.match(ui.text(),/Save or discard/);ui.button('Discard unsaved details').props.onPress();ui.render();
+ ui.button(button).props.onPress();ui.render();assert.equal(f.calls.filter(c=>c.name==='change_provider_service_review_v1').length,0);
+ const confirm=ui.button('Confirm review action');confirm.props.onPress();confirm.props.onPress();await settle();assert.equal(f.calls.filter(c=>c.name==='change_provider_service_review_v1').length,1);
+ assert.match(ui.text(),correction?/Private correction draft reopened/:/Service submitted for review. Not published/);assert.deepEqual(ui.openedLinks,[]);
+ }finally{ui.unmount();}
+});
+test('actual browser service review requires checked consent, exact actor and revision, duplicate prevention and fresh status',async()=>{
+ const source=readFileSync(new URL('../src/pages/seller/service-review.astro',import.meta.url),'utf8'),compiled=ts.transpileModule(source.match(/<script>([\s\S]+?)<\/script>/)[1],{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ for(const success of [true,false]){
+  const handlers={},elements={};for(const s of ['[name=confirm]','button[type=submit]','[data-status]','[data-refresh]'])elements[s]={checked:false,hidden:true,disabled:false,textContent:'',focus(){}};
+  const command={action:'submit_review',businessId:business,listingId:listing,expectedRevision:'d'.repeat(64)};
+  const form={dataset:{actor,business,listing,revision:command.expectedRevision,action:command.action},querySelector:s=>elements[s],addEventListener(e,fn){handlers[e]=fn;}};
+  const receipt={apiVersion:1,action:command.action,businessId:business,review:makeReview(details.title,{status:'submitted',revision:null,blockers:[],caseId:id(50),caseState:'pending',caseVersion:1,caseCurrent:true})};
+  let writes=0;const fetchImpl=async(url,opts)=>{writes++;assert.equal(url,endpoint);assert.equal(opts.headers['x-vetit-expected-user'],actor);assert.deepEqual(JSON.parse(opts.body),command);if(!success)throw Error('lost');return Response.json({apiVersion:1,data:receipt});};
+  new Function('require','exports','document','window','fetch',compiled)(()=>reviewContract,{}, {querySelector:()=>form},{setTimeout,clearTimeout},fetchImpl);
+  await handlers.submit({preventDefault(){}});assert.equal(writes,0);elements['[name=confirm]'].checked=true;
+  await Promise.all([handlers.submit({preventDefault(){}}),handlers.submit({preventDefault(){}})]);assert.equal(writes,1);assert.equal(elements['[data-refresh]'].hidden,false);assert.match(elements['[data-status]'].textContent,success?/Submitted for review/:/not confirmed/);
  }
 });
