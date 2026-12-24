@@ -1,0 +1,11 @@
+import type {AppointmentDashboard} from './appointment-lifecycle-client.js';
+import type {AppointmentPolicy,AppointmentCommand} from './appointment-lifecycle.js';
+export type ProviderBookingAction='confirm'|'complete'|'cancel';
+export type ProviderBooking={id:string;businessId:string;serviceId:string;slotId:string|null;status:string;revision:number;startsAt:string;endsAt:string;priceMinor:number;currency:string;policy:AppointmentPolicy|null};
+export type ProviderBookingView={actorId:string;businessId:string;bookings:ProviderBooking[];providerCancellations:Array<{bookingId:string;slotId:string|null;startsAt:string;endsAt:string}>};
+export type ProviderBookingReview={kind:'providerBooking';actorId:string;businessId:string;action:ProviderBookingAction;booking:ProviderBooking;command:AppointmentCommand};
+export function providerBookingActions(booking:{status:string;revision:number;endsAt:string},now?:number):ProviderBookingAction[];
+export function projectProviderBookings(data:AppointmentDashboard,actorId:string,businessId:string):ProviderBookingView;
+export function prepareProviderBookingReview(view:ProviderBookingView,action:ProviderBookingAction,bookingId:string,now?:number):ProviderBookingReview;
+export function sameProviderBookingReview(review:ProviderBookingReview,view:ProviderBookingView,now?:number):boolean;
+export function verifyProviderBookingOutcome(view:ProviderBookingView,review:ProviderBookingReview):boolean;

@@ -6,8 +6,8 @@ import * as appointments from '../mobile/src/appointments.js';
 import {mountNativeComponent,drainNativeTasks} from './native-component-harness.mjs';
 const id='10000000-0000-4000-8000-000000000001',business='10000000-0000-4000-8000-000000000002',service='10000000-0000-4000-8000-000000000003',other='10000000-0000-4000-8000-000000000004';
 const origins={apiBaseUrl:'http://localhost:4321',testApiOrigin:'http://localhost:4321'};
-const booking=()=>({id,serviceId:service,status:'requested',revision:1,startsAt:'2026-10-19T10:00:00Z',endsAt:'2026-10-19T10:30:00Z',priceMinor:10000,currency:'INR'});
-const view=()=>({phase:'ready',businessId:business,businesses:[{id:business,name:'Synthetic provider'}],bookings:[booking()],services:[{id:service,title:'Synthetic consultation'}],slots:[],policies:[],truncated:false});
+const booking=()=>({id,businessId:business,slotId:other,policy:null,serviceId:service,status:'requested',revision:1,startsAt:'2026-10-19T10:00:00Z',endsAt:'2026-10-19T10:30:00Z',priceMinor:10000,currency:'INR'});
+const view=()=>({phase:'ready',actorId:id,businessId:business,businesses:[{id:business,name:'Synthetic provider'}],bookings:[booking()],services:[{id:service,title:'Synthetic consultation'}],slots:[],policies:[],truncated:false});
 function session(){let user=id;const listeners=new Set();return{snapshot:()=>user?{userId:user}:null,getSession:async()=>{if(!user)throw Object.assign(Error('Synthetic signout'),{status:401});return{userId:user,accessToken:'synthetic-token'};},subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},change:value=>{user=value;for(const fn of listeners)fn(user?{userId:user}:null);}};}
 function harness(options={}){const s=options.session??session(),states=[];let current=view();const host=createProviderAppointmentActions({...origins,session:s,getView:()=>current,render:v=>states.push(v),refresh:async()=>{current=structuredClone(current);},...options});return{host,s,states,get:()=>current,set:v=>{current=v;}};}
 
@@ -15,7 +15,7 @@ test('provider confirmation is explicit, coalesces taps and sends only revision-
  const calls=[];let h;h=harness({send:(command,options)=>sendAppointmentCommand(command,{...options,fetchImpl:async(_url,init)=>{calls.push(init);h.set({...view(),bookings:[{...booking(),status:'confirmed',revision:2}]});return Response.json({apiVersion:1,state:'accepted',data:{bookingId:id,status:'confirmed'}});}})});
  await h.host.confirm();assert.equal(calls.length,0);assert.equal(h.host.prepare('confirm',id),true);assert.equal(calls.length,0);
  const pending=h.host.confirm();assert.equal(h.host.confirm(),pending);await pending;
- assert.equal(calls.length,1);assert.equal(calls[0].credentials,'omit');assert.equal(calls[0].redirect,'error');assert.equal(calls[0].headers.authorization,'Bearer synthetic-token');assert.deepEqual(JSON.parse(calls[0].body),{action:'confirm',bookingId:id,expectedRevision:1});assert.equal(h.host.snapshot().phase,'success');assert.ok(!JSON.stringify(h.states).includes('synthetic-token'));h.host.dispose();
+ assert.equal(calls.length,1);assert.equal(calls[0].credentials,'omit');assert.equal(calls[0].redirect,'error');assert.equal(calls[0].headers.authorization,'Bearer synthetic-token');assert.equal(calls[0].headers['x-vetit-expected-user'],id);assert.deepEqual(JSON.parse(calls[0].body),{action:'confirm',bookingId:id,expectedRevision:1});assert.equal(h.host.snapshot().phase,'success');assert.ok(!JSON.stringify(h.states).includes('synthetic-token'));h.host.dispose();
 });
 test('personal/foreign bookings, future completion and malformed revisions cannot prepare provider commands',()=>{
  const h=harness();h.set({...view(),businessId:null});assert.equal(h.host.prepare('cancel',id),false);h.set(view());assert.equal(h.host.prepare('confirm',other),false);assert.equal(h.host.prepare('setPolicy',id),false);
@@ -51,8 +51,34 @@ test('timeout remains uncertain after late completion and resolves only through 
 });
 test('actual native provider UI requires confirmation, preserves appointments on back and verifies the refreshed result',async()=>{
  let status='requested',revision=1,writes=0;
- const read=async options=>({bookings:[{id,service_listing_id:service,status,lifecycle_revision:revision,requested_start:'2026-10-19T10:00:00Z',requested_end:'2026-10-19T10:30:00Z',price_minor:10000,currency_code:'INR'}],providerBusinesses:[{id:business,display_name:'Synthetic provider'}],services:options.businessId?[{id:service,title:'Synthetic consultation'}]:[],slots:[],policies:[],truncated:false});
+ const read=async options=>({actorId:id,bookings:[{id,provider_business_id:business,appointment_slot_id:other,lifecycle_policy_snapshot:null,service_listing_id:service,status,lifecycle_revision:revision,requested_start:'2026-10-19T10:00:00Z',requested_end:'2026-10-19T10:30:00Z',price_minor:10000,currency_code:'INR'}],providerBusinesses:[{id:business,display_name:'Synthetic provider'}],services:options.businessId?[{id:service,title:'Synthetic consultation'}]:[],slots:[],policies:[],truncated:false});
  const modules={'./appointments.js':{...appointments,createNativeAppointments:options=>appointments.createNativeAppointments({...options,read})},'./provider-appointment-actions.js':{createProviderAppointmentActions:options=>createProviderAppointmentActions({...options,send:async()=>{writes++;status='confirmed';revision++;return{bookingId:id,status};}}),providerBookingActions,providerActionCopy}};
  const ui=mountNativeComponent('NativeAppointments.tsx','NativeAppointments',{...origins,session:session(),language:'ta'},modules);await drainNativeTasks();ui.render();assert.equal(ui.button('Confirm appointment'),undefined);ui.button('Provider schedule: Synthetic provider').props.onPress();await drainNativeTasks();ui.render();ui.button('Confirm appointment').props.onPress();ui.render();assert.equal(writes,0);assert.match(ui.text(),/Apply this provider action/);ui.button('Keep appointment unchanged').props.onPress();ui.render();assert.equal(writes,0);
  ui.button('Confirm appointment').props.onPress();ui.render();ui.button('Apply appointment action').props.onPress();await drainNativeTasks();await drainNativeTasks();ui.render();assert.equal(writes,1);assert.match(ui.text(),/verified in refreshed records/);ui.appState('background');assert.ok(!ui.text().includes('Synthetic consultation'));ui.unmount();assert.notEqual(providerActionCopy('hi-IN').confirm,providerActionCopy('en').confirm);
+});
+
+test('native rechecks the exact reviewed quote before dispatch and rejects later unrelated outcomes',async()=>{
+ for(const mode of ['preflight-price','preflight-scope','later-revision','changed-slot','changed-time','stale-refresh']){
+  let writes=0,reads=0,current=view();
+  const host=createProviderAppointmentActions({...origins,session:session(),getView:()=>current,render:()=>{},refresh:async()=>{
+   reads++;if(mode==='stale-refresh')return;
+   current=structuredClone(current);
+   if(reads===1&&mode==='preflight-price')current.bookings[0].priceMinor=1;
+   if(reads===1&&mode==='preflight-scope')current.actorId=other;
+  },send:async()=>{writes++;current={...view(),bookings:[{...booking(),status:'confirmed',revision:mode==='later-revision'?3:2,slotId:mode==='changed-slot'?null:other,startsAt:mode==='changed-time'?'2026-10-19T10:01:00Z':booking().startsAt}]};return{bookingId:id,status:'confirmed'};}});
+  assert.equal(host.prepare('confirm',id),true);await host.confirm();
+  assert.equal(writes,mode.startsWith('preflight')||mode==='stale-refresh'?0:1,mode);assert.notEqual(host.snapshot().phase,'success',mode);host.dispose();
+ }
+});
+
+test('native provider cancellation verifies the exact provider event and released slot, not a concurrent customer exit',async()=>{
+ for(const providerCancellation of [true,false]){
+  let h;h=harness({send:async()=>{
+   h.set({...view(),bookings:[{...booking(),status:'cancelled',revision:2,slotId:null}],providerCancellations:providerCancellation?[{bookingId:id,slotId:other,startsAt:booking().startsAt,endsAt:booking().endsAt}]:[]});
+   return{bookingId:id,status:'cancelled'};
+  }});
+  assert.equal(h.host.prepare('cancel',id),true);await h.host.confirm();
+  assert.equal(h.host.snapshot().phase,providerCancellation?'success':'conflict');
+  h.host.dispose();
+ }
 });

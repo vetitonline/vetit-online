@@ -1,16 +1,10 @@
 import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
-import {normalizeAppointmentCommand} from '../../src/lib/services/appointment-lifecycle.js';
+import {providerBookingActions,prepareProviderBookingReview,sameProviderBookingReview,verifyProviderBookingOutcome} from '../../src/lib/services/provider-booking-records.js';
+export {providerBookingActions};
 import {sendAppointmentCommand} from '../../src/lib/services/appointment-lifecycle-client.js';
 import {resolveIndianLocale} from '../../src/lib/i18n/locales.js';
 
 const target={confirm:'confirmed',complete:'completed',cancel:'cancelled'};
-export function providerBookingActions(booking,now=Date.now()){
- if(!booking||!Number.isSafeInteger(booking.revision)||booking.revision<1||booking.revision>2147483647)return[];
- if(booking.status==='requested')return['confirm','cancel'];
- if(booking.status==='confirmed')return[...(Number.isFinite(Date.parse(booking.endsAt))&&Date.parse(booking.endsAt)<=now?['complete']:[]),'cancel'];
- return[];
-}
-
 /** Commands require a returned provider scope, explicit confirmation and the
  * displayed revision. No automatic retry; uncertain writes require fresh reads.
  * The database's current permissions/revision checks remain authoritative.
@@ -18,55 +12,60 @@ export function providerBookingActions(booking,now=Date.now()){
 export function createProviderAppointmentActions({session,apiBaseUrl,testApiOrigin,getView,refresh,render,send=sendAppointmentCommand,timeoutMs=10000,now=Date.now}){
  const baseUrl=resolveMobileApiBase(apiBaseUrl,testApiOrigin);
  if(!Number.isFinite(timeoutMs)||timeoutMs<1||timeoutMs>10000)throw Error('Invalid action timeout.');
- let owner=session.snapshot()?.userId??null,epoch=0,disposed=false,prepared=null,uncertain=null,staleView=null,pending=null,abort=null;
+ let owner=session.snapshot()?.userId??null,epoch=0,disposed=false,prepared=null,uncertain=null,staleView=null,pending=null,abort=null,reconciling=null;
  let state={phase:'idle',action:null,bookingId:null};
  const emit=(phase,command=null)=>{state={phase,action:command?.action??null,bookingId:command?.bookingId??null};if(!disposed)render(state);};
- function clear(){epoch++;abort?.abort();pending=null;prepared=null;uncertain=null;staleView=getView();emit('idle');}
+ function clear(){epoch++;abort?.abort();pending=null;reconciling=null;prepared=null;uncertain=null;staleView=getView();emit('idle');}
  const unsubscribe=session.subscribe(identity=>{const next=identity?.userId??null;if(next!==owner){owner=next;clear();}});
- function scopedBooking(id){const view=getView();return view?.phase==='ready'&&view.businessId&&view.businesses.some(b=>b.id===view.businessId)?view.bookings.find(b=>b.id===id):null;}
+ function scopedBooking(id){const view=getView();return view?.phase==='ready'&&view.actorId===owner&&view.businessId&&view.businesses.some(b=>b.id===view.businessId)?view.bookings.find(b=>b.id===id):null;}
  function prepare(action,bookingId){
-  if(disposed||pending||uncertain||getView()===staleView||!owner)return false;
+  if(disposed||pending||reconciling||uncertain||getView()===staleView||!owner)return false;
   const booking=scopedBooking(bookingId);if(!providerBookingActions(booking,now()).includes(action))return false;
-  try{prepared={command:normalizeAppointmentCommand({action,bookingId,expectedRevision:booking.revision,...(action==='cancel'?{providerCancellation:true}:{})}),businessId:getView().businessId,owner};}
+  try{prepared=prepareProviderBookingReview(getView(),action,bookingId,now());}
   catch{return false;}
   emit('confirm',prepared.command);return true;
  }
  function cancel(){if(!pending&&state.phase==='confirm'){prepared=null;emit('idle');}}
- async function reconcile(){
-  if(disposed||pending)return;
+ function reconcile(){
+  if(reconciling)return reconciling;
+  if(disposed||pending)return Promise.resolve();
   const generation=epoch;prepared=null;
+  const previous=getView();
+  const work=async()=>{
   try{await refresh();}catch{if(!disposed&&epoch===generation)emit(uncertain?'uncertain':'conflict',uncertain?.command);return;}
   if(disposed||epoch!==generation)return;
-  const view=getView();if(!['ready','empty'].includes(view?.phase)){emit(uncertain?'uncertain':'conflict',uncertain?.command);return;}
+  const view=getView();if(view===previous||!['ready','empty'].includes(view?.phase)){emit(uncertain?'uncertain':'conflict',uncertain?.command);return;}
   if(uncertain){
    const booking=view.businessId===uncertain.businessId?scopedBooking(uncertain.command.bookingId):null;
-   if(booking?.status===target[uncertain.command.action]&&booking.revision>uncertain.command.expectedRevision){const command=uncertain.command;uncertain=null;staleView=null;emit('success',command);}
-   else if(booking&&booking.revision>uncertain.command.expectedRevision){uncertain=null;staleView=null;emit('conflict');}
+   if(booking&&verifyProviderBookingOutcome(view,uncertain)){const command=uncertain.command;uncertain=null;staleView=null;emit('success',command);}
+   else if(booking&&booking.revision>uncertain.command.expectedRevision){uncertain=null;staleView=view;emit('conflict');}
    else emit('uncertain',uncertain.command);
   }else{staleView=null;emit('idle');}
+  };
+  const task=work().finally(()=>{if(reconciling===task)reconciling=null;});reconciling=task;return task;
  }
  function confirm(){
   if(pending)return pending;
   if(disposed||!prepared||state.phase!=='confirm')return Promise.resolve();
   const operation=prepared,booking=scopedBooking(operation.command.bookingId);
-  if(owner!==operation.owner||getView().businessId!==operation.businessId||booking?.revision!==operation.command.expectedRevision||!providerBookingActions(booking,now()).includes(operation.command.action)){prepared=null;staleView=getView();emit('conflict');return Promise.resolve();}
+  if(owner!==operation.actorId||!booking||!sameProviderBookingReview(operation,getView(),now())){prepared=null;staleView=getView();emit('conflict');return Promise.resolve();}
   prepared=null;const generation=++epoch,controller=new AbortController();abort=controller;
   const current=()=>!disposed&&epoch===generation;
   let sent=false,timer,accepted=false;
   emit('saving',operation.command);
   const work=async()=>{
-   const auth=await session.getSession();if(!current()||controller.signal.aborted||auth.userId!==operation.owner||owner!==operation.owner)throw Object.assign(Error('Session changed.'),{status:401});
-   const latestBooking=scopedBooking(operation.command.bookingId);
-   if(getView()?.businessId!==operation.businessId||latestBooking?.revision!==operation.command.expectedRevision||!providerBookingActions(latestBooking,now()).includes(operation.command.action))throw Object.assign(Error('Appointment view changed.'),{status:409});
+   const auth=await session.getSession();if(!current()||controller.signal.aborted||auth.userId!==operation.actorId||owner!==operation.actorId)throw Object.assign(Error('Session changed.'),{status:401});
+   const previousView=getView();await refresh();
+   if(getView()===previousView||!current()||controller.signal.aborted||!scopedBooking(operation.command.bookingId)||!sameProviderBookingReview(operation,getView(),now()))throw Object.assign(Error('Appointment view changed.'),{status:409});
    sent=true;
-   const result=await send(operation.command,{baseUrl,accessToken:auth.accessToken,signal:controller.signal});
+   const result=await send(operation.command,{baseUrl,accessToken:auth.accessToken,expectedUserId:operation.actorId,signal:controller.signal});
    if(!result||result.bookingId!==operation.command.bookingId||result.status!==target[operation.command.action])throw Error('Unconfirmed response.');
-   const latest=await session.getSession();if(!current()||controller.signal.aborted||latest.userId!==operation.owner||owner!==operation.owner)throw Object.assign(Error('Session changed.'),{status:401});
+   const latest=await session.getSession();if(!current()||controller.signal.aborted||latest.userId!==operation.actorId||owner!==operation.actorId)throw Object.assign(Error('Session changed.'),{status:401});
   };
   pending=Promise.race([work(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Action timed out.')),timeoutMs);})])
    .then(()=>{if(current()){uncertain=operation;emit('uncertain',operation.command);accepted=true;}})
    .catch(error=>{if(!current())return;staleView=getView();
-    if(sent&&![400,401,403,409,415,422].includes(error?.status)){uncertain=operation;emit('uncertain',operation.command);}
+    if(sent&&![400,401,403,404,409,415,422].includes(error?.status)){uncertain=operation;emit('uncertain',operation.command);}
     else emit(error?.status===401?'signin':error?.status===403?'denied':'conflict');
    })
    .finally(async()=>{clearTimeout(timer);controller.abort();if(current()){pending=null;if(accepted)await reconcile();}});

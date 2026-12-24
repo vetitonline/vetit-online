@@ -2,6 +2,7 @@ import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
 import {appointmentId,AppointmentLifecycleError,normalizeAppointmentPolicy,normalizeAppointmentResourceKey} from '../../src/lib/services/appointment-lifecycle.js';
 import {parseAppointmentTimestamp} from '../../src/lib/services/appointment-slots.js';
 import {getAppointmentDashboard} from '../../src/lib/services/appointment-lifecycle-client.js';
+import {projectProviderBookings} from '../../src/lib/services/provider-booking-records.js';
 import {resolveIndianLocale} from '../../src/lib/i18n/locales.js';
 
 const empty=phase=>({phase,businessId:null,businesses:[],bookings:[],services:[],slots:[],policies:[],truncated:false});
@@ -9,18 +10,19 @@ const rows=(value,max)=>{if(!Array.isArray(value)||value.length>max||value.some(
 const label=value=>{if(typeof value!=='string'||!value.trim()||value.length>256)throw new AppointmentLifecycleError('Invalid appointment label.',503);return value;};
 const instant=value=>{try{parseAppointmentTimestamp(value);return value;}catch{throw new AppointmentLifecycleError('Invalid appointment time.',503);}};
 function interval(start,end){start=instant(start);end=instant(end);if(Date.parse(end)<=Date.parse(start))throw new AppointmentLifecycleError('Invalid appointment interval.',503);return{startsAt:start,endsAt:end};}
-function project(data,businessId){
+function project(data,businessId,actorId){
  if(!data||typeof data.truncated!=='boolean')throw new AppointmentLifecycleError('Invalid appointment response.',503);
  const businesses=rows(data.providerBusinesses,200).map(x=>({id:appointmentId(x.id),name:label(x.display_name)}));
  if(businessId&&!businesses.some(x=>x.id===businessId))throw new AppointmentLifecycleError('Provider access unavailable.',403);
- const bookings=rows(data.bookings,200).map(x=>{
+ const provider=businessId?projectProviderBookings(data,actorId,businessId):null;
+ const bookings=provider?provider.bookings:rows(data.bookings,200).map(x=>{
   if(!Number.isSafeInteger(x.price_minor)||x.price_minor<0||typeof x.currency_code!=='string'||!/^[A-Z]{3}$/.test(x.currency_code)||!Number.isSafeInteger(x.lifecycle_revision)||x.lifecycle_revision<1||x.lifecycle_revision>2147483647)throw new AppointmentLifecycleError('Invalid appointment price or revision.',503);
   return{id:appointmentId(x.id),serviceId:appointmentId(x.service_listing_id),status:label(x.status),revision:x.lifecycle_revision,...interval(x.requested_start,x.requested_end),priceMinor:x.price_minor,currency:x.currency_code};
  });
  const services=rows(data.services,200).map(x=>({id:appointmentId(x.id),title:label(x.title)}));
  const slots=rows(data.slots,200).map(x=>({id:appointmentId(x.id),serviceId:appointmentId(x.service_listing_id),status:label(x.status),resourceKey:normalizeAppointmentResourceKey(x.lifecycle_resource_key??'default'),...interval(x.starts_at,x.ends_at)}));
  const policies=rows(data.policies,200).map(x=>({serviceId:appointmentId(x.service_listing_id),policy:normalizeAppointmentPolicy(x.policy)}));
- return{phase:bookings.length||slots.length?'ready':'empty',businessId,businesses,bookings,services:businessId?services:[],slots:businessId?slots:[],policies:businessId?policies:[],truncated:data.truncated};
+ return{phase:bookings.length||slots.length?'ready':'empty',businessId,...(provider?{actorId,providerCancellations:provider.providerCancellations}:{}),businesses,bookings,services:businessId?services:[],slots:businessId?slots:[],policies:businessId?policies:[],truncated:data.truncated};
 }
 
 /** Read-only native view. Identity is reverified; no tokens/private raw rows enter snapshots. */
@@ -41,10 +43,10 @@ export function createNativeAppointments({session,apiBaseUrl,testApiOrigin,rende
   const work=async()=>{
    const auth=await session.getSession();
    if(!current()||!owner||auth.userId!==owner)throw new AppointmentLifecycleError('Session changed.',401);
-   const data=await read({baseUrl,businessId:businessId??undefined,accessToken:auth.accessToken,signal:controller.signal});
+   const data=await read({baseUrl,businessId:businessId??undefined,accessToken:auth.accessToken,...(businessId?{expectedUserId:auth.userId}:{}),signal:controller.signal});
    const latest=await session.getSession();
    if(!current()||latest.userId!==auth.userId||owner!==auth.userId)throw new AppointmentLifecycleError('Session changed.',401);
-   const state=project(data,businessId);allowed=new Set(state.businesses.map(x=>x.id));return state;
+   const state=project(data,businessId,auth.userId);allowed=new Set(state.businesses.map(x=>x.id));return state;
   };
   const task=Promise.race([work(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new AppointmentLifecycleError('Appointment read timed out.',503)),timeoutMs);})])
    .then(state=>{if(current())render(state);})

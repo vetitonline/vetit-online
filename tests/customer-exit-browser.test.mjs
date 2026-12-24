@@ -91,5 +91,6 @@ test('actual appointment page uses reviewed customer exits, not direct mutations
  assert.match(page,/exitButton\(c,'Review leaving waiting list','leaveWaitlist'/);
  assert.doesNotMatch(page,/button\(c,'Cancel appointment',\{ action:'cancel'/);
  assert.doesNotMatch(page,/button\(c,'Leave waiting list',\{ action:'leaveWaitlist'/);
- assert.match(page,/button\(c,'Cancel as provider',\{ action:'cancel'/);
+ assert.match(page,/cancel:'Review provider cancellation'/);
+ assert.match(page,/submitReviewedProviderBooking\(\{review:confirmed,signal\}/);
 });

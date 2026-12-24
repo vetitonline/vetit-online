@@ -523,3 +523,24 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   TypeScript checks passed for the website script and native customer
   screens. No hosted migration, deployment or physical-device acceptance
   was performed in this checkpoint.
+
+### Provider booking decisions — web and shared native screen
+- Provider confirmation, completion and cancellation now require explicit
+  review of the booking, its agreed price/time and current revision, followed
+  by a fresh account- and business-scoped read before dispatch. Native
+  additionally sends the expected actor header with the verified bearer.
+- Both surfaces verify exactly one revision advance and unchanged booking
+  identifiers, time, agreed price and saved policy. Provider cancellation
+  must release the slot reference and have a matching provider-mode event
+  for the reviewed actor/business/time/slot; a concurrent customer exit
+  cannot be reported as a successful provider cancellation. Unknown
+  outcomes require checking current records; no automatic write replay.
+- Added `npm run test:provider-appointments`: 45 local checks passed
+  (including nine newly added tests), plus 78 customer appointment
+  regression checks passed. Strict TypeScript checking of the extracted
+  appointment page script and native appointments screen passed. This is
+  targeted local test evidence, not a cumulative full-suite count or a
+  physical-device/hosted acceptance run.
+- Payment charge/refund execution, hosted Test acceptance, physical iOS
+  and Android acceptance and production deployment remain outside this
+  checkpoint. No hosted writes or migration performed.

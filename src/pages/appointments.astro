@@ -105,7 +105,9 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   import {bindCustomerOfferDecision,submitReviewedOfferDecision} from '../lib/services/customer-offer-browser.js';
   import {submitReviewedCustomerExit} from '../lib/services/customer-exit-browser.js';
   import {projectCustomerAppointments,prepareOfferReview,prepareCustomerExitReview} from '../lib/services/customer-appointment-records.js';
-  import type {OfferAction,ExitAction} from '../lib/services/customer-appointment-records.js';
+  import type {OfferAction,ExitAction,ExitReview} from '../lib/services/customer-appointment-records.js';
+  import {projectProviderBookings,prepareProviderBookingReview,providerBookingActions,type ProviderBookingAction,type ProviderBookingReview} from '../lib/services/provider-booking-records.js';
+  import {submitReviewedProviderBooking} from '../lib/services/provider-booking-browser.js';
   const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(`appointment-${id}`) as T;
   const status = el('status'), business = el<HTMLSelectElement>('business');
   const serviceId = new URLSearchParams(location.search).get('service');
@@ -144,8 +146,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   async function mutate(command: AppointmentCommand) {
     if (busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen||offerOpen||offerLocked) return;
     // Customer actions must use their reviewed, account-bound controllers.
-    if(['reschedule','leaveWaitlist','acceptOffer','declineOffer','joinWaitlist','book'].includes(command.action)||command.action==='cancel'&&(!selectedBusiness||command.providerCancellation!==true))return;
-    if(command.action==='cancel'&&!confirm('Cancel as provider under the saved policy? Any refund requires review.'))return;
+    if(!['setPolicy','readNotification'].includes(command.action))return;
     activeRefresh?.abort();
     busy = true; status.textContent = 'Saving…'; syncAppointmentControls();planner.sync();calendar.sync();
     try { await sendAppointmentCommand(command); await refresh(); }
@@ -193,7 +194,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
     const actorId=dashboard.actorId;
     try{
       const review=prepareCustomerExitReview(projectCustomerAppointments(dashboard,actorId),action,rowId);
-      if(offerDecision.open({review,action,onConfirm:async(confirmed,_decision,signal)=>{
+      if(offerDecision.open({review,action,onConfirm:async(confirmed:ExitReview,_decision:ExitAction,signal:AbortSignal)=>{
         if(busy||batchBusy||calendarBusy||rescheduleOpen||waitlistOpen||selectedBusiness||!offerOpen)throw new Error('Another appointment change is in progress.');
         busy=true;syncAppointmentControls();planner.sync();calendar.sync();
         try{const result=await submitReviewedCustomerExit({actorId,review:confirmed,signal});if(signal.aborted)throw new Error('Decision not confirmed.');dashboard=result.dashboard;render(dashboard);return result.message;}
@@ -204,15 +205,32 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   function exitButton(parent:HTMLElement,label:string,action:ExitAction,rowId:string){
     const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('data-offer-action','');b.addEventListener('click',()=>reviewExit(action,rowId));parent.append(b);
   }
+  function providerButton(parent:HTMLElement,label:string,action:ProviderBookingAction,rowId:string){
+    const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('data-offer-action','');
+    b.addEventListener('click',()=>{
+      if(!dashboard?.actorId||!selectedBusiness||!offerDecision.canOpen())return;
+      try {
+        const review=prepareProviderBookingReview(projectProviderBookings(dashboard,dashboard.actorId,selectedBusiness),action,rowId);
+        if(offerDecision.open({review,action,onConfirm:async(confirmed:ProviderBookingReview,_decision:ProviderBookingAction,signal:AbortSignal)=>{
+          if(busy||batchBusy||calendarBusy||!offerOpen||selectedBusiness!==confirmed.businessId||dashboard?.actorId!==confirmed.actorId)throw Error('Provider scope changed.');
+          activeRefresh?.abort();busy=true;syncAppointmentControls();planner.sync();calendar.sync();
+          try{const result=await submitReviewedProviderBooking({review:confirmed,signal});if(signal.aborted)throw Error('Change not confirmed.');dashboard=result.dashboard;render(dashboard);return result.message;}
+          finally{busy=false;syncAppointmentControls();planner.sync();calendar.sync();}
+        }}))offerPanel.scrollIntoView({block:'start'});
+      }catch{status.textContent='Provider appointment changed. Refresh before reviewing again.';}
+    });parent.append(b);
+  }
   function render(data: AppointmentDashboard) {
     let customerOfferRecords:ReturnType<typeof projectCustomerAppointments>|null=null;
     if(!selectedBusiness&&data.actorId){try{customerOfferRecords=projectCustomerAppointments(data,data.actorId);}catch{/* no customer review controls for inconsistent data */}}
+    let providerRecords:ReturnType<typeof projectProviderBookings>|null=null;
+    if(selectedBusiness&&data.actorId){try{providerRecords=projectProviderBookings(data,data.actorId,selectedBusiness);}catch{/* no provider actions on inconsistent scope */}}
     const bookings = el('bookings'); bookings.replaceChildren(); if (!data.bookings.length) text(bookings,'No booking history found.');
     data.bookings.forEach(b => { const c = card(bookings); text(c,`${date(b.requested_start)} – ${date(b.requested_end)} · ${b.status}`); text(c,`Booking ${b.id} · Agreed price ${formatAppointmentAmount(b.price_minor,b.currency_code)}`);
       data.payments.filter(p => p.booking_id === b.id).forEach(p => text(c,`Payment: ${p.status} · ${formatAppointmentAmount(p.amount_minor,p.currency_code)}`));
       data.refunds.filter(r => r.booking_id === b.id).forEach(r => text(c,`Payment action: ${r.action} · ${r.status} · Requested refund ${formatAppointmentAmount(r.refund_minor,b.currency_code)}. Proposed retained amount ${formatAppointmentAmount(r.proposed_retained_minor,b.currency_code)} · ${r.charge_status}; no cancellation charge collected.`));
       if (['requested','confirmed'].includes(b.status)) {
-        if (selectedBusiness) { button(c,'Cancel as provider',{ action:'cancel', bookingId:b.id, expectedRevision:b.lifecycle_revision, providerCancellation:true }); if (b.status === 'requested') button(c,'Confirm',{ action:'confirm', bookingId:b.id, expectedRevision:b.lifecycle_revision }); if (b.status === 'confirmed' && Date.parse(b.requested_end) <= Date.now()) button(c,'Mark completed',{ action:'complete', bookingId:b.id, expectedRevision:b.lifecycle_revision }); }
+        if (selectedBusiness) { const row=providerRecords?.bookings.find(x=>x.id===b.id);if(row){for(const action of providerBookingActions(row))providerButton(c,{confirm:'Review confirmation',complete:'Review completion',cancel:'Review provider cancellation'}[action],action,b.id);} }
         else if (b.lifecycle_policy_snapshot) {
           const capturedMinor = data.payments.filter(p => p.booking_id === b.id && p.status === 'captured').reduce((sum,p) => sum + p.amount_minor,0);
           const preview = previewAppointmentCancellation({ policy:b.lifecycle_policy_snapshot, startsAt:b.requested_start, capturedMinor });

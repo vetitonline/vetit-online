@@ -1,5 +1,6 @@
 import {getAppointmentDashboard,sendAppointmentCommand} from './appointment-lifecycle-client.js';
 import {appointmentId,formatAppointmentAmount} from './appointment-lifecycle.js';
+import {describeProviderBooking} from './provider-booking-browser.js';
 import {describeCustomerExit} from './customer-exit-browser.js';
 import {projectCustomerAppointments,prepareOfferReview,sameOfferReview,verifyOfferOutcome} from './customer-appointment-records.js';
 
@@ -43,7 +44,7 @@ export function bindCustomerOfferDecision(panel,{externalBusy=()=>false,onReview
  let prepared=null,busy=false,blocked=false,controller=null,epoch=0,message='';
  function sync(){
   panel.hidden=!prepared&&!message;reviewPanel.hidden=!prepared;
-  const description=prepared?(['cancel','leaveWaitlist'].includes(prepared.action)?describeCustomerExit(prepared.review):{heading:prepared.action==='acceptOffer'?'Review acceptance':'Review decline',details:summarizeOffer(prepared.review.offer),consequence:prepared.action==='acceptOffer'?'Accepting creates an appointment request under these terms; no payment is collected here.':'Declining releases the offered time and closes this waiting-list entry.',confirmLabel:prepared.action==='acceptOffer'?'Confirm acceptance':'Confirm decline'}):null;
+  const description=prepared?(prepared.review.kind==='providerBooking'?describeProviderBooking(prepared.review):['cancel','leaveWaitlist'].includes(prepared.action)?describeCustomerExit(prepared.review):{heading:prepared.action==='acceptOffer'?'Review acceptance':'Review decline',details:summarizeOffer(prepared.review.offer),consequence:prepared.action==='acceptOffer'?'Accepting creates an appointment request under these terms; no payment is collected here.':'Declining releases the offered time and closes this waiting-list entry.',confirmLabel:prepared.action==='acceptOffer'?'Confirm acceptance':'Confirm decline'}):null;
   heading.textContent=description?.heading??'';details.textContent=description?.details??'';consequence.textContent=description?.consequence??'';confirm.textContent=description?.confirmLabel??'Confirm decision';
   confirm.disabled=cancel.disabled=!prepared||busy||blocked||externalBusy();status.textContent=message;
  }
@@ -51,7 +52,7 @@ export function bindCustomerOfferDecision(panel,{externalBusy=()=>false,onReview
  function canOpen(){return !prepared&&!busy&&!blocked&&!externalBusy();}
  function open(value){
   if(!canOpen()||!value||!value.review)return false;
-  const valid=['acceptOffer','declineOffer'].includes(value.action)?!!value.review.offer:value.action==='cancel'?value.review.action==='cancel'&&!!value.review.booking:value.action==='leaveWaitlist'&&value.review.action==='leaveWaitlist'&&!!value.review.entry;
+  const valid=value.review.kind==='providerBooking'?['confirm','complete','cancel'].includes(value.action)&&value.review.action===value.action&&!!value.review.booking:['acceptOffer','declineOffer'].includes(value.action)?!!value.review.offer:value.action==='cancel'?value.review.action==='cancel'&&!!value.review.booking:value.action==='leaveWaitlist'&&value.review.action==='leaveWaitlist'&&!!value.review.entry;
   if(!valid)return false;
   prepared=value;message='';onReview(true);sync();confirm.focus();return true;
  }
