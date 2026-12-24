@@ -1,4 +1,4 @@
-import type { AppointmentCommand, AppointmentPolicy } from './appointment-lifecycle.js';
+import type { AppointmentCommand, AppointmentPolicy, AvailabilityBatch, AvailabilityBatchReceipt } from './appointment-lifecycle.js';
 export { AppointmentLifecycleError } from './appointment-lifecycle.js';
 export type Booking = { id: string; service_listing_id: string; appointment_slot_id: string | null; status: string; requested_start: string; requested_end: string; price_minor: number; currency_code: string; lifecycle_revision: number; lifecycle_policy_snapshot: AppointmentPolicy | null };
 export type AppointmentDashboard = {
@@ -17,5 +17,6 @@ export type AppointmentDashboard = {
 type Options = { baseUrl?: string; businessId?: string; accessToken?: string; expectedUserId?: string; signal?: AbortSignal; fetchImpl?: typeof fetch };
 export function getAppointmentDashboard(options?: Options): Promise<AppointmentDashboard>;
 export function getAppointmentPolicy(serviceListingId: string, options?: Options): Promise<{ policy: AppointmentPolicy; title: string; priceMinor: number; currencyCode: string }>;
+export function sendAppointmentCommand(input: AvailabilityBatch, options: Options & {expectedUserId:string}): Promise<AvailabilityBatchReceipt>;
 export function sendAppointmentCommand(input: AppointmentCommand, options?: Options): Promise<{ bookingId?: string; entryId?: string; slotId?: string; status?: string }>;
 export function getAppointmentNotifications(options:Options & {expectedUserId:string}):Promise<import("./appointment-notifications.js").AppointmentNotificationInbox>;

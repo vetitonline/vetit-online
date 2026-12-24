@@ -7,6 +7,11 @@ export type AppointmentPolicy = {
 export const INITIAL_APPOINTMENT_POLICY: Readonly<AppointmentPolicy>;
 /** India-first default for a future provider-local timezone contract; current RPCs continue to send absolute instants. */
 export const DEFAULT_PROVIDER_TIMEZONE: 'Asia/Kolkata';
+export type AvailabilityBatch={action:'scheduleBatch';serviceListingId:string;localDates:string[];startLocalTime:string;endLocalTime:string;resourceKey:string;expectedDurationMinutes:number};
+export function normalizeAvailabilityBatch(input:unknown):AvailabilityBatch;
+export function previewAvailabilityBatch(input:unknown,now?:number):{command:AvailabilityBatch;timezone:'Asia/Kolkata';count:number;slots:{startsAt:string;endsAt:string}[]};
+export type AvailabilityBatchReceipt={status:'scheduled';serviceListingId:string;resourceKey:string;timezone:'Asia/Kolkata';count:number;slots:Array<{slotId:string;startsAt:string;endsAt:string;status:'available'|'held'}>};
+export function projectAvailabilityBatchReceipt(value:unknown,input:unknown):AvailabilityBatchReceipt;
 export type AppointmentCommand = { action: string; [key: string]: unknown };
 export function appointmentId(value: unknown): string;
 export function appointmentActorMatches(request:Request,verifiedUserId:string):boolean;

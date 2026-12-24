@@ -75,6 +75,50 @@ export function normalizeAppointmentPolicy(value) {
   }
   return policy;
 }
+/** India-local availability batch: explicit dates, one resource and whole
+ * service durations. Independent of the device timezone. SQL rechecks every
+ * interval under the provider business lock. */
+export function normalizeAvailabilityBatch(input) {
+  if(!input||typeof input!=='object'||Array.isArray(input)||input.action!=='scheduleBatch'||
+    Object.keys(input).some(k=>!['action','serviceListingId','localDates','startLocalTime','endLocalTime','resourceKey','expectedDurationMinutes'].includes(k)))throw new AppointmentLifecycleError('Invalid availability batch.');
+  const serviceListingId=appointmentId(input.serviceListingId),resourceKey=normalizeAppointmentResourceKey(input.resourceKey??'default');
+  const duration=integer(input.expectedDurationMinutes,5,1440);
+  const clock=v=>{if(typeof v!=='string'||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v))throw new AppointmentLifecycleError('Use India local time in HH:MM format.');const [h,m]=v.split(':').map(Number);return h*60+m;};
+  const start=clock(input.startLocalTime),end=clock(input.endLocalTime);
+  if(end<=start||(end-start)%duration!==0)throw new AppointmentLifecycleError('Choose a same-day window containing whole service durations.');
+  if(!Array.isArray(input.localDates)||input.localDates.length<1||input.localDates.length>14)throw new AppointmentLifecycleError('Select one to fourteen local dates.');
+  const dates=input.localDates.map(v=>{
+    if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v+'T00:00:00Z'))||new Date(v+'T00:00:00Z').toISOString().slice(0,10)!==v)throw new AppointmentLifecycleError('Use valid India local calendar dates.');
+    return v;
+  }).sort();
+  if(new Set(dates).size!==dates.length||Date.parse(dates.at(-1))-Date.parse(dates[0])>13*86400000||dates.length*(end-start)/duration>100)throw new AppointmentLifecycleError('A batch must fit fourteen calendar days and at most one hundred slots.');
+  return{action:'scheduleBatch',serviceListingId,localDates:dates,startLocalTime:input.startLocalTime,endLocalTime:input.endLocalTime,resourceKey,expectedDurationMinutes:duration};
+}
+function expandAvailabilityBatch(input) {
+  const command=normalizeAvailabilityBatch(input),slots=[],step=command.expectedDurationMinutes*60000;
+  for(const day of command.localDates){
+    const start=Date.parse(day+'T'+command.startLocalTime+':00+05:30'),end=Date.parse(day+'T'+command.endLocalTime+':00+05:30');
+    for(let cursor=start;cursor<end;cursor+=step)slots.push({startsAt:new Date(cursor).toISOString(),endsAt:new Date(cursor+step).toISOString()});
+  }
+  return{command,timezone:'Asia/Kolkata',count:slots.length,slots};
+}
+export function previewAvailabilityBatch(input,now=Date.now()) {
+  const plan=expandAvailabilityBatch(input);
+  if(!Number.isFinite(now)||plan.slots.some(s=>Date.parse(s.startsAt)<=now||Date.parse(s.endsAt)>now+30*86400000))throw new AppointmentLifecycleError('Schedule within the next thirty days.');
+  return plan;
+}
+export function projectAvailabilityBatchReceipt(value,input) {
+  const plan=expandAvailabilityBatch(input),command=plan.command;
+  const fail=()=>{throw new AppointmentLifecycleError('Availability batch could not be confirmed.',503);};
+  if(!value||value.status!=='scheduled'||value.serviceListingId!==command.serviceListingId||value.resourceKey!==command.resourceKey||value.timezone!==plan.timezone||value.count!==plan.count||!Array.isArray(value.slots)||value.slots.length!==plan.count)fail();
+  const slots=value.slots.map((s,i)=>{
+    const expected=plan.slots[i];
+    if(!s||typeof s.slotId!=='string'||!UUID.test(s.slotId)||!['available','held'].includes(s.status)||Date.parse(s.startsAt)!==Date.parse(expected.startsAt)||Date.parse(s.endsAt)!==Date.parse(expected.endsAt))fail();
+    return{slotId:s.slotId.toLowerCase(),startsAt:expected.startsAt,endsAt:expected.endsAt,status:s.status};
+  });
+  if(new Set(slots.map(s=>s.slotId)).size!==slots.length)fail();
+  return{status:'scheduled',serviceListingId:command.serviceListingId,resourceKey:command.resourceKey,timezone:plan.timezone,count:slots.length,slots};
+}
 export function normalizeAppointmentCommand(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AppointmentLifecycleError('Appointment command is invalid.');
   const id = (key) => appointmentId(input[key]);
@@ -104,6 +148,7 @@ export function normalizeAppointmentCommand(input) {
     case 'leaveWaitlist': return { action: input.action, entryId: id('entryId') };
     case 'acceptOffer': case 'declineOffer': return { action: input.action, offerId: id('offerId') };
     case 'setPolicy': return { action: input.action, serviceListingId: id('serviceListingId'), policy: normalizeAppointmentPolicy(input.policy) };
+    case 'scheduleBatch': return normalizeAvailabilityBatch(input);
     case 'scheduleSlot': {
       const resourceKey = normalizeAppointmentResourceKey(input.resourceKey ?? 'default');
       return { action: input.action, serviceListingId: id('serviceListingId'), ...window(input.startsAt, input.endsAt, 1), resourceKey };

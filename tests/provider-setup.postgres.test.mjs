@@ -34,7 +34,7 @@ test('provider setup uses real atomic private profile/location creation on compo
  insert into public.businesses(id,display_name,business_type,verification_status,public_email) values ${Array.from({length:9},(_,i)=>"('"+bid(i+1)+"','Synthetic business "+(i+1)+"','company','"+(i===2?'verified':'pending')+"','synthetic-"+(i+1)+"@example.invalid')").join(',')};
  insert into public.business_memberships(business_id,profile_id,member_role,membership_status) values ${Array.from({length:8},(_,i)=>"('"+bid(i+1)+"','"+uid(i+1)+"','owner','"+(i===6?'suspended':'active')+"')").join(',')}, ('${bid(9)}','${uid(8)}','owner','active');
  insert into public.provider_locations(business_id,city,country_code,is_public) values ('${bid(4)}','Legacy area','IN',false);`);
- for(const path of ['migrations/20261008092024_vetit_seller_backend_foundation.sql','migrations/20261008210707_vetit_seller_security_hardening.sql','test-project/20261009010000_business_private_fields.sql','test-project/development/20261205104935_test_catalogue_anon_membership_policy_dependencies.sql','test-project/migrations/20261019102037_vetit_durable_moderation.sql','test-project/development/provider-setup-v1.proposal.sql'])await apply(path);
+ for(const path of ['migrations/20261008092024_vetit_seller_backend_foundation.sql','migrations/20261008210707_vetit_seller_security_hardening.sql','test-project/20261009010000_business_private_fields.sql','test-project/development/20261205104935_test_catalogue_anon_membership_policy_dependencies.sql','test-project/20261009100000_vetit_buyer_cart_inventory_fulfilment.sql','test-project/20261009110000_vetit_service_booking_transaction.sql','test-project/appointment-lifecycle.proposal.sql','test-project/migrations/20261019102037_vetit_durable_moderation.sql','test-project/development/provider-setup-v1.proposal.sql'])await apply(path);
  await t.test('two simultaneous exact submissions create one private profile and one location',async()=>{
   const [a,b]=await Promise.all([call(uid(1),bid(1)),call(uid(1),bid(1))]);
   assert.deepEqual([a.outcome,b.outcome].sort(),['created','reused']);assert.equal(a.locationId,b.locationId);
@@ -243,6 +243,7 @@ test('provider setup uses real atomic private profile/location creation on compo
  });
 
  await apply('test-project/development/provider-activation-v1.proposal.sql');
+ await apply('test-project/development/provider-availability-v1.proposal.sql');
  await t.test('provider activation requires owner consent, current trusted evidence and independent approval before service submission',async()=>{
   const owner=uid(6),business=bid(6),reviewer=uid(9),sellerPolicy=uid(301),servicePolicy=uid(302),cat=uid(101),dog=uid(102);
   const location=await sql(`select id from public.provider_locations where business_id='${business}';`);
@@ -280,6 +281,13 @@ test('provider setup uses real atomic private profile/location creation on compo
   const photos=JSON.parse(await as(owner,`select public.read_provider_service_photos_v1('${business}','${listing}');`))[0];
   const photo=JSON.parse(await as(owner,`select public.reserve_provider_service_photo_v1('${business}','${listing}','${photos.revision}','${uid(420)}','png');`));
   await as(owner,`insert into storage.objects(bucket_id,name,owner) values('listing-images','${photo.path}','${owner}');`);
+  const appointment=(who,input)=>as(who,`select public.appointment_lifecycle_command('${JSON.stringify(input).replaceAll("'","''")}'::jsonb);`).then(JSON.parse);
+  const day=n=>new Date(Date.now()+n*86400000+19800000).toISOString().slice(0,10);
+  const instant=(d,time)=>new Date(d+'T'+time+':00+05:30').toISOString();
+  const batch=(listingId,dates,resourceKey='room_1',extra={})=>({action:'scheduleBatch',serviceListingId:listingId,localDates:dates,startLocalTime:'09:00',endLocalTime:'11:00',resourceKey,expectedDurationMinutes:30,...extra});
+  const legacyListing=await sql("select id from public.listings where title='Additional draft corrected';");
+  await assert.rejects(appointment(uid(1),batch(legacyListing,[day(2)])),/Verified provider and published service required/);
+  await assert.rejects(appointment(owner,batch(listing,[day(2)])),/Verified provider and published service required/);
   const serviceView=()=>as(owner,`select public.read_provider_service_reviews_v1('${business}');`).then(JSON.parse).then(x=>x.find(s=>s.listingId===listing));
   const submit=rev=>as(owner,`select public.change_provider_service_review_v1('${business}','${listing}','${rev}','submit_review');`).then(JSON.parse);
   const blocked=await serviceView();assert.deepEqual(blocked.blockers,['PROVIDER_ACTIVATION_REQUIRED']);assert.equal(blocked.canSubmit,false);
@@ -320,10 +328,86 @@ test('provider setup uses real atomic private profile/location creation on compo
   await assert.rejects(submit(blocked.revision),/Service review changed/);
   const submitted=await submit(allowed.revision);assert.equal(submitted.review.status,'submitted');
   assert.equal(await sql(`set role anon; select count(*) from public.listings where id='${listing}';`),'0');
+  // A distinct appointment service runs the entire real approval -> schedule ->
+  // public availability -> booking flow without changing the previous fixture.
+  await assert.rejects(appointment(owner,batch(listing,[day(2)])),/Verified provider and published service required/);
+  const scheduleDraft=JSON.parse(await as(owner,`select public.create_provider_service_draft_v1('${business}','Synthetic appointment service','Private','${cat}',array['${dog}'::uuid],31000,30,'${location}','at_provider');`));
+  const scheduleListing=scheduleDraft.listingId;
+  const schedulePhotos=JSON.parse(await as(owner,`select public.read_provider_service_photos_v1('${business}','${scheduleListing}');`))[0];
+  const schedulePhoto=JSON.parse(await as(owner,`select public.reserve_provider_service_photo_v1('${business}','${scheduleListing}','${schedulePhotos.revision}','${uid(421)}','png');`));
+  await as(owner,`insert into storage.objects(bucket_id,name,owner) values('listing-images','${schedulePhoto.path}','${owner}');`);
+  const scheduleReview=JSON.parse(await as(owner,`select public.read_provider_service_reviews_v1('${business}');`)).find(r=>r.listingId===scheduleListing);
+  assert.equal(scheduleReview.canSubmit,true);
+  await as(owner,`select public.change_provider_service_review_v1('${business}','${scheduleListing}','${scheduleReview.revision}','submit_review');`);
+  const scheduleCase=()=>as(owner,`select public.moderation_status('service','${scheduleListing}');`).then(JSON.parse).then(r=>r.case);
+  const sc=await scheduleCase();
+  for(const [i,code] of ['content','legal','images'].entries())await sql(`set role service_role; select public.moderation_attest('${sc.caseId}','${sc.revision}','${servicePolicy}','${code}','passed','synthetic_ci',clock_timestamp()+interval '1 hour','${uid(440+i)}');`);
+  for(const [i,action] of ['screen','approve'].entries()){const c=await scheduleCase();await asReviewer(`select public.moderation_decide('${c.caseId}',${c.version},'${action}','${uid(443+i)}',array[]::text[],'','');`);}
+  assert.equal(await sql(`select moderation_status from public.listings where id='${scheduleListing}';`),'published');
+  const quote=()=>sql(`set role anon; select public.appointment_lifecycle_policy('${scheduleListing}');`).then(JSON.parse);
+  const slotCount=()=>sql(`select count(*) from public.appointment_slots where service_listing_id='${scheduleListing}';`).then(Number);
+  const publicSlots=()=>sql(`set role anon; select count(*) from public.appointment_slots where service_listing_id='${scheduleListing}';`).then(Number);
+  assert.equal((await quote()).priceMinor,31000);
+  await assert.rejects(appointment(uid(2),batch(scheduleListing,[day(2)])),/Provider management is not permitted/);
+  await assert.rejects(sql(`set role anon; select public.appointment_lifecycle_command('${JSON.stringify(batch(scheduleListing,[day(2)]))}'::jsonb);`),/permission denied/);
+  await assert.rejects(as(owner,`select vetit_appointments.command('${JSON.stringify(batch(scheduleListing,[day(2)]))}'::jsonb);`),/permission denied/);
+  for(const bad of [
+   batch(scheduleListing,[day(2)],'room_1',{expectedDurationMinutes:45}),
+   batch(scheduleListing,[day(2),day(2)]),
+   batch(scheduleListing,['2026-02-30']),
+   batch(scheduleListing,[day(2)],'room_1',{endLocalTime:'10:15'}),
+   batch(scheduleListing,[day(2)],'room_1',{startLocalTime:'22:00',endLocalTime:'01:00'}),
+   batch(scheduleListing,[day(31)]),
+   batch(scheduleListing,[day(2),day(17)]),
+   batch(scheduleListing,Array.from({length:14},(_,i)=>day(i+2)),'room_1',{startLocalTime:'00:00',endLocalTime:'08:00'}),
+   batch(scheduleListing,[day(2)],'room_1',{credentialStatus:'verified'})
+  ])await assert.rejects(appointment(owner,bad));
+  assert.equal(await slotCount(),0);
+  // Existing service unavailable exceptions cannot be bypassed by a batch or
+  // single-slot writer. The first date must remain unmodified if the second fails.
+  await sql(`insert into public.service_availability_exceptions(service_listing_id,starts_at,ends_at,is_unavailable) values('${scheduleListing}','${instant(day(3),'09:30')}','${instant(day(3),'10:00')}',true);`);
+  await assert.rejects(appointment(owner,batch(scheduleListing,[day(2),day(3)])),/unavailable period/);
+  assert.equal(await slotCount(),0);
+  await assert.rejects(appointment(owner,{action:'scheduleSlot',serviceListingId:scheduleListing,resourceKey:'room_1',startsAt:instant(day(3),'09:30'),endsAt:instant(day(3),'10:00')}),/Slot must match/);
+  await assert.rejects(appointment(owner,{action:'scheduleSlot',serviceListingId:scheduleListing,resourceKey:'room_1',startsAt:instant(day(4),'09:30'),endsAt:instant(day(4),'10:15')}),/Slot must match/);
+  const conflict=await appointment(owner,{action:'scheduleSlot',serviceListingId:scheduleListing,resourceKey:'room_1',startsAt:instant(day(5),'10:00'),endsAt:instant(day(5),'10:30')});
+  await assert.rejects(appointment(owner,batch(scheduleListing,[day(4),day(5)])),/Resource is already scheduled/);
+  assert.equal(await slotCount(),1);
+  const wait=await appointment(uid(3),{action:'joinWaitlist',serviceListingId:scheduleListing,startsAt:instant(day(4),'09:00'),endsAt:instant(day(4),'11:00')});assert.ok(wait.entryId);
+  const attempts=await Promise.allSettled([appointment(owner,batch(scheduleListing,[day(4),day(6)])),appointment(owner,batch(scheduleListing,[day(4),day(6)]))]);
+  assert.equal(attempts.filter(x=>x.status==='fulfilled').length,1);
+  const publishedBatch=attempts.find(x=>x.status==='fulfilled').value;
+  assert.equal(publishedBatch.count,8);assert.equal(publishedBatch.timezone,'Asia/Kolkata');assert.equal(publishedBatch.slots.length,8);
+  assert.equal(new Date(publishedBatch.slots[0].startsAt).toISOString(),instant(day(4),'09:00'));
+  assert.equal(await slotCount(),9);assert.equal(await publicSlots(),8);
+  const offerId=await sql(`select id from vetit_appointments.offers where entry_id='${wait.entryId}' and status='offered';`);
+  assert.ok(offerId);assert.equal(publishedBatch.slots.filter(x=>x.status==='held').length,1);
+  const available=publishedBatch.slots.filter(x=>x.status==='available');
+  const booking=await appointment(uid(2),{action:'book',slotId:available[0].slotId,expectedPriceMinor:31000,expectedCurrencyCode:'INR'});
+  assert.ok(booking.bookingId);
+  assert.equal(await sql(`select status from public.appointment_slots where id='${available[0].slotId}';`),'booked');
+  await assert.rejects(appointment(uid(4),{action:'book',slotId:available[1].slotId,expectedPriceMinor:1,expectedCurrencyCode:'INR'}),/price changed/i);
+  assert.equal(await sql(`select status from public.appointment_slots where id='${available[1].slotId}';`),'available');
+  await appointment(owner,{action:'blockSlot',slotId:conflict.slotId});
+  assert.equal(await sql(`select status from public.appointment_slots where id='${conflict.slotId}';`),'cancelled');
   // Suspension immediately removes the public location even before a flag cleanup.
   await sql(`update public.provider_profiles set published_status='suspended' where business_id='${business}';`);
   assert.equal(await anonCount('provider_profiles'),'0');assert.equal(await anonCount('provider_locations'),'0');
   assert.equal(await sql(`select vetit_provider_activation.is_live('${business}','${location}');`),'f');
+  // A suspension immediately hides public policy and availability and rejects
+  // new allocations, including held offers and the original booking RPC.
+  assert.equal(await publicSlots(),0);await assert.rejects(quote(),/Service policy is unavailable/);
+  await assert.rejects(appointment(owner,batch(scheduleListing,[day(7)])),/Verified provider and published service required/);
+  await assert.rejects(appointment(owner,{action:'reopenSlot',slotId:conflict.slotId}),/Verified provider and published service required/);
+  await assert.rejects(appointment(uid(4),{action:'book',slotId:available[1].slotId}),/Verified provider and published service required/);
+  await assert.rejects(as(uid(4),`select public.book_my_appointment('${available[1].slotId}','IN');`),/Verified provider and published service required/);
+  await assert.rejects(appointment(uid(2),{action:'reschedule',bookingId:booking.bookingId,slotId:available[1].slotId,expectedRevision:1}),/Verified provider and published service required/);
+  await assert.rejects(appointment(uid(3),{action:'acceptOffer',offerId}),/Verified provider and published service required/);
+  assert.equal(await sql(`select status from vetit_appointments.offers where id='${offerId}';`),'offered');
+  await assert.rejects(appointment(uid(4),{action:'joinWaitlist',serviceListingId:scheduleListing,startsAt:instant(day(7),'09:00'),endsAt:instant(day(7),'11:00')}),/Verified provider and published service required/);
+  await appointment(uid(3),{action:'declineOffer',offerId});await appointment(uid(2),{action:'cancel',bookingId:booking.bookingId,expectedRevision:1});
+  assert.equal(await sql(`select status from public.bookings where id='${booking.bookingId}';`),'cancelled');
+  assert.equal(await publicSlots(),0);
   const service=JSON.parse(await as(owner,`select public.moderation_status('service','${listing}');`)).case;
   // The previous service is now stale because the provider itself changed.
   await assert.rejects(asReviewer(`select public.moderation_decide('${service.caseId}',${service.version},'approve','${uid(430)}',array[]::text[],'','');`),/changed|screening|activation/i);

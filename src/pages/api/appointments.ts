@@ -5,7 +5,7 @@ import { getSupabasePublicConfig } from '../../lib/supabase/config';
 import { authenticateApiRequest } from '../../lib/supabase/api-auth';
 import { isSameOriginMutation } from '../../lib/api/request-security.js';
 import { readJsonBody } from '../../lib/api/json-body.js';
-import { AppointmentLifecycleError, appointmentActorMatches, appointmentId, normalizeAppointmentCommand } from '../../lib/services/appointment-lifecycle.js';
+import { AppointmentLifecycleError, appointmentActorMatches, appointmentId, normalizeAppointmentCommand, projectAvailabilityBatchReceipt } from '../../lib/services/appointment-lifecycle.js';
 import {projectAppointmentNotifications} from '../../lib/services/appointment-notifications.js';
 import { appointmentRpcStatus, callAppointmentLifecycle } from '../../lib/services/appointment-lifecycle-api';
 const json = (state: string, status: number, data?: unknown) => new Response(JSON.stringify({ apiVersion: 1, state, ...(data ? { data } : {}) }), {
@@ -51,9 +51,10 @@ export const POST: APIRoute = async ({ request, cookies }) => {
   if (!body.ok) return json('invalid_request', body.status);
   try {
     const command = normalizeAppointmentCommand(body.value);
+    if(command.action==='scheduleBatch'&&request.headers.get('x-vetit-expected-user')!==auth.user.id)return json('unauthorized',401);
     const result = await callAppointmentLifecycle(auth.supabase, 'appointment_lifecycle_command', { p_command: command });
     if (result.error) return json('unavailable', appointmentRpcStatus(result.error.code));
     if (!result.data) return json('unavailable', 503);
-    return json('accepted', 200, result.data);
+    return json('accepted', 200, command.action==='scheduleBatch'?projectAvailabilityBatchReceipt(result.data,command):result.data);
   } catch (error) { return json('invalid_request', error instanceof AppointmentLifecycleError ? error.status : 503); }
 };

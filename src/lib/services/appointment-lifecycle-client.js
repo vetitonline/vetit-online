@@ -1,4 +1,4 @@
-import { AppointmentLifecycleError, appointmentId, normalizeAppointmentCommand, normalizeAppointmentPolicy } from './appointment-lifecycle.js';
+import { AppointmentLifecycleError, appointmentId, normalizeAppointmentCommand, normalizeAppointmentPolicy, projectAvailabilityBatchReceipt } from './appointment-lifecycle.js';
 import {normalizeAppointmentNotifications} from './appointment-notifications.js';
 export { AppointmentLifecycleError } from './appointment-lifecycle.js';
 function endpoint(baseUrl) {
@@ -56,7 +56,8 @@ export function getAppointmentPolicy(serviceListingId, { baseUrl, signal, fetchI
 }
 export function sendAppointmentCommand(input, { baseUrl, accessToken, expectedUserId, signal, fetchImpl = fetch } = {}) {
   const command = normalizeAppointmentCommand(input);
-  return request(endpoint(baseUrl), { method: 'POST', headers: { ...headers(accessToken,expectedUserId), 'content-type': 'application/json' }, credentials: accessToken ? 'omit' : 'same-origin', redirect: 'error', cache:'no-store', body: JSON.stringify(command), signal }, fetchImpl);
+  if(command.action==='scheduleBatch')appointmentId(expectedUserId);
+  return request(endpoint(baseUrl), { method: 'POST', headers: { ...headers(accessToken,expectedUserId), 'content-type': 'application/json' }, credentials: accessToken ? 'omit' : 'same-origin', redirect: 'error', cache:'no-store', body: JSON.stringify(command), signal }, fetchImpl).then(data=>command.action==='scheduleBatch'?projectAvailabilityBatchReceipt(data,command):data);
 }
 
 /** Dedicated minimized inbox projection. Never accepts another account's token context silently. */

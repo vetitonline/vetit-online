@@ -15,7 +15,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   status,
   headers: {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': status === 200 ? 'public, max-age=0, s-maxage=30' : 'no-store',
+    'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
   },
 });
