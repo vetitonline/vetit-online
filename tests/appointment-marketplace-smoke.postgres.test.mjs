@@ -67,13 +67,18 @@ test('supplementary marketplace appointment boundaries in the isolated composed 
     };
     const readSlots=async opts=>{
       assert.equal(opts.serviceListingId,service);
-      const slots=JSON.parse(await sql(`set role anon; select coalesce(jsonb_agg(jsonb_build_object('id',id,'startsAt',starts_at,'endsAt',ends_at) order by starts_at),'[]') from public.appointment_slots where service_listing_id='${service}' and status='available' and id in ('${original}','${replacement}');`));
-      return {state:slots.length?'available':'empty',serviceListingId:service,slots,truncated:false};
+      // The updated public transport reads the selected slot by exact ID
+      // before dispatch. Keep the real database read under anonymous RLS.
+      if(opts.slotId)assert.ok([original,replacement].includes(opts.slotId));
+      const scope=opts.slotId?`id='${opts.slotId}'`:`id in ('${original}','${replacement}')`;
+      const slots=JSON.parse(await sql(`set role anon; select coalesce(jsonb_agg(jsonb_build_object('id',id,'startsAt',starts_at,'endsAt',ends_at) order by starts_at),'[]') from public.appointment_slots where service_listing_id='${service}' and status='available' and ${scope};`));
+      return {state:slots.length?'available':'empty',serviceListingId:service,slots,truncated:false,...(opts.slotId?{slotId:opts.slotId}:{})};
     };
     // Surface fixture/permission errors directly before the controller maps
     // transport failures to a user-facing phase.
     assert.equal((await readPolicy(service)).priceMinor,25000);
     assert.deepEqual((await readSlots({serviceListingId:service})).slots.map(s=>s.id),[original,replacement]);
+    assert.deepEqual((await readSlots({serviceListingId:service,slotId:replacement})).slots.map(s=>s.id),[replacement]);
     assert.equal(await sql('set role anon; select count(business_id) from public.business_memberships;'),'0');
     const options={session,apiBaseUrl:origin,testApiOrigin:origin,read,send,readSlots};
     let state;
