@@ -3,6 +3,10 @@ import type { Database } from './database.types';
 
 /** RPC contracts supplied by local, unapplied Test-only commerce proposals. */
 type ProposedCommerceRpcs = {
+  vetit_test_checkout_hold: {
+    args: import('../commerce/checkout-hold.js').HoldRpcArgs;
+    returns: unknown;
+  };
   review_buyer_variant_availability: {
     args:{p_lines:{listing_id:string;variant_id:string;quantity:number}[]};
     returns:unknown;

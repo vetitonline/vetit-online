@@ -11,6 +11,7 @@ const signedMethods = new Map<string,readonly string[]>([
   ['/api/appointments',['GET','POST']],
   ['/api/buyer/appointments',['POST']],
   ['/api/checkout/quote',['POST']],
+  ['/api/checkout/hold',['POST']],
   ['/api/seller/catalogue',['GET','POST']],
   ['/api/seller/onboarding',['GET','POST']],
   ['/api/seller/provider-setup',['GET','POST']],
@@ -51,6 +52,7 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
   // guarded view. Legacy cart methods remain outside the device API.
   if(path==='/api/buyer/cart'&&(url.searchParams.size!==1||url.searchParams.get('view')!=='saved'))return reject(404,'Not found');
   if(['/api/seller/onboarding','/api/seller/provider-setup','/api/seller/provider-services'].includes(path)&&url.search)return reject(400,'Invalid seller onboarding request');
+  if(path==='/api/checkout/hold'&&url.search)return reject(400,'Invalid checkout hold request');
   if(path==='/api/seller/inventory'&&url.search)return reject(400,'Invalid stock adjustment request');
   if(path==='/api/seller/provider-activation'){
     const p=url.searchParams,view=p.get('view'),id=p.get('request');

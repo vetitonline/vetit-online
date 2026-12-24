@@ -655,3 +655,33 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   isolated PostgreSQL execution/permission checks,
   authenticated populated Test checkout, physical iOS/Android acceptance,
   actual stock reservations and payment/delivery acceptance remain outstanding.
+
+### Unpaid checkout hold API bridge (pre-payment Test only)
+- Added shared web/native account-bound request and receipt contracts for
+  reviewed reserve, current/attempt-specific recovery status, and explicitly
+  confirmed release. The private uncached POST route requires expected verified
+  Auth identity, same-origin or verified bearer, bounded JSON, no query scope,
+  and the exact Test origin with `VETIT_TEST_CHECKOUT_HOLD` true (default false).
+  Reviewed line identities, quantities, positive unit prices and subtotal are
+  checked; server-owned SQL resolves inventory and current price. Responses
+  expose only the caller's attempt, accepted selections, price and status.
+  No automatic mutation replay. The customer-facing checkout UI is not yet
+  connected to the hold bridge; existing price review/payment-disabled UI stays.
+- Unapplied `checkout-hold-bridge.proposal.sql` wraps the existing private
+  authoritative reservation/release engine instead of adding another inventory
+  store. A private gate defaults closed; reserve needs successful expiry-drain
+  evidence no older than 90 seconds, with backlog drained. A buyer advisory
+  lock permits one unclosed hold and same-attempt recovery; SQL rechecks exact
+  prices and existing atomic stock transaction. Release locks only that buyer's
+  attempt. Unpaid create/release/drain refuse to coexist with the payment binding
+  table until a payment-aware lifecycle is reviewed. The trusted bounded drain
+  function does not install a scheduler; runner cadence, operational alerts,
+  concurrency, private privileges and payment-aware integration remain gates.
+- `npm run test:checkout-hold-bridge`: 16 local checks passed (nine new, seven
+  existing gateway regressions); focused strict TypeScript contract check
+  passed. Handler and transport tests use simulated responses and static SQL
+  assertions. `docs/offline/checkout-hold-bridge.test.sql` is a guarded local
+  disposable database fixture for gate, actor isolation, changed price,
+  duplicate attempt, release/expiry and payment coexistence denial. It has not
+  been executed because PostgreSQL is unavailable here. No hosted mutation,
+  active scheduler, migration, flag activation, payment, or deployment.

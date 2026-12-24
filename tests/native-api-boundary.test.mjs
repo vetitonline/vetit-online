@@ -28,7 +28,7 @@ test('native Test API accepts exactly the implemented signed client methods, nev
   ['GET','/api/buyer/orders'],['GET','/api/buyer/addresses'],['POST','/api/buyer/addresses'],['PATCH','/api/buyer/addresses'],
   ['GET','/api/buyer/cart?view=saved'],['POST','/api/buyer/cart?view=saved'],
   ['GET','/api/appointments'],['GET','/api/appointments?view=notifications'],['GET','/api/appointments?view=availability&businessId='+id],['GET','/api/appointments?businessId='+id],
-  ['POST','/api/appointments'],['POST','/api/buyer/appointments'],['POST','/api/checkout/quote'],
+  ['POST','/api/appointments'],['POST','/api/buyer/appointments'],['POST','/api/checkout/quote'],['POST','/api/checkout/hold'],
   ['GET','/api/seller/catalogue'],['POST','/api/seller/catalogue'],['GET','/api/seller/onboarding'],['POST','/api/seller/onboarding'],['GET','/api/seller/provider-setup'],['POST','/api/seller/provider-setup'],['GET','/api/seller/provider-activation'],['GET','/api/seller/provider-activation?view=queue'],['GET','/api/seller/provider-activation?view=case&request='+id],['POST','/api/seller/provider-activation'],['GET','/api/seller/provider-services'],['POST','/api/seller/provider-services'],['PATCH','/api/seller/provider-services'],['GET','/api/seller/operations'],
   ['POST','/api/seller/fulfilments'],['POST','/api/seller/inventory'],['POST','/api/catalog/assistant'],
  ];
@@ -141,4 +141,11 @@ test('actual public service reader creates an anonymous client without account c
   '../services/service-search.js':search
  });
  const result=await mod.getPublicServices(req('/api/services','GET',{cookie:'synthetic-private-session',authorization:'Bearer '+token}),{},{});assert.equal(clientCalls,1);assert.deepEqual(result,{state:'available',services:[],categories:[],truncated:false});
+});
+
+test('checkout hold bridge admits only exact signed JSON POST path with no query scope',()=>{
+ assert.equal(status('/api/checkout/hold','POST',bearer),undefined);
+ assert.equal(status('/api/checkout/hold','POST'),401);
+ assert.equal(status('/api/checkout/hold','GET',bearer),404);
+ assert.equal(status('/api/checkout/hold?buyer='+id,'POST',bearer),400);
 });
