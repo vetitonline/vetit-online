@@ -2,6 +2,8 @@ import type { APIRoute } from 'astro';
 import { readBoundedBody, RequestTooLargeError } from '../../../lib/api/read-bounded-body';
 import type { QuoteRequestLine } from '../../../lib/commerce/checkout-quote.js';
 import { CheckoutQuoteError } from '../../../lib/commerce/checkout-quote.js';
+import {allowTestCheckoutAvailability,reviewCheckoutStock} from '../../../lib/commerce/stock-review.js';
+import {callProposedCommerceRpc} from '../../../lib/supabase/proposed-commerce-rpc';
 import { calculateSelectionQuote, normalizeSelectionLines } from '../../../lib/commerce/selection-quote.js';
 import { getMarketplaceProducts } from '../../../lib/marketplace/featured-products';
 import { authenticateApiRequest } from '../../../lib/supabase/api-auth';
@@ -54,7 +56,9 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       return json({ state: 'unavailable', message: 'Marketplace quoting is temporarily unavailable.' }, 503);
     }
     const quote = calculateSelectionQuote({lines}, catalogue.products);
-    return json({ ...quote, apiVersion: 1 }, 200);
+    const reviewed=allowTestCheckoutAvailability(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_CHECKOUT_STOCK_REVIEW)
+      ?await reviewCheckoutStock(quote,args=>callProposedCommerceRpc(auth.supabase,'review_buyer_variant_availability',args)):quote;
+    return json({ ...reviewed, apiVersion: 1 }, 200);
   } catch (error) {
     if (error instanceof CheckoutQuoteError) {
       const status = error.code === 'listing_unavailable' ? 409 : 422;

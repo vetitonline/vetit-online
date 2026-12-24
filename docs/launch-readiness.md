@@ -629,3 +629,29 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   and transactional rollback/concurrency acceptance, full Astro build, hosted
   Test role acceptance, physical iOS/Android acceptance and legacy grant
   transition remain pending. No hosted write, migration or deployment.
+
+### Checkout stock review (advisory, read-only)
+- The shared checkout quote now optionally projects whether each selected
+  variant's requested quantity appears available, insufficient or unverified.
+  Web and iOS/Android checkout review display this alongside current prices;
+  changing the cart clears the status. Missing/default-less inventory, base
+  product selections without a variant, invalid or incomplete responses, and
+  disabled capability never claim that stock is available. Prices and delivery
+  remain independent; stock is not held, final total is not calculated, and
+  payment/order creation remain unavailable.
+- The unapplied `buyer-stock-review.proposal.sql` candidate uses the authenticated
+  caller and bounded selection pairs, mirroring authoritative public listing,
+  verified business, active category, India compliance, variant and active
+  INR price eligibility. Checks compare the default stock row's on-hand less
+  reservations against the requested quantity. Only advisory status and
+  selection/quantity are returned (no exact stock count, inventory ID, customer
+  or seller private data). Nonmatching or incomplete results fail closed.
+  Feature flag `VETIT_TEST_CHECKOUT_STOCK_REVIEW` defaults off and requires the
+  exact Test database origin. No hosted SQL, flag activation, or deployment.
+- Eight focused new checks and 12 existing checkout regressions passed, including
+  actual web/native renderers and the simulated authenticated route. Focused strict
+  TypeScript checks passed for the extracted checkout script, native checkout
+  screen and proposed RPC types. SQL checks are static. Full Astro build,
+  isolated PostgreSQL execution/permission checks,
+  authenticated populated Test checkout, physical iOS/Android acceptance,
+  actual stock reservations and payment/delivery acceptance remain outstanding.

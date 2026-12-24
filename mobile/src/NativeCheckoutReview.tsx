@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';import {AppState,Text,Pres
 import {NativeCheckoutDestination} from './NativeCheckoutDestination';
 import {createNativeCheckoutReview,type NativeQuoteState} from './checkout-review.js';
 import type {NativeModerationSession} from './moderation-session.js';import type {QuoteRequestLine} from '../../src/lib/commerce/checkout-quote.js';
+import {stockReviewLabel} from '../../src/lib/commerce/stock-review.js';
 import {workspaceCopy,formatWorkspaceMoney} from '../../src/lib/marketplace/workspace-copy.js';
 export function NativeCheckoutReview({session,apiBaseUrl,testApiOrigin,lines,language='en',onManageAddresses}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;lines:QuoteRequestLine[];language?:string;onManageAddresses?:()=>void}){
  const copy=workspaceCopy(language),key=JSON.stringify([apiBaseUrl,testApiOrigin,lines]);const blank:NativeQuoteState={phase:'idle',quote:null};
@@ -34,6 +35,7 @@ export function NativeCheckoutReview({session,apiBaseUrl,testApiOrigin,lines,lan
       {line.variantLabel && <Text>{line.variantLabel}</Text>}
       <Text>{line.sellerName}</Text>
       <Text>{line.quantity} × {money(line.unitAmountMinor)} = {money(line.lineAmountMinor)}</Text>
+      <Text>{stockReviewLabel(line.stockAvailability,language)}</Text>
      </View>
     ))}
     <Text accessibilityLiveRegion="polite" style={{fontWeight: '700'}}>

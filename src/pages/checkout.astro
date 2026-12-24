@@ -5,7 +5,7 @@ import SiteHeader from '../components/SiteHeader.astro';
 ---
 <!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Price review | Vetit Online</title></head><body><div class="page-shell"><SiteHeader/>
 <main class="product-showcase checkout-review"><h1>Review current product prices / मौजूदा कीमतें देखें</h1>
-<p>This is a read-only price review of this browser’s cart. It does not reserve stock, calculate a final payable total, create an order or take payment.</p>
+<p>This is a read-only review of this browser’s cart. Where enabled, stock is checked for the requested product options. It does not reserve stock, calculate a final payable total, create an order or take payment.</p>
 <noscript>Price review needs JavaScript. / कीमतों की समीक्षा के लिए JavaScript सक्षम करें।</noscript>
 <p>यह केवल इस ब्राउज़र की कार्ट की कीमतों की समीक्षा है। इससे स्टॉक आरक्षित, ऑर्डर या भुगतान नहीं होता।</p>
 <p id="quote-status" role="status" aria-live="polite">Select “Check current prices” to request a quote.</p>
@@ -18,6 +18,7 @@ import SiteHeader from '../components/SiteHeader.astro';
 <p>Delivery, tax and final total: not calculated. Any quoted subtotal is informational and can change.</p>
 </main></div>
 <script>
+  import { stockReviewLabel } from '../lib/commerce/stock-review.js';
   import { requestCheckoutQuote, QuoteClientError } from '../lib/commerce/quote-client.js';
   import { normalizeSelectionLines } from '../lib/commerce/selection-quote.js';
   import { formatWorkspaceMoney } from '../lib/marketplace/workspace-copy.js';
@@ -49,7 +50,8 @@ import SiteHeader from '../components/SiteHeader.astro';
       quote.lines.forEach(item => { const row = document.createElement('article'); row.className = 'seller-panel';
         const title = document.createElement('h2'); title.textContent = item.variantLabel ? `${item.title} · ${item.variantLabel}` : item.title;
         const detail = document.createElement('p'); detail.textContent = `${item.sellerName} · ${item.quantity} × ${formatWorkspaceMoney(item.unitAmountMinor)} = ${formatWorkspaceMoney(item.lineAmountMinor)}`;
-        row.append(title,detail); lines.append(row);
+        const availability=document.createElement('p'); availability.textContent=stockReviewLabel(item.stockAvailability);
+        row.append(title,detail,availability); lines.append(row);
       });
       subtotal.textContent = `Current items subtotal / वस्तुओं का मूल्य: ${formatWorkspaceMoney(quote.subtotalMinor)}`;
       status.textContent = 'Price review complete. Checkout remains unavailable. / कीमतों की समीक्षा पूरी हुई। चेकआउट उपलब्ध नहीं है।';

@@ -3,6 +3,10 @@ import type { Database } from './database.types';
 
 /** RPC contracts supplied by local, unapplied Test-only commerce proposals. */
 type ProposedCommerceRpcs = {
+  review_buyer_variant_availability: {
+    args:{p_lines:{listing_id:string;variant_id:string;quantity:number}[]};
+    returns:unknown;
+  };
   save_my_address: {
     args: {
       p_address_id: string | null; p_label: string | null; p_recipient_name: string; p_phone: string | null;

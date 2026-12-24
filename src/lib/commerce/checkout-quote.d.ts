@@ -8,6 +8,7 @@ export type CheckoutQuoteLine = QuoteRequestLine & {
   lineAmountMinor: number;
   currencyCode: 'INR';
   variantLabel?: string | null;
+  stockAvailability?: import('./stock-review.js').StockReviewState;
 };
 export type CheckoutQuote = {
   state: 'quote_only';

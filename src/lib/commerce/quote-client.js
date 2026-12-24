@@ -1,3 +1,4 @@
+import {normalizeStockReviewState} from './stock-review.js';
 import { normalizeSelectionLines, selectionKey } from './selection-quote.js';
 export class QuoteClientError extends Error {
   constructor(status) { super(status === 401 ? 'Sign in to review current prices.' : status === 409 || status === 422 ? 'Some items need review. Return to your cart and check their availability or options.' : 'Price review is temporarily unavailable.'); this.status = status; }
@@ -30,7 +31,8 @@ export async function requestCheckoutQuote(lines, { baseUrl = globalThis.locatio
       subtotalMinor += returned.lineAmountMinor;
       verified.push({...line, title:returned.title, category:returned.category, sellerName:returned.sellerName,
         unitAmountMinor:returned.unitAmountMinor, lineAmountMinor:returned.lineAmountMinor, currencyCode:'INR',
-        ...(line.variantId ? {variantLabel:returned.variantLabel} : {})});
+        ...(line.variantId ? {variantLabel:returned.variantLabel} : {}),
+        ...(returned.stockAvailability!==undefined?{stockAvailability:normalizeStockReviewState(returned.stockAvailability,line.variantId)}:{})});
     }
     if (!Number.isSafeInteger(subtotalMinor) || subtotalMinor !== body.subtotalMinor) throw Error();
     return {apiVersion:1, state:'quote_only', marketCode:'IN', currencyCode:'INR', lines:verified,

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
+import * as stockReview from '../src/lib/commerce/stock-review.js';
 import * as quoteContract from '../src/lib/commerce/checkout-quote.js';
 import * as selections from '../src/lib/commerce/selection-quote.js';
 import { requestCheckoutQuote } from '../src/lib/commerce/quote-client.js';
@@ -62,11 +63,13 @@ test('web and native submit separate options through the authenticated quote rou
   const variants = [{id:small,label:'Small',priceMinor:500,currencyCode:'INR',active:true},
     {id:large,label:'Large',priceMinor:900,currencyCode:'INR',active:true}];
   const source = fs.readFileSync(new URL('../src/pages/api/checkout/quote.ts',import.meta.url),'utf8');
-  const compiled = ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
+  const compiled = ts.transpileModule(source.replaceAll('import.meta.env','env'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
   const exports = {};
   const adapters = {
     '../../../lib/api/read-bounded-body': {readBoundedBody: async request => request.text()},
     '../../../lib/commerce/checkout-quote.js': quoteContract,
+    '../../../lib/commerce/stock-review.js':stockReview,
+    '../../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:()=>{throw Error('disabled');}},
     '../../../lib/commerce/selection-quote.js': selections,
     '../../../lib/supabase/api-auth': {authenticateApiRequest: async (request,cookies) => ({state: request.headers.get('authorization') === 'Bearer synthetic-token' || cookies.signedIn ? 'authenticated' : 'unauthenticated'})},
     '../../../lib/marketplace/featured-products': {getMarketplaceProducts: async (_request,_cookies,limit,{listingIds}) => {
@@ -74,7 +77,7 @@ test('web and native submit separate options through the authenticated quote rou
       return {state:'available',products:[{...products[0],priceIsFrom:true,variants},products[1]].filter(product=>listingIds.includes(product.id))};
     }},
   };
-  new Function('require','exports',compiled)(name=>adapters[name],exports);
+  new Function('require','exports','env',compiled)(name=>adapters[name],exports,{});
   const lines = [{listingId:id1,variantId:small,quantity:2,priceMinor:1},
     {listingId:id1.toUpperCase(),variantId:small.toUpperCase(),quantity:1},
     {listingId:id1,variantId:large,quantity:1},{listingId:id2,quantity:1}];
