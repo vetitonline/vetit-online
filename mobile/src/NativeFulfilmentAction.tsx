@@ -13,7 +13,7 @@ export function NativeFulfilmentAction({status,language,onConfirm}:{status:strin
  if(!review)return button(hi?'अगली स्थिति की समीक्षा करें: '+label:'Review next status: '+label,()=>setReview(true));
  const shipping=next==='shipped';
  return <View style={{gap:6}}>
-  <Text>{hi?'पुष्टि करें कि ऑर्डर वास्तव में इस स्थिति में है: ':'Confirm the shipment is actually: '}{label}</Text>
+  <Text>{hi?'पैकिंग सूची जाँचें और पुष्टि करें कि ऑर्डर वास्तव में इस स्थिति में है: ':'Confirm you checked the allocated packing list and the shipment is actually: '}{label}</Text>
   {shipping&&<>
    <Text>{hi?'वाहक':'Carrier'}</Text>
    <TextInput accessibilityLabel={hi?'वाहक':'Carrier'} maxLength={80} value={carrier} onChangeText={setCarrier} style={{borderWidth:1,minHeight:48,padding:8}} />

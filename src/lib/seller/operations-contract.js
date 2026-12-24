@@ -1,3 +1,4 @@
+import {normalizePackingList} from './packing-list.js';
 const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 const str = value => typeof value === 'string';
 const nullable = value => value === null || str(value);
@@ -16,7 +17,7 @@ function stock(row) {
 function fulfilment(row) {
  if (!common(row) || !uuid(row.order_id) || !statuses.has(row.status) || !date(row.created_at)
     || !nullable(row.carrier) || !nullable(row.tracking_reference) || !optionalDate(row.shipped_at) || !optionalDate(row.delivered_at)) throw Error('Invalid fulfilment row');
- return pick(row,['id','business_id','business_name','order_id','status','created_at','carrier','tracking_reference','shipped_at','delivered_at']);
+ return {...pick(row,['id','business_id','business_name','order_id','status','created_at','carrier','tracking_reference','shipped_at','delivered_at']),packing_list:normalizePackingList(row.packing_list)};
 }
 export function normalizeSellerOperations(body) {
  if (body?.apiVersion !== 1) throw Error('Invalid operations version');
@@ -24,7 +25,9 @@ export function normalizeSellerOperations(body) {
   if (!value || !['available','restricted','unavailable'].includes(value.state) || !Array.isArray(value.rows)
       || value.rows.length > 25 || typeof value.more !== 'boolean'
       || (value.state !== 'available' && (value.rows.length || value.more))) throw Error('Invalid operations section');
-  return {state:value.state,rows:value.rows.map(normalize),more:value.more};
+  const rows=value.rows.map(normalize);
+  if(new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Duplicate operations rows');
+  return {state:value.state,rows,more:value.more};
  }
  return {apiVersion:1,forwardActions:body.forwardActions===true,inventory:section(body.inventory,stock),fulfilments:section(body.fulfilments,fulfilment)};
 }

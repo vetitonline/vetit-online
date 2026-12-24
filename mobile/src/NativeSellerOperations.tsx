@@ -47,7 +47,9 @@ export function NativeSellerOperations({session,apiBaseUrl,testApiOrigin,languag
     <Text>{c.order}: {row.order_id}</Text><Text>{row.business_name??row.business_id} · {orderStatusLabel(row.status,language)}</Text>
     {row.carrier&&<Text>{c.carrier}: {row.carrier}</Text>}
     {row.tracking_reference&&<Text>{c.tracking}: {row.tracking_reference}</Text>}
-    {state.data.forwardActions&&<NativeFulfilmentAction key={row.id+row.status} status={row.status} language={language} onConfirm={(carrier,trackingReference)=>void host.current?.advance({fulfilmentId:row.id,expectedStatus:row.status,carrier,trackingReference})} />}
+    <Text accessibilityRole="header">{language==='hi'?'पैकिंग सूची':'Packing list'}</Text>
+    {row.packing_list.state==='available'?row.packing_list.items.map(item=><View key={item.id}><Text>{item.title}</Text><Text>{item.sku??item.variantId??(language==='hi'?'मूल उत्पाद':'Base product')} · {language==='hi'?'मात्रा':'Qty'} {item.quantity}</Text></View>):<Text>{row.packing_list.state==='unallocated'?(language==='hi'?'इस शिपमेंट में अभी कोई वस्तु आवंटित नहीं है।':'No items allocated to this shipment yet.'):(language==='hi'?'पैकिंग सूची उपलब्ध नहीं है। रीफ़्रेश करें।':'Packing list unavailable; refresh to verify.')}</Text>}
+    {state.data.forwardActions&&row.packing_list.state==='available'&&<NativeFulfilmentAction key={row.id+row.status} status={row.status} language={language} onConfirm={(carrier,trackingReference)=>void host.current?.advance({fulfilmentId:row.id,expectedStatus:row.status,carrier,trackingReference})} />}
    </View>)}
    {state.data.fulfilments.more&&<Text>{c.more}</Text>}
   </>}

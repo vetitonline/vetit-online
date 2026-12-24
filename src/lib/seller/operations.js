@@ -1,3 +1,4 @@
+import {attachPackingLists} from './packing-list.js';
 const operationsRoles = new Set(['owner', 'admin', 'fulfillment_manager']);
 const limit = 25;
 
@@ -20,5 +21,6 @@ export async function readSellerOperations(supabase, memberships) {
     recentRows(supabase,'inventory_levels','id,business_id,product_variant_id,stock_location,quantity_on_hand,quantity_reserved',businesses,'updated_at'),
     recentRows(supabase,'fulfilments','id,business_id,order_id,status,created_at,carrier,tracking_reference,shipped_at,delivered_at',businesses,'created_at'),
   ]);
+  if(fulfilments.state==='available')fulfilments.rows=await attachPackingLists(supabase,fulfilments.rows);
   return {inventory,fulfilments};
 }

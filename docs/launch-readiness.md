@@ -544,3 +544,28 @@ The populated HTTP acceptance test treats missing products, photos, services or 
 - Payment charge/refund execution, hosted Test acceptance, physical iOS
   and Android acceptance and production deployment remain outside this
   checkpoint. No hosted writes or migration performed.
+
+### Seller packing lists — web and shared native workspace
+- Sellers with existing operations-role access now see each recent shipment's
+  allocated order-line title, SKU/variant and parcel quantity, rather than
+  the full order quantity or a mutable current catalogue title. The shared
+  authenticated reader uses only the visible fulfilment IDs and their actual
+  `fulfilment_items` relationship to immutable order items. It rejects wrong
+  business/order links, missing joined rows, duplicate assignments, invalid
+  quantities and incomplete capped reads (500 allocations across the recent
+  view). No addresses, customer profiles or payment information are added.
+- Web and native show unallocated/unavailable lists explicitly, withholding
+  the forward status control until the list is verified. The reviewed parcel,
+  scope, status and tracking are rechecked before the existing Test-only RPC
+  request; the exact allocation and status/tracking must also be verified
+  afterward. A lost or conflicting result requires manual refresh, not replay.
+  The existing RPC remains authoritative for role, state and shipping-quantity
+  concurrency checks; these pre/post reads are not a new atomic server-side
+  allocation version guard.
+- `npm run test:seller-fulfilment` passed 35 local checks (nine new tests),
+  including actual browser form handlers and shared native-screen interaction.
+  Six additional native buyer-order regression checks passed. Strict TypeScript
+  passed for the affected native screens and extracted website form script.
+  Full Astro build, hosted RLS/fixture acceptance, carrier integration and
+  physical-device journeys are still pending. No migration, hosted writes,
+  production changes, or fulfilment feature-flag activation were made.

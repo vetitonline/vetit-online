@@ -36,3 +36,14 @@ integration and cancellations separate. The JS tests mock database execution;
 they are not evidence of hosted or physical-device acceptance.
 
 Run `node --test tests/seller-operations.test.mjs tests/seller-operations-native.test.mjs tests/seller-fulfilment-actions.test.mjs`.
+
+## Allocated packing lists
+The seller workspace now joins verified visible fulfilments to their allocated
+order items using the existing RLS-bound reader, and displays title/SKU snapshots
+and allocated quantity for each parcel on web and native. No buyer contact,
+address, payment or other seller data is added. Incomplete, inconsistent or
+unallocated lists do not enable forward actions. Review reads are checked before
+and after the existing Test-only status request; the database RPC retains its
+existing transaction contract. No new permissions or outbound shipping calls.
+Run `npm run test:seller-fulfilment` (35 local checks) and the hosted Test/physical
+device acceptance gates above before enabling the existing flag.

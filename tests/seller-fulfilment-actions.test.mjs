@@ -41,7 +41,7 @@ test('client validates receipt, refuses redirects and production origin, never r
  assert.equal(calls,4);
  await assert.rejects(run({},'https://vetit.online'));assert.equal(calls,4);
 });
-const dashboard=(status='packed',enabled=true)=>({apiVersion:1,forwardActions:enabled,inventory:{state:'available',rows:[],more:false},fulfilments:{state:'available',rows:[{id:shipment,business_id:id(4),business_name:'Shop',order_id:id(5),status,created_at:'2026-12-20T00:00:00Z',carrier:status==='shipped'?'Courier':null,tracking_reference:status==='shipped'?'ABC':null,shipped_at:null,delivered_at:null}],more:false}});
+const dashboard=(status='packed',enabled=true)=>({apiVersion:1,forwardActions:enabled,inventory:{state:'available',rows:[],more:false},fulfilments:{state:'available',rows:[{id:shipment,business_id:id(4),business_name:'Shop',order_id:id(5),status,created_at:'2026-12-20T00:00:00Z',carrier:status==='shipped'?'Courier':null,tracking_reference:status==='shipped'?'ABC':null,shipped_at:null,delivered_at:null,packing_list:{state:'available',items:[{id:id(6),orderItemId:id(7),title:'Food bag',sku:'SKU',variantId:null,quantity:2}]}}],more:false}});
 function native({enabled=true,write,read,getSession,readTimeoutMs,writeTimeoutMs}={}){
  let identity={userId:actor};const states=[],listeners=new Set();
  const session={snapshot:()=>identity,getSession:getSession??(async()=>({...identity,accessToken:'token'})),subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);}};
@@ -56,19 +56,19 @@ test('native cannot update an unknown row, stale status or disabled capability',
 });
 test('native double submit does not duplicate; server acknowledgement reloads current status',async()=>{
  let writes=0,reads=0,done;
- const f=native({read:async()=>dashboard(++reads===1?'packed':'shipped'),write:async(input)=>{writes++;assert.equal(input.expectedActorId,actor);assert.equal(input.nextStatus,'shipped');await new Promise(resolve=>{done=resolve;});}});
- await f.controller.load();const pending=f.controller.advance(action);await Promise.resolve();await f.controller.advance(action);assert.equal(writes,1);done();await pending;
- assert.equal(f.states.at(-1).data.fulfilments.rows[0].status,'shipped');assert.equal(reads,2);f.controller.dispose();
+ const f=native({read:async()=>dashboard(++reads<=2?'packed':'shipped'),write:async(input)=>{writes++;assert.equal(input.expectedActorId,actor);assert.equal(input.nextStatus,'shipped');await new Promise(resolve=>{done=resolve;});}});
+ await f.controller.load();const pending=f.controller.advance(action);while(!done)await new Promise(resolve=>setImmediate(resolve));await f.controller.advance(action);assert.equal(writes,1);done();await pending;
+ assert.equal(f.states.at(-1).data.fulfilments.rows[0].status,'shipped');assert.equal(reads,3);f.controller.dispose();
 });
 test('ambiguous mutation clears data and requires explicit reload; account changes suppress late result',async()=>{
  let writes=0;const f=native({write:async()=>{writes++;throw Error('network');}});await f.controller.load();await f.controller.advance(action);assert.deepEqual(f.states.at(-1),{phase:'uncertain'});await f.controller.advance(action);assert.equal(writes,1);f.controller.dispose();
- let done;const g=native({write:()=>new Promise(resolve=>{done=resolve;})});await g.controller.load();const pending=g.controller.advance(action);await Promise.resolve();g.publish({userId:other});done();await pending;assert.deepEqual(g.states.at(-1),{phase:'signin'});g.controller.dispose();
+ let done;const g=native({write:()=>new Promise(resolve=>{done=resolve;})});await g.controller.load();const pending=g.controller.advance(action);while(!done)await new Promise(resolve=>setImmediate(resolve));g.publish({userId:other});done();await pending;assert.deepEqual(g.states.at(-1),{phase:'signin'});g.controller.dispose();
 });
 test('web and mobile share explicit review, gated controls and authenticated route',()=>{
  const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
  const web=read('src/components/seller/FulfilmentAction.astro'),page=read('src/pages/seller/index.astro'),mobile=read('mobile/src/NativeSellerOperations.tsx'),native=read('mobile/src/NativeFulfilmentAction.tsx'),api=read('src/pages/api/seller/fulfilments.ts');
  assert.match(page,/forwardActions && dashboard\?\.user/);assert.match(web,/name="confirmed" required/);assert.match(web,/requestForwardFulfilment/);
- assert.match(mobile,/state.data.forwardActions&&<NativeFulfilmentAction/);assert.match(native,/Confirm status update/);
+ assert.match(mobile,/state.data.forwardActions&&row.packing_list.state==='available'&&<NativeFulfilmentAction/);assert.match(native,/Confirm status update/);
  assert.match(api,/isSameOriginMutation/);assert.match(api,/authenticateApiRequest/);assert.match(api,/VETIT_TEST_FULFILMENT_ACTIONS/);assert.match(api,/advance_seller_fulfilment/);
 });
 
@@ -76,7 +76,7 @@ test('receipt requires exact fresh shipment status, business, order and tracking
  for(const variant of ['stale','missing','restricted','carrier','order','business']){
   let reads=0,writes=0;
   const f=native({write:async()=>{writes++;},read:async()=>{
-   if(++reads===1)return dashboard();
+   if(++reads<=2)return dashboard();
    const data=dashboard(variant==='stale'?'packed':'shipped');
    const row=data.fulfilments.rows[0];
    if(variant==='missing')data.fulfilments.rows=[];
@@ -97,13 +97,13 @@ test('deadline covers authentication before dispatch and suppresses late reads o
  await f.controller.load();assert.equal(f.states.at(-1).phase,'error');
  deferred({userId:actor,accessToken:'token'});await new Promise(resolve=>setImmediate(resolve));assert.equal(reads,0);f.controller.dispose();
  let authCalls=0,writes=0,finish;
- const g=native({getSession:async()=>{if(++authCalls===3)return new Promise(resolve=>{finish=resolve;});return {userId:actor,accessToken:'token'};},write:async()=>{writes++;},writeTimeoutMs:15});
+ const g=native({getSession:async()=>{if(++authCalls===5)return new Promise(resolve=>{finish=resolve;});return {userId:actor,accessToken:'token'};},write:async()=>{writes++;},writeTimeoutMs:15});
  await g.controller.load();await g.controller.advance(action);assert.equal(g.states.at(-1).phase,'uncertain');
  finish({userId:actor,accessToken:'token'});await new Promise(resolve=>setImmediate(resolve));assert.equal(writes,0);g.controller.dispose();
 });
 test('late post-write readback cannot repopulate a different account',async()=>{
  let reads=0,finish;
- const f=native({write:async()=>{},read:async()=>++reads===1?dashboard():new Promise(resolve=>{finish=resolve;})});
+ const f=native({write:async()=>{},read:async()=>++reads<=2?dashboard():new Promise(resolve=>{finish=resolve;})});
  await f.controller.load();const pending=f.controller.advance(action);
  while(!finish)await new Promise(resolve=>setImmediate(resolve));
  f.publish({userId:other});finish(dashboard('shipped'));await pending;

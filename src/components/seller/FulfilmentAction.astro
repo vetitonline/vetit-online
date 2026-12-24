@@ -1,24 +1,29 @@
 ---
 import { nextFulfilmentStatus } from '../../lib/seller/fulfilment-actions.js';
-interface Props { fulfilmentId:string; status:string; actorId:string }
-const {fulfilmentId,status,actorId}=Astro.props;
+import type { ReviewedShipment } from '../../lib/seller/packing-list.js';
+interface Props { shipment:ReviewedShipment; actorId:string }
+const {shipment,actorId}=Astro.props;
+const {id:fulfilmentId,status,business_id,order_id,carrier,tracking_reference,packing_list}=shipment;
+const review:ReviewedShipment={id:fulfilmentId,status,business_id,order_id,carrier,tracking_reference,packing_list};
 const next=nextFulfilmentStatus(status);
 ---
 {next && <details>
  <summary>Review next status: {next}</summary>
- <form method="post" action="/api/seller/fulfilments" data-fulfilment-action data-id={fulfilmentId} data-actor={actorId} data-current={status} data-next={next} class="seller-business-form">
+ <form method="post" action="/api/seller/fulfilments" data-fulfilment-action data-id={fulfilmentId} data-reviewed={JSON.stringify(review)} data-actor={actorId} data-current={status} data-next={next} class="seller-business-form">
   {next==='shipped'&&<>
    <label>Carrier<input name="carrier" maxlength="80" required /></label>
    <label>Tracking reference<input name="trackingReference" maxlength="120" required /></label>
   </>}
-  <label><input type="checkbox" name="confirmed" required /> I confirm this shipment is actually {next}.</label>
+  <label><input type="checkbox" name="confirmed" required /> I checked the allocated packing list above and confirm this shipment is actually {next}.</label>
   <button type="submit" class="button button-secondary small-button" disabled>Confirm status update</button>
   <p role="status" aria-live="polite" data-result></p>
   <a href="/seller#seller-operations" data-refresh hidden>Reload and check current status</a>
  </form>
 </details>}
 <script>
- import { requestForwardFulfilment, nextFulfilmentStatus } from '../../lib/seller/fulfilment-actions.js';
+ import { requestForwardFulfilment, nextFulfilmentStatus,normalizeForwardFulfilment } from '../../lib/seller/fulfilment-actions.js';
+ import {requestSellerOperations} from '../../lib/seller/operations-client.js';
+ import {reviewedShipment,verifiedShipmentOutcome,type ReviewedShipment} from '../../lib/seller/packing-list.js';
  let busy=false;
  const forms=Array.from(document.querySelectorAll<HTMLFormElement>('[data-fulfilment-action]'));
  const disableAll=(disabled:boolean)=>forms.forEach(form=>{const button=form.querySelector<HTMLButtonElement>('button');if(button)button.disabled=disabled;});
@@ -38,7 +43,17 @@ const next=nextFulfilmentStatus(status);
    const controller=new AbortController();
    let timer:ReturnType<typeof setTimeout>|undefined;
    try{
-    await Promise.race([requestForwardFulfilment({fulfilmentId:form.dataset.id??'',expectedActorId:form.dataset.actor??'',expectedStatus:form.dataset.current??'',nextStatus:next,confirmed:true,carrier:next==='shipped'?String(fields.get('carrier')??''):null,trackingReference:next==='shipped'?String(fields.get('trackingReference')??''):null},{baseUrl:location.origin,signal:controller.signal}),new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error('Timeout'));},8000);})]);
+    await Promise.race([(async()=>{
+      const reviewed:ReviewedShipment=JSON.parse(form.dataset.reviewed??'null');
+      const command=normalizeForwardFulfilment({fulfilmentId:form.dataset.id??'',expectedActorId:form.dataset.actor??'',expectedStatus:form.dataset.current??'',nextStatus:next,confirmed:true,carrier:next==='shipped'?String(fields.get('carrier')??''):null,trackingReference:next==='shipped'?String(fields.get('trackingReference')??''):null});
+      const opts={baseUrl:location.origin,expectedUserId:command.expectedActorId,signal:controller.signal};
+      const fresh=await requestSellerOperations(opts);
+      if(controller.signal.aborted||reviewed.id!==command.fulfilmentId||reviewed.status!==command.expectedStatus||!reviewedShipment(fresh,reviewed))throw Error('Shipment changed');
+      await requestForwardFulfilment(command,opts);
+      if(controller.signal.aborted)throw Error('Interrupted');
+      const after=await requestSellerOperations(opts);
+      if(controller.signal.aborted||!verifiedShipmentOutcome(after,reviewed,command))throw Error('Shipment not verified');
+    })(),new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error('Timeout'));},15000);})]);
     location.reload();
    }catch{
     result.textContent='Update not confirmed. Reload and check the current status before trying again.';

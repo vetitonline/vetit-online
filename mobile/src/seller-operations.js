@@ -2,14 +2,11 @@ import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
 import {normalizeSellerOperations} from '../../src/lib/seller/operations-contract.js';
 import {nextFulfilmentStatus,normalizeForwardFulfilment,requestForwardFulfilment} from '../../src/lib/seller/fulfilment-actions.js';
 
-export async function requestSellerOperations({baseUrl,accessToken,expectedUserId,signal,fetchImpl=fetch}) {
- if (typeof accessToken!=='string'||!accessToken||accessToken.length>8192||/\s/.test(accessToken)) throw Error('Invalid session');
- if(typeof expectedUserId!=='string'||! /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(expectedUserId))throw Error('Invalid expected account');
- const response=await fetchImpl(new URL('/api/seller/operations',baseUrl).toString(),{
-  method:'GET',headers:{accept:'application/json',authorization:'Bearer '+accessToken,'x-vetit-expected-user':expectedUserId},credentials:'omit',redirect:'error',cache:'no-store',signal,
- });
- if(!response.ok||response.redirected) throw Object.assign(Error('Operations unavailable'),{status:response.status});
- return normalizeSellerOperations(await response.json());
+import {requestSellerOperations as readSellerOperationsApi} from '../../src/lib/seller/operations-client.js';
+import {reviewedShipment,verifiedShipmentOutcome} from '../../src/lib/seller/packing-list.js';
+export async function requestSellerOperations(options){
+ if(typeof options.accessToken!=='string'||!options.accessToken)throw Error('Invalid session');
+ return readSellerOperationsApi(options);
 }
 export function createNativeSellerOperations({session,apiBaseUrl,testApiOrigin,render,read=requestSellerOperations,write=requestForwardFulfilment,readTimeoutMs=5000,writeTimeoutMs=8000}) {
  let owner=session.snapshot()?.userId??null, epoch=0, disposed=false, controller, latest=null, busy=false;
@@ -58,7 +55,7 @@ export function createNativeSellerOperations({session,apiBaseUrl,testApiOrigin,r
   if(disposed||busy||!owner||!latest?.forwardActions||latest.fulfilments.state!=='available')return;
   const row=latest.fulfilments.rows.find(item=>item.id===fulfilmentId&&item.status===expectedStatus);
   const nextStatus=nextFulfilmentStatus(expectedStatus);
-  if(!row||!nextStatus)return;
+  if(!row||!nextStatus||row.packing_list.state!=='available')return;
   let command;
   try{command=normalizeForwardFulfilment({fulfilmentId,expectedActorId:owner,expectedStatus,nextStatus,carrier,trackingReference,confirmed:true});}
   catch{return;}
@@ -67,6 +64,8 @@ export function createNativeSellerOperations({session,apiBaseUrl,testApiOrigin,r
   const valid=()=>!disposed&&epoch===generation&&owner===initial&&!current.signal.aborted;
   render({phase:'updating'});
   try{
+   const fresh=await bounded(()=>readVerified(initial,current,valid),current,readTimeoutMs);
+   if(!valid()||!reviewedShipment(fresh,row))throw Error('Shipment allocation changed');
    await bounded(async()=>{
     const baseUrl=resolveMobileApiBase(apiBaseUrl,testApiOrigin);
     const auth=await session.getSession();
@@ -77,11 +76,8 @@ export function createNativeSellerOperations({session,apiBaseUrl,testApiOrigin,r
    if(!valid())return;
    const value=await bounded(()=>readVerified(initial,current,valid),current,readTimeoutMs);
    if(!valid())return;
-   const confirmed=value.fulfilments.state==='available'&&value.fulfilments.rows.find(item=>
-    item.id===row.id&&item.business_id===row.business_id&&item.order_id===row.order_id&&item.status===nextStatus&&
-    (nextStatus!=='shipped'||item.carrier===command.carrier&&item.tracking_reference===command.trackingReference));
-   // Receipt alone is not a confirmed seller-facing outcome. A stale, omitted,
-   // restricted or different shipment must be checked by explicit refresh.
+   const confirmed=verifiedShipmentOutcome(value,row,command);
+   // No success unless the same allocated parcel and tracking are verified.
    if(!confirmed)throw Error('Shipment not verified');
    latest=value;
    render({phase:'ready',data:latest});

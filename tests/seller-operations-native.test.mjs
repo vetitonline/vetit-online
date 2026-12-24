@@ -8,12 +8,13 @@ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const user=id(1), business=id(2), other=id(3), variant=id(4);
 const stock={id:id(5),business_id:business,product_variant_id:variant,stock_location:null,quantity_on_hand:10,quantity_reserved:3,private:'never'};
 const shipment={id:id(6),business_id:business,order_id:id(7),status:'shipped',created_at:'2026-12-20T09:00:00Z',carrier:'Courier',tracking_reference:'ABC',shipped_at:'2026-12-20T09:00:00Z',delivered_at:null,buyer_address:'never'};
+const allocation={id:id(8),fulfilment_id:shipment.id,order_item_id:id(9),quantity_shipped:2,order_items:{id:id(9),business_id:business,order_id:shipment.order_id,title_snapshot:'Food bag',seller_sku_snapshot:'FOOD-01',product_variant_id:variant,quantity:5,private:'never'}};
 const member=(overrides={})=>({business_id:business,profile_id:user,membership_status:'active',member_role:'fulfillment_manager',...overrides});
-function db({members=[member(),member({business_id:other,member_role:'catalog_manager'})],count=members.length,inventory=[stock],shipments=[shipment],badLabels=false}={}){
+function db({members=[member(),member({business_id:other,member_role:'catalog_manager'})],count=members.length,inventory=[stock],shipments=[shipment],allocations=[allocation],badLabels=false}={}){
  const queries=[];
  const supabase={from(table){
   const q={table,filters:[]};queries.push(q);
-  const get=()=>({data:table==='business_memberships'?members:table==='inventory_levels'?inventory:table==='fulfilments'?shipments:[{id:variant,seller_sku:'PET-01',listings:{business_id:badLabels?other:business}}],count:table==='business_memberships'?count:undefined,error:null});
+  const get=()=>({data:table==='business_memberships'?members:table==='inventory_levels'?inventory:table==='fulfilments'?shipments:table==='fulfilment_items'?allocations:[{id:variant,seller_sku:'PET-01',listings:{business_id:badLabels?other:business}}],count:table==='business_memberships'?count:table==='fulfilment_items'?allocations.length:undefined,error:null});
   return {select(columns){q.columns=columns;return this;},eq(k,v){q.filters.push([k,v]);return this;},in(k,v){q.filters.push([k,v]);return this;},order(){return this;},limit(n){q.limit=n;return Promise.resolve(get());},then(resolve){return Promise.resolve(get()).then(resolve);}};
  },rpc(name){assert.equal(name,'get_my_seller_businesses');return Promise.resolve({data:[{id:business,display_name:'Own Shop'},{id:other,display_name:'Other Shop'}]});}};
  return {supabase,queries};
@@ -26,7 +27,7 @@ test('only verified active operations-role businesses are queried; project only 
  for(const q of queries.filter(q=>['inventory_levels','fulfilments'].includes(q.table)))assert.deepEqual(q.filters,[['business_id',[business]]]);
  assert.equal(result.inventory.rows[0].seller_sku,'PET-01');assert.equal(result.inventory.rows[0].business_name,'Own Shop');
  assert.equal(result.fulfilments.rows[0].tracking_reference,'ABC');
- assert.equal(result.inventory.rows[0].private,undefined);assert.equal(result.fulfilments.rows[0].buyer_address,undefined);
+ assert.equal(result.inventory.rows[0].private,undefined);assert.equal(result.fulfilments.rows[0].buyer_address,undefined);assert.deepEqual(result.fulfilments.rows[0].packing_list.items,[{id:id(8),orderItemId:id(9),title:'Food bag',sku:'FOOD-01',variantId:variant,quantity:2}]);
 });
 test('membership truncation and mismatched identity fail closed',async()=>{
  for(const options of [{count:200},{members:[member({profile_id:other})]},{members:[member({membership_status:'inactive'})]}])await assert.rejects(loadSellerOperations(db(options).supabase,user));
