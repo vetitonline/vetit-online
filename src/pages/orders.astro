@@ -12,10 +12,12 @@ import SiteHeader from '../components/SiteHeader.astro';
   <nav aria-label="Order navigation"><a id="orders-back" href="/orders">All orders</a> · <a id="orders-shop" href="/products">Browse products</a></nav>
   <p><a id="orders-signin" href="/login?next=%2Forders" hidden>Sign in</a></p>
   <div id="orders-content"></div>
+  <button class="button button-secondary" id="orders-refresh" type="button" hidden>Refresh</button>
   <button class="button button-secondary" id="orders-retry" type="button" hidden>Retry</button>
   <button class="button button-primary" id="orders-more" type="button" hidden>Load more</button>
 </main></div>
 <script>
+  import {buyerParcelLines} from '../lib/buyer/order-parcels.js';
   import { createWebBuyerOrders } from '../lib/buyer/order-workspace.js';
   import type { OrderWorkspaceState } from '../lib/buyer/order-workspace.js';
   import { workspaceCopy, orderStatusLabel, formatWorkspaceMoney, recordedPaymentCopy } from '../lib/marketplace/workspace-copy.js';
@@ -41,6 +43,7 @@ import SiteHeader from '../components/SiteHeader.astro';
     get('status').textContent = ['loading','empty','signin','notfound','error'].includes(state.phase) ? copy[state.phase as 'loading'|'empty'|'signin'|'notfound'|'error'] : '';
     get('signin').hidden = state.phase !== 'signin'; get('signin').textContent = copy.signin;
     get('signin').setAttribute('href', `/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+    get<HTMLButtonElement>('refresh').hidden = !['ready','empty'].includes(state.phase); get('refresh').textContent=copy.refresh;
     get<HTMLButtonElement>('retry').hidden = state.phase !== 'error'; get('retry').textContent = copy.retry;
     get<HTMLButtonElement>('more').hidden = state.mode !== 'list' || !state.nextCursor;
     get<HTMLButtonElement>('more').disabled = state.phase === 'loading'; get('more').textContent = copy.more;
@@ -68,6 +71,10 @@ import SiteHeader from '../components/SiteHeader.astro';
       if(item.tracking_reference) paragraph(card,`${copy.reference}: ${item.tracking_reference}`);
       if(item.shipped_at) paragraph(card,`${copy.shipped}: ${new Date(item.shipped_at).toLocaleString(language.value === 'hi' ? 'hi-IN' : 'en-IN')}`);
       if(item.delivered_at) paragraph(card,`${copy.delivered}: ${new Date(item.delivered_at).toLocaleString(language.value === 'hi' ? 'hi-IN' : 'en-IN')}`);
+      paragraph(card,copy.parcelItems,'h4');
+      const lines=buyerParcelLines(item,items);
+      if(lines.length){const list=document.createElement('ul');for(const line of lines)paragraph(list,`${line.title} · ${copy.qty}: ${line.quantity}`,'li');card.append(list);}
+      else paragraph(card,item.contents?.state==='unallocated'?copy.parcelUnallocated:copy.parcelUnavailable);
     });
     if(truncated) paragraph(content,copy.partial);
   }
@@ -78,6 +85,7 @@ import SiteHeader from '../components/SiteHeader.astro';
     if(body?.apiVersion!==1||body.state!=='available'||typeof body.userId!=='string')throw Error('Session unavailable.');
     return {userId:body.userId};
   }});
+  get('refresh').addEventListener('click',()=>void workspace.load({orderId:id}));
   get('retry').addEventListener('click', () => void workspace.load({orderId:id, more: !id && Boolean(snapshot.nextCursor)}));
   get('more').addEventListener('click', () => void workspace.load({more:true}));
   language.addEventListener('change', () => { const url = new URL(location.href); url.searchParams.set('lang',language.value); history.replaceState(null,'',url); render(snapshot); });

@@ -7,12 +7,12 @@ import {createOrderWorkspace,createWebBuyerOrders} from '../src/lib/buyer/order-
 import {recordedPaymentCopy} from '../src/lib/marketplace/workspace-copy.js';
 import {createNativeBuyerOrders} from '../mobile/src/buyer-orders.js';
 const id='10000000-0000-4000-8000-000000000001',other='10000000-0000-4000-8000-000000000002';
-const order={id,market_code:'IN',order_status:'confirmed',currency_code:'INR',subtotal_minor:10000,delivery_minor:100,tax_minor:1800,total_minor:11900,created_at:'2026-10-15T12:00:00.123456+00:00'};
-const item={id,listing_id:id,business_id:other,product_variant_id:null,title_snapshot:'Original title',quantity:2,unit_price_minor:5000,currency_code:'INR'};
-const fulfilment={id,business_id:other,status:'shipped',carrier:'Local carrier',tracking_reference:'TEST_ONLY',shipped_at:'2026-10-15T12:00:00Z',delivered_at:null};
+const order={id,customer_profile_id:other,market_code:'IN',order_status:'confirmed',currency_code:'INR',subtotal_minor:10000,delivery_minor:100,tax_minor:1800,total_minor:11900,created_at:'2026-10-15T12:00:00.123456+00:00'};
+const item={id,order_id:id,listing_id:id,business_id:other,product_variant_id:null,title_snapshot:'Original title',quantity:2,unit_price_minor:5000,currency_code:'INR'};
+const fulfilment={id,order_id:id,business_id:other,status:'shipped',carrier:'Local carrier',tracking_reference:'TEST_ONLY',shipped_at:'2026-10-15T12:00:00Z',delivered_at:null};
 function setup(results=[],state='authenticated',paymentReader,rpcResult){
   const calls=[];let authCalls=0;
-  const supabase={from(table){const record={table,steps:[]};calls.push(record);const result=results.shift();const query={then(resolve,reject){return Promise.resolve(result).then(resolve,reject);}};for(const method of ['select','eq','order','limit','or','maybeSingle'])query[method]=(...args)=>{record.steps.push([method,...args]);return query;};return query;}};
+  const supabase={from(table){const record={table,steps:[]};calls.push(record);const result=results.shift();const query={then(resolve,reject){return Promise.resolve(result).then(resolve,reject);}};for(const method of ['select','eq','in','order','limit','or','maybeSingle'])query[method]=(...args)=>{record.steps.push([method,...args]);return query;};return query;}};
   supabase.rpc=async(name,args)=>{calls.push({table:name,args});if(rpcResult instanceof Error)throw rpcResult;return rpcResult;};
   const handler=createBuyerOrderHistoryHandler({authenticate:async()=>{authCalls++;return{state,supabase,user:{id:other}};},readPaymentStatus:paymentReader});
   return{calls,get authCalls(){return authCalls;},async read(search='',headers={}){const url=new URL('http://localhost/api/buyer/orders'+search);return handler({request:new Request(url,{headers}),cookies:{},url});}};
@@ -41,10 +41,10 @@ test('invalid pagination/IDs fail before queries and unknown owned detail does n
   const s=setup([{data:null,error:null}]);assert.equal((await s.read('?orderId='+id)).status,404);assert.equal(s.calls.length,1);
 });
 test('owned detail returns saved prices and fulfilment states with bounded children only',async()=>{
-  const s=setup([{data:order,error:null},{data:Array(101).fill({...item,secret:'DO_NOT_LEAK'}),error:null},{data:[fulfilment],error:null}]);
+  const s=setup([{data:order,error:null},{data:Array.from({length:101},(_,i)=>({...item,id:i===0?id:'10000000-0000-4000-8000-'+String(100+i).padStart(12,'0'),secret:'DO_NOT_LEAK'})),error:null},{data:[fulfilment],error:null},{data:[{id:'10000000-0000-4000-8000-000000000003',fulfilment_id:id,order_item_id:id,quantity_shipped:1}],count:1,error:null}]);
   const r=await s.read('?orderId='+id);const body=await r.json();assert.equal(r.status,200);assert.equal(body.order.total_minor,11900);assert.equal(body.items[0].unit_price_minor,5000);assert.equal(body.items.length,100);assert.equal(body.truncated,true);assert.equal(body.fulfilments[0].status,'shipped');
   assert.equal(JSON.stringify(body).includes('DO_NOT_LEAK'),false);
-  for(const call of s.calls.slice(1)){assert.ok(call.steps.some(step=>step[0]==='eq'&&step[1]==='order_id'&&step[2]===id));assert.ok(call.steps.some(step=>step[0]==='limit'&&step[1]===101));}
+  for(const call of s.calls.slice(1,3)){assert.ok(call.steps.some(step=>step[0]==='eq'&&step[1]==='order_id'&&step[2]===id));assert.ok(call.steps.some(step=>step[0]==='limit'&&step[1]===101));}
 });
 test('database failures, inconsistent totals and malformed children fail closed without raw error disclosure',async()=>{
   for(const result of [{data:null,error:{message:'PRIVATE_SQL'}},{data:[{...order,total_minor:1}],error:null},{data:[null],error:null}]){const s=setup([result]);const r=await s.read();assert.equal(r.status,503);assert.equal((await r.text()).includes('PRIVATE_SQL'),false);}
@@ -65,7 +65,7 @@ test('client rejects unsafe origins, mismatched details and malformed response r
 });
 
 test('shared detail client consumes the actual handler contract in process without network or database access',async()=>{
-  const s=setup([{data:order,error:null},{data:[item],error:null},{data:[fulfilment],error:null}]);
+  const s=setup([{data:order,error:null},{data:[item],error:null},{data:[fulfilment],error:null},{data:[{id:'10000000-0000-4000-8000-000000000003',fulfilment_id:id,order_item_id:id,quantity_shipped:1}],count:1,error:null}]);
   const result=await requestBuyerOrders({baseUrl:'http://localhost',orderId:id,fetchImpl:async url=>s.read(new URL(url).search)});
   assert.equal(result.order.id,id);assert.equal(result.items[0].title_snapshot,'Original title');assert.equal(result.fulfilments[0].tracking_reference,'TEST_ONLY');assert.equal(result.truncated,false);
 });
@@ -196,9 +196,9 @@ test('both native clients bind verified identity to the server request',async()=
 });
 
 
-const detailRows=()=>[{data:order,error:null},{data:[item],error:null},{data:[fulfilment],error:null}];
+const detailRows=()=>[{data:order,error:null},{data:[item],error:null},{data:[fulfilment],error:null},{data:[{id:'10000000-0000-4000-8000-000000000003',fulfilment_id:id,order_item_id:id,quantity_shipped:1}],count:1,error:null}];
 test('optional payment projection is off by default and cannot run before ownership',async()=>{
-  const disabled=setup(detailRows());assert.equal((await (await disabled.read('?orderId='+id)).json()).payment,undefined);assert.equal(disabled.calls.length,3);
+  const disabled=setup(detailRows());assert.equal((await (await disabled.read('?orderId='+id)).json()).payment,undefined);assert.equal(disabled.calls.length,4);
   for(const [data,state,code] of [[null,'authenticated',404],[order,'unauthenticated',401],[{...order,id:other},'authenticated',503]]){
     const s=setup([{data,error:null}],state,readRecordedPaymentStatus);
     assert.equal((await s.read('?orderId='+id)).status,code);

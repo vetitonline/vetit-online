@@ -1,5 +1,6 @@
 import {BuyerOrderError,orderId,normalizeOrderHistoryQuery,normalizeOrderSummary,normalizeOrderItem,normalizeOrderFulfilment,encodeOrderCursor,normalizeRecordedPaymentStatus} from './order-contract.js';
-const fields='id,market_code,order_status,currency_code,subtotal_minor,delivery_minor,tax_minor,total_minor,created_at';
+import {readBuyerParcels} from './order-parcels.js';
+const fields='id,customer_profile_id,market_code,order_status,currency_code,subtotal_minor,delivery_minor,tax_minor,total_minor,created_at';
 const json=(body,status=200)=>new Response(JSON.stringify({apiVersion:1,...body}),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 /** Optional, read-only projection for an explicitly enabled Test deployment.
  * The authenticated client, not a service key, invokes the customer RPC. */
@@ -23,23 +24,29 @@ export function createBuyerOrderHistoryHandler({authenticate,readPaymentStatus})
       if(input.orderId){
         const result=await query.eq('id',input.orderId).maybeSingle();
         if(result.error)throw Error();if(!result.data)return json({state:'not_found'},404);
+        if(result.data.customer_profile_id!==auth.user.id)throw Error();
         const order=normalizeOrderSummary(result.data);
         // Reject a mismatched upstream result before loading any private children.
         if(orderId(order.id)!==input.orderId)throw Error();
         // RLS remains active. Children are loaded only after parent ownership.
-        const items=await auth.supabase.from('order_items').select('id,listing_id,business_id,product_variant_id,title_snapshot,quantity,unit_price_minor,currency_code').eq('order_id',order.id).order('id').limit(101);
-        const fulfilments=await auth.supabase.from('fulfilments').select('id,business_id,status,carrier,tracking_reference,shipped_at,delivered_at').eq('order_id',order.id).order('id').limit(101);
+        const items=await auth.supabase.from('order_items').select('id,order_id,listing_id,business_id,product_variant_id,title_snapshot,quantity,unit_price_minor,currency_code').eq('order_id',order.id).order('id').limit(101);
+        const fulfilments=await auth.supabase.from('fulfilments').select('id,order_id,business_id,status,carrier,tracking_reference,shipped_at,delivered_at').eq('order_id',order.id).order('id').limit(101);
         if(items.error||fulfilments.error||!Array.isArray(items.data)||!Array.isArray(fulfilments.data))throw Error();
+        if(items.data.some(row=>row?.order_id!==order.id)||fulfilments.data.some(row=>row?.order_id!==order.id))throw Error();
+        const projectedItems=items.data.slice(0,100).map(row=>normalizeOrderItem(row,order.currency_code));
+        const projectedFulfilments=fulfilments.data.slice(0,100).map(normalizeOrderFulfilment);
+        const parcels=await readBuyerParcels(auth.supabase,projectedItems,projectedFulfilments);
         let payment;
         if(readPaymentStatus){
           try{payment=normalizeRecordedPaymentStatus(await readPaymentStatus({auth,orderId:order.id}),order.id);}
           catch{payment={state:'unavailable'};}
         }
-        return json({state:'available',order,...(payment?{payment}:{}),items:items.data.slice(0,100).map(row=>normalizeOrderItem(row,order.currency_code)),fulfilments:fulfilments.data.slice(0,100).map(normalizeOrderFulfilment),truncated:items.data.length>100||fulfilments.data.length>100});
+        return json({state:'available',order,...(payment?{payment}:{}),items:projectedItems,fulfilments:parcels,truncated:items.data.length>100||fulfilments.data.length>100});
       }
       if(input.cursor)query=query.or(`created_at.lt.${input.cursor.createdAt},and(created_at.eq.${input.cursor.createdAt},id.lt.${input.cursor.id})`);
       const result=await query.order('created_at',{ascending:false}).order('id',{ascending:false}).limit(input.limit+1);
       if(result.error||!Array.isArray(result.data))throw Error();
+      if(result.data.some(row=>row?.customer_profile_id!==auth.user.id))throw Error();
       const orders=result.data.slice(0,input.limit).map(normalizeOrderSummary);
       return json({state:'available',orders,nextCursor:result.data.length>input.limit?encodeOrderCursor(orders.at(-1)):null});
     }catch(error){

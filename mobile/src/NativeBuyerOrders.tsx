@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {AppState,Pressable,Text,View} from 'react-native';
+import {buyerParcelLines} from '../../src/lib/buyer/order-parcels.js';
 import {createNativeBuyerOrders} from './buyer-orders.js';
 import type {NativeModerationSession} from './moderation-session.js';
 import type {OrderWorkspaceState} from '../../src/lib/buyer/order-workspace.js';
@@ -32,14 +33,15 @@ export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en
    <Text>{copy.total}: {formatWorkspaceMoney(state.detail.order.total_minor,state.detail.order.currency_code,language)}</Text>
    {payment&&<View><Text accessibilityRole="header">{payment.title}</Text><Text>{payment.status}</Text><Text>{payment.note}</Text></View>}
    <Text>{copy.items}</Text>{state.detail.items.length?state.detail.items.map(item=><Text key={item.id}>{item.title_snapshot} · {copy.qty}: {item.quantity} × {formatWorkspaceMoney(item.unit_price_minor,item.currency_code,language)} = {formatWorkspaceMoney(item.quantity*item.unit_price_minor,item.currency_code,language)}</Text>):<Text>{copy.noItems}</Text>}
-   <Text>{copy.tracking}</Text>{state.detail.fulfilments.length?state.detail.fulfilments.map(item=><View key={item.id}><Text>{orderStatusLabel(item.status,language)}</Text>{item.shipped_at&&<Text>{copy.shipped}: {date(item.shipped_at)}</Text>}
+   <Text>{copy.tracking}</Text>{state.detail.fulfilments.length?state.detail.fulfilments.map(item=>{const lines=buyerParcelLines(item,state.detail!.items);return <View key={item.id} style={{gap:4}}><Text>{orderStatusLabel(item.status,language)}</Text>{item.shipped_at&&<Text>{copy.shipped}: {date(item.shipped_at)}</Text>}
     {item.delivered_at&&<Text>{copy.delivered}: {date(item.delivered_at)}</Text>}
-    {item.carrier&&<Text>{copy.carrier}: {item.carrier}</Text>}{item.tracking_reference&&<Text>{copy.reference}: {item.tracking_reference}</Text>}</View>):<Text>{copy.noTracking}</Text>}
+    {item.carrier&&<Text>{copy.carrier}: {item.carrier}</Text>}{item.tracking_reference&&<Text>{copy.reference}: {item.tracking_reference}</Text>}
+    <Text accessibilityRole="header">{copy.parcelItems}</Text>{lines.length?lines.map(line=><Text key={line.id}>{line.title} · {copy.qty}: {line.quantity}</Text>):<Text>{item.contents?.state==='unallocated'?copy.parcelUnallocated:copy.parcelUnavailable}</Text>}</View>;}):<Text>{copy.noTracking}</Text>}
    {state.detail.truncated&&<Text>{copy.partial}</Text>}{button(copy.back,()=>void host.current?.load())}
   </View>}
   {state.mode==='list'&&state.nextCursor&&button(copy.more,()=>void host.current?.load({more:true}))}
   {state.phase==='error'&&button(copy.retry,()=>void host.current?.retry())}
   {state.mode==='detail'&&!state.detail&&state.phase!=='loading'&&state.phase!=='signin'&&button(copy.back,()=>void host.current?.load())}
-  {['ready','empty'].includes(state.phase)&&button(language==='hi'?'फिर लोड करें':'Refresh',()=>void host.current?.load(state.detail?{orderId:state.detail.order.id}:{}))}
+  {['ready','empty'].includes(state.phase)&&button(copy.refresh,()=>void host.current?.load(state.detail?{orderId:state.detail.order.id}:{}))}
  </View>;
 }

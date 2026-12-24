@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import * as workflow from '../src/lib/moderation/workflow.js';
 import * as workspace from '../src/lib/moderation/session-workspace.js';
+import * as buyerParcels from '../src/lib/buyer/order-parcels.js';
 import * as buyerCopy from '../src/lib/marketplace/workspace-copy.js';
 import * as providerAppointmentActions from '../mobile/src/provider-appointment-actions.js';
 export function mountNativeComponent(filename,exportName,props,extraModules={},nativeOverrides={}){
@@ -22,7 +23,7 @@ export function mountNativeComponent(filename,exportName,props,extraModules={},n
  const openedLinks=[];native.Linking={openURL:async url=>{openedLinks.push(url);}};
  const lifecycle=new Set();native.AppState={addEventListener:(_event,callback)=>{lifecycle.add(callback);return{remove:()=>lifecycle.delete(callback)};}};
  Object.assign(native,nativeOverrides);
- const modules={react:{__esModule:true,default:react,...react},'react-native':native,'../../src/lib/moderation/workflow.js':workflow,'../../src/lib/moderation/session-workspace.js':workspace,'../../src/lib/marketplace/workspace-copy.js':buyerCopy,'./provider-appointment-actions.js':providerAppointmentActions,'./NativeProviderSchedule':{NativeProviderSchedule:'NativeProviderSchedule'},...extraModules};
+ const modules={react:{__esModule:true,default:react,...react},'react-native':native,'../../src/lib/moderation/workflow.js':workflow,'../../src/lib/moderation/session-workspace.js':workspace,'../../src/lib/marketplace/workspace-copy.js':buyerCopy,'../../src/lib/buyer/order-parcels.js':buyerParcels,'./provider-appointment-actions.js':providerAppointmentActions,'./NativeProviderSchedule':{NativeProviderSchedule:'NativeProviderSchedule'},...extraModules};
  const source=fs.readFileSync(new URL('../mobile/src/'+filename,import.meta.url),'utf8');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText;
  const exports={};new Function('require','exports',compiled)(name=>{if(!(name in modules))throw Error('Unexpected component dependency');return modules[name];},exports);

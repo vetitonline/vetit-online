@@ -569,3 +569,30 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   Full Astro build, hosted RLS/fixture acceptance, carrier integration and
   physical-device journeys are still pending. No migration, hosted writes,
   production changes, or fulfilment feature-flag activation were made.
+
+### Buyer parcel contents and tracking — web and shared native order details
+- Buyers can now see the saved contents and exact allocated quantities of
+  each individual parcel alongside its recorded status, carrier and tracking
+  reference, without repeating the total order quantity or claiming live
+  courier confirmation. Cancelled parcel allocations remain historical;
+  they do not count toward active allocation quantities. The web order
+  detail also offers explicit refresh, using the existing verified-account
+  workspace. English/Hindi copy follows the existing locale fallback.
+- The GET handler checks the returned customer's identity and every child
+  order ID against the verified parent before reading allocation rows.
+  The existing RLS-bound reader selects only visible fulfilment IDs and
+  allocation identifiers/quantities. The shared client independently
+  rejects foreign order lines, mismatched seller links, duplicate assignments,
+  and excessive visible non-cancelled allocations. Incomplete/capped
+  allocation reads (500 per detail) or older API responses show contents
+  unavailable, retaining independently verified order totals and tracking.
+  No customer profile ID, address, or seller inventory is added to the
+  buyer response. These are independent reads, not a transactional snapshot.
+- `npm run test:buyer-orders` passed 37 local checks (seven new tests),
+  including actual web render/refresh, shared native detail interaction,
+  split parcels, wrong ownership, inconsistent allocations and legacy API
+  behavior. All 35 seller-fulfilment regression checks passed, and strict
+  TypeScript checking of the web order script and native screen passed.
+  Hosted RLS and populated Test fixtures, physical-device acceptance,
+  carrier/payment integrations, and the full Astro build remain pending.
+  No hosted write, migration, feature-flag activation, or deployment.

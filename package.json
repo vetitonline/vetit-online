@@ -26,6 +26,7 @@
     "test:native-appointments": "node --test --test-isolation=none tests/native-appointments.test.mjs",
     "test:provider-appointments": "node --test --test-isolation=none tests/provider-booking-browser.test.mjs tests/native-provider-appointments.test.mjs tests/native-appointments.test.mjs tests/provider-availability.test.mjs tests/provider-batch-ui.test.mjs",
     "test:native-provider-appointments": "node --test --test-isolation=none tests/native-provider-appointments.test.mjs tests/native-appointments.test.mjs",
+    "test:buyer-orders": "node --test --test-isolation=none tests/buyer-order-history.test.mjs tests/buyer-order-parcels.test.mjs tests/native-buyer-orders.test.mjs tests/native-order-progress.test.mjs",
     "test:seller-fulfilment": "node --test --test-isolation=none tests/seller-operations.test.mjs tests/seller-operations-native.test.mjs tests/seller-fulfilment-actions.test.mjs tests/seller-packing-list.test.mjs",
     "test:seller-catalogue": "node --test --test-isolation=none tests/seller-catalogue.test.mjs tests/native-seller-catalogue.test.mjs tests/seller-image-management.test.mjs tests/seller-draft-recovery.test.mjs",
     "test:seller": "node --test --test-isolation=none tests/seller-validation.test.mjs tests/seller-test-support.test.mjs",

@@ -116,3 +116,15 @@ Local: 22 order-history tests pass (five additional projection checks).
 The feature-branch CI adds a separate fresh PostgreSQL rehearsal and native
 component regression. Neither Test nor production payment activation is
 authorized by this checkpoint.
+
+## Per-parcel contents (24 December 2026)
+Web and native order detail now show recorded allocated quantities for each
+shipment, using existing customer/child ownership and fulfilment RLS. The
+server projects only minimal allocation identifiers and quantity, and the
+client joins against the previously verified order items. Legacy or incomplete
+allocation results are explicitly unavailable; a missing parcel allocation
+does not invalidate the independent order history. Recorded tracking remains
+seller-provided, not a live carrier lookup. No outbound delivery or payment
+action is enabled. Run `npm run test:buyer-orders` and the seller fulfilment
+regression suite; hosted Test RLS and physical-device acceptance are still
+required.
