@@ -41,10 +41,10 @@ function AccountRow({label, icon, onPress, id, disabled = false}: {
   </Pressable>;
 }
 
-export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin, webOrigin, language, openWeb}: {
+export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin, webOrigin, language, openWeb, testBuildRevision}: {
   screen: AccountScreen | null; onNavigate: (screen: AccountScreen | null) => void;
   native?: NativeModerationProps; moderation?: ModerationWorkspaceProps;
-  apiOrigin: string; webOrigin: string; language: 'en' | 'hi'; openWeb: (path: string) => void;
+  apiOrigin: string; webOrigin: string; language: 'en' | 'hi'; openWeb: (path: string) => void; testBuildRevision?: string|null;
 }) {
   const session = native?.session;
   const [verified, setVerified] = useState({session, identity: session?.snapshot() ?? null});
@@ -110,6 +110,11 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
         {sections.filter(section => (section.id !== 'review' || canReview) && (section.id !== 'profile' || identity)).map(section =>
           <AccountRow key={section.id} id={`account-${section.id}`} label={section[language]} icon={section.icon} onPress={() => onNavigate(section.id)} />)}
       </View>
+      {testBuildRevision !== undefined && <Text testID="account-test-build" selectable style={styles.testBuild}>
+        {typeof testBuildRevision==='string' && /^[a-f0-9]{40}$/.test(testBuildRevision)
+          ? (hi ? 'टेस्ट बंडल: ' : 'Test bundle: ')+testBuildRevision.slice(0,12)
+          : (hi ? 'टेस्ट बंडल का स्रोत सत्यापित नहीं है' : 'Test bundle source unverified')}
+      </Text>}
     </>}
     {visibleScreen === 'profile' && <>
       {identity ? <Text style={styles.body}>{hi ? 'आप इस डिवाइस पर साइन इन हैं।' : 'You’re signed in on this device.'}</Text>
@@ -171,4 +176,5 @@ const styles = StyleSheet.create({
   back: {minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start'},
   link: {color: '#6339a8', fontWeight: '700'},
   hidden: {display: 'none'},
+  testBuild: {fontSize: 12, color: '#625a70', marginTop: 4},
 });

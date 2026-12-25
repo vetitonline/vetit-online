@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
+import {cleanCheckoutRevision} from './test-build-revision.mjs';
 import { assertTestSupabaseUrl } from '../src/lib/supabase/test-endpoints.js';
 
 const apiOrigin = 'https://vetit-native-test-api.vercel.app';
@@ -18,11 +19,16 @@ if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(config.PUBLIC_SUPABASE_PUBLISHABLE_K
 const requireMobile = createRequire(new URL('package.json', mobile));
 const expoCli = join(requireMobile.resolve('expo/package.json'), '..', 'bin', 'cli');
 const command = process.argv.slice(2);
+let revision='';
+try { revision=cleanCheckoutRevision(); }
+catch { console.warn('Test bundle source revision unverified (working checkout is not clean).'); }
 const result = spawnSync(process.execPath, [expoCli, ...(command.length ? command : ['start', '--tunnel'])], {
   cwd: fileURLToPath(mobile),
   stdio: 'inherit',
   env: {
     ...process.env,
+    EXPO_PUBLIC_VETIT_TEST_BUILD: '1',
+    EXPO_PUBLIC_VETIT_TEST_BUILD_REVISION: revision,
     EXPO_PUBLIC_VETIT_API_BASE_URL: apiOrigin,
     EXPO_PUBLIC_VETIT_TEST_API_ORIGIN: apiOrigin,
     EXPO_PUBLIC_VETIT_TEST_WEB_ORIGIN: webOrigin,

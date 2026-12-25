@@ -745,3 +745,40 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   regressions). Mock database responses are not live database evidence.
   No real PostgreSQL, Maestro, phone, hosted Test mutation, deployment,
   scheduler activation, hold gate activation, or production change.
+
+### Isolated Test runtime revision check for web/iOS/Android
+- Added revision-aware Test-only middleware metadata (`GET /api/test-readiness`)
+  and a matching response header on the dedicated native Test API. The
+  handler fails closed for non-Test mode, an absent/non-Test public
+  configuration, forbidden key format, missing revision or conflicting
+  provider/baked revisions. It exposes only the configured state and full
+  source revision, never the key or private data. This metadata is a
+  configuration signal, not cryptographic proof of the source or key.
+- `pnpm check:test-runtime` is an explicit one-shot read-only check from a
+  clean committed checkout. It targets only the existing
+  `https://vetit-native-test-api.vercel.app`, verifies the exact expected
+  revision before any further request, checks both actual catalogue client
+  contracts and five representative species, services, and four unsigned
+  boundary responses. Responses are bounded, time-limited, no credentials
+  or redirects; stale revision, missing taxonomy and failures block runtime
+  readiness. Empty published-data samples do not certify populated journeys.
+  No phone, Auth/RLS or populated fixture acceptance is inferred.
+- The opt-in `pnpm build:test-api` entry point stamps a clean source revision
+  at Astro build time only when the Test API mode and exact approved public
+  Test configuration are supplied to the build environment. It rejects
+  conflicting Vercel git metadata, never deploys, and does not set runtime
+  flags. Use it only in a separately reviewed Test build workflow; the
+  existing generic build remains unchanged. Vercel git deployments may
+  supply the platform revision directly. A prebuilt deployment lacking
+  verifiable revision metadata remains blocked.
+- The existing Test Expo launcher stamps the clean source revision at launch
+  and Account shows a small Test-only 12-character label; dirty or unversioned
+  checkouts display unverified. Normal account UI is unchanged. Restart Metro
+  after edits/sync and compare both phones against the Test API diagnostic.
+- `npm run test:test-runtime` passed 25 local checks, including eight new
+  readiness/label cases and 17 catalogue, service and Account regressions.
+  Affected TypeScript/TSX sources transpiled. The tests execute the actual
+  middleware logic with simulated configuration and public API responses,
+  plus the native component harness on both platform profiles. No full
+  Astro/Expo build, hosted probe, live deployment, credentials, flags,
+  database execution or physical devices were used in this checkpoint.

@@ -95,3 +95,17 @@ test('Account passes the verified current business to seller review, never a fix
  assert.equal(render({id:'new-business',verificationStatus:'verified'}).props.readOnly,true);
  f.publish(null);f.ui.render();assert.equal(f.find('NativeSellerOnboarding'),undefined);f.ui.unmount();
 });
+
+test('Test bundle label is opt-in, safe on both device profiles and never appears in ordinary account UI',()=>{
+ for(const platform of ['ios','android']){
+  const f=mount(platform,null,false);
+  assert.equal(f.ui.nodes().find(n=>n.props?.testID==='account-test-build'),undefined);
+  f.props.testBuildRevision='ab'.repeat(20);f.ui.render();
+  assert.match(f.ui.text(),/Test bundle: abababababab/);
+  f.props.testBuildRevision='unexpected-secret';f.ui.render();
+  assert.match(f.ui.text(),/Test bundle source unverified/);
+  assert.doesNotMatch(f.ui.text(),/unexpected-secret/);
+  f.press('Sign in');assert.equal(f.ui.nodes().find(n=>n.props?.testID==='account-test-build'),undefined);
+  f.ui.unmount();
+ }
+});
