@@ -567,3 +567,50 @@ automatic-order denial, approved synthetic full refund evidence and
 continued stock protection. Those new scenarios have not yet executed in
 the local environment; GitHub runs the new isolated candidate after it is
 saved. All external provider responses in this rehearsal are synthetic.
+
+## Verified late-capture CI and full-refund stock release (25 December 2026)
+
+GitHub Actions run [51772537312](https://github.com/vetitonline/vetit-online/actions/runs/51772537312)
+for `bbc353e597ce20ef2065ecceb26def3d3cab75cd` passed all steps, with 533
+passing Node test executions (sum of step counts, potentially overlapping)
+and zero failures. The isolated real PostgreSQL combined receipt explicitly
+confirmed late-capture recovery as well as cancellation, refund, inspected
+return and payment-aware expiry. No hosted/provider runtime or devices
+were exercised.
+
+Next, the private combined scratch-only
+`offline/payment-recovery-resolution.sql` and
+`refunded-hold-resolution.server.js` implement release of an unconsumed
+expired hold **only** once its recovery-only capture has exactly one approved,
+processed, full-value `payment_recovery` refund and a committed matching
+signed refund-event assessment. The adapter reads the recorded payment and
+refund, separately looks up the existing provider resources without holding
+database locks, and requires the same Test account, payment/order/refund
+identities, INR, full refunded payment amount and processed refund state.
+No payment/refund creation or provider mutation is implemented.
+
+The transaction rechecks the exact committed capture, refund and event under
+the capture lock; checks the immutable binding, case and unconsumed hold;
+locks each original seller/variant/default-location stock row in order; and
+denies ambiguous reserved-count drift below outstanding authoritative hold
+obligations. The immutable resolution receipt and release of reserved
+quantity (not addition of sold on-hand units) commit together using the
+existing authoritative release function. The payment protection trigger
+allows only the null-to-released transition in the precise transaction that
+created the private resolution, never a subsequent use of the receipt.
+A successful retry observes the existing receipt; a lost commit is uncertain,
+not success. The recovery capture marker permanently prevents order
+confirmation. An unresolved/unknown or partially refunded payment remains
+protected; no override based solely on missing events is available.
+
+`npm run test:refunded-hold-resolution` passed 64 focused local tests
+(five new and 59 previous regressions). The next isolated PostgreSQL
+rehearsal additionally covers missing full refund, wrong provider amount,
+reserved-count drift, rollback after resolution insertion, concurrent
+resolution, preserved unrelated reservations and sold-on-hand quantity,
+and rejection of a later release timestamp rewrite. Fixture order and code
+syntax passed; these new real SQL checks await the branch CI run. No hosted
+DB SQL, refund request, provider network, production feature flag,
+deployment or physical test was performed. Production release still needs
+least-privilege approval and the independently verified Test environment;
+the separate unpaid checkout bridge remains closed.

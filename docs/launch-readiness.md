@@ -847,3 +847,23 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   resolution remain ahead. 59 focused local checks passed; the new combined
   PostgreSQL scenarios await CI. No actual provider call, database migration,
   flag activation, device test or production deployment.
+
+### Verified late capture and full recovery refund stock release
+- GitHub run [51772537312](https://github.com/vetitonline/vetit-online/actions/runs/51772537312)
+  for `bbc353e597ce20ef2065ecceb26def3d3cab75cd` passed every step and
+  533 Node test executions (possibly overlapping suite counts), with zero
+  failures. The real isolated PostgreSQL combined late-capture recovery
+  rehearsal passed. The owner's laptop sync image on 25 December around
+  10:53 also shows the same commit verified in the D: git backup.
+- Added a private disposable-only post-refund recovery resolution: exact
+  previously approved full processed refund, signed event, independently
+  looked-up existing payment/refund, recovery-only capture, immutable
+  unconsumed hold and locking/revalidation of original stock must all agree.
+  The receipt and reserve decrement are atomic and idempotent. It refuses
+  ambiguous stock drift, protected receipt reuse, partial refunds and
+  unknown order creation; no sold on-hand quantity or order is changed.
+- 64 focused local checks passed (five new and 59 regression executions).
+  Revised combined PostgreSQL CI covers actual rollback and concurrent
+  recovery plus preservation of other reservations; new execution remains
+  pending. No hosted database change, payment/refund initiation, provider
+  network call, feature activation, schedule, deployment or physical test.
