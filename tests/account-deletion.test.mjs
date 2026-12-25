@@ -5,9 +5,10 @@ import ts from 'typescript';
 import * as mod from '../src/lib/legal/account-deletion.js';
 import {TEST_SUPABASE_ORIGIN} from '../src/lib/supabase/test-endpoints.js';
 import {mountNativeComponent,drainNativeTasks} from './native-component-harness.mjs';
-const {DELETION_CONFIRMATION,allowTestDeletionIntake,allowNativeTestDeletionIntake,normalizeDeletionStatus,normalizeDeletionQueue,deletionCursor,deletionIntakeResponse,requestDeletionStatus,createDeletionWorkspace}=mod;
+const {DELETION_CONFIRMATION,WITHDRAW_CONFIRMATION,allowTestDeletionIntake,allowNativeTestDeletionIntake,normalizeDeletionStatus,normalizeDeletionQueue,deletionCursor,deletionIntakeResponse,requestDeletionStatus,createDeletionWorkspace}=mod;
 const actor='10000000-0000-4000-8000-000000000001',other='10000000-0000-4000-8000-000000000002',requestId='10000000-0000-4000-8000-000000000003',origin='https://isolated-test.example.invalid',url=origin+'/api/account/deletion-request';
 const receipt={state:'requested',accountId:actor,requestId,requestedAt:'2026-12-25T12:00:00.123456+00:00'},empty={state:'not_requested',accountId:actor};
+const withdrawn={...receipt,state:'withdrawn',withdrawnAt:'2026-12-25T12:05:00.123456+00:00'},renewed={...receipt,requestId:'10000000-0000-4000-8000-000000000004',requestedAt:'2026-12-25T12:06:00.123456+00:00'};
 const auth={state:'authenticated',user:{id:actor}},getIdentity=async()=>({userId:actor,accessToken:'synthetic.header.signature'});
 const get=(query='',user=actor)=>new Request(url+query,{headers:user===null?{}:{'x-vetit-expected-user':user}});
 const post=(body={confirmation:DELETION_CONFIRMATION},headers={},query='')=>new Request(url+query,{method:'POST',headers:{'content-type':'application/json','x-vetit-expected-user':actor,origin,...headers},body:JSON.stringify(body)});
@@ -33,7 +34,7 @@ test('API denies disabled, unverified account, injected subject, cross-site and 
   const response=await deletionIntakeResponse(req,who,enabled,invoke);assert.equal(response.status,status);assert.equal(response.headers.get('cache-control'),'private, no-store');
  }
  assert.equal(calls,0);
- const result=await deletionIntakeResponse(post(),auth,true,async submit=>{assert.equal(submit,true);return{data:{...receipt,email:'PRIVATE_EMAIL'},error:null};});
+ const result=await deletionIntakeResponse(post(),auth,true,async action=>{assert.deepEqual(action,{kind:"request",previousRequestId:null});return{data:{...receipt,email:'PRIVATE_EMAIL'},error:null};});
  assert.equal(result.status,200);assert.deepEqual(await result.json(),{apiVersion:1,...receipt});
  assert.equal((await deletionIntakeResponse(post(),auth,true,async()=>({data:empty}))).status,503);
  assert.equal((await deletionIntakeResponse(get(),auth,true,async()=>({data:{...receipt,accountId:other}}))).status,503);
@@ -68,27 +69,66 @@ test('uncertain requests require explicit status refresh; account switch and lat
  let release;const states=[],host=createDeletionWorkspace({baseUrl:origin,getIdentity,render:s=>states.push(s),request:async()=>new Promise(r=>{release=r;})});const pending=host.load();await drainNativeTasks();host.clear();release(receipt);await pending;assert.equal(states.at(-1).phase,'idle');host.dispose();
 });
 for(const platform of ['ios','android'])test('actual native component requires exact confirmation and clears private receipt on background '+platform,async()=>{
- let calls=0,present=false;const session={snapshot:()=>({userId:actor}),getSession:getIdentity,subscribe:()=>()=>{}};
+ let calls=0,current=empty;const session={snapshot:()=>({userId:actor}),getSession:getIdentity,subscribe:()=>()=>{}};
  const ui=mountNativeComponent('NativeAccountDeletion.tsx','NativeAccountDeletion',{session,apiBaseUrl:origin,testApiOrigin:origin},{
-  '../../src/lib/legal/account-deletion.js':{...mod,createDeletionWorkspace:opts=>createDeletionWorkspace({...opts,request:async input=>{calls++;if(input.submit)present=true;return present?receipt:empty;}})}
+  '../../src/lib/legal/account-deletion.js':{...mod,createDeletionWorkspace:opts=>createDeletionWorkspace({...opts,request:async input=>{calls++;if(input.withdrawRequestId){assert.equal(input.withdrawRequestId,receipt.requestId);current=withdrawn;}else if(input.submit){if(current.state==='withdrawn'){assert.equal(input.previousRequestId,receipt.requestId);current=renewed;}else current=receipt;}return current;}})}
  },{Platform:{OS:platform}});
  await drainNativeTasks();ui.render();assert.equal(ui.button('Submit account deletion request').props.disabled,true);
  ui.input(mod.deletionCopy('en').confirmation,'DELETE');assert.equal(ui.button('Submit account deletion request').props.disabled,true);
  ui.input(mod.deletionCopy('en').confirmation,DELETION_CONFIRMATION);assert.equal(ui.button('Submit account deletion request').props.disabled,false);
  ui.button('Submit account deletion request').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Awaiting review; your account and data have not been deleted/);assert.match(ui.text(),new RegExp(requestId));assert.equal(calls,3);
- ui.appState('background');assert.doesNotMatch(ui.text(),new RegExp(requestId));ui.unmount();
+ assert.equal(ui.button('Withdraw pending request').props.disabled,true);
+ ui.input(mod.deletionCopy('en').withdrawConfirmation,WITHDRAW_CONFIRMATION);ui.button('Withdraw pending request').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Request withdrawn/);assert.equal(calls,5);
+ assert.equal(ui.button('Submit account deletion request').props.disabled,true);ui.input(mod.deletionCopy('en').confirmation,DELETION_CONFIRMATION);ui.button('Submit account deletion request').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),new RegExp(renewed.requestId));assert.equal(calls,7);
+ ui.appState('background');assert.doesNotMatch(ui.text(),new RegExp(renewed.requestId));ui.unmount();
 });
 test('actual browser page script performs confirmation and receipt readback, clears hidden-page data',async()=>{
  const source=read('src/pages/account-deletion.astro');
  const compiled=ts.transpileModule(source.match(/<script>([\s\S]*?)<\/script>/)[1],{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const elements=new Map(['workspace','status','receipt','form','confirmation','submit','refresh'].map(id=>['deletion-'+id,{textContent:'',value:'',hidden:false,disabled:false,handlers:{},addEventListener(name,fn){this.handlers[name]=fn;}}]));
+ const elements=new Map(['workspace','status','receipt','form','label','confirmation','submit','refresh'].map(id=>['deletion-'+id,{textContent:'',value:'',hidden:false,disabled:false,handlers:{},addEventListener(name,fn){this.handlers[name]=fn;}}]));
  const events={},document={hidden:false,getElementById:id=>elements.get(id),addEventListener(name,fn){events[name]=fn;}},window={addEventListener(name,fn){events[name]=fn;}},location={origin};
- let calls=0,present=false;
- const injected={...mod,createDeletionWorkspace:opts=>createDeletionWorkspace({...opts,getIdentity,request:async input=>{calls++;if(input.submit)present=true;return present?receipt:empty;}})};
+ let calls=0,current=empty;
+ const injected={...mod,createDeletionWorkspace:opts=>createDeletionWorkspace({...opts,getIdentity,request:async input=>{calls++;if(input.withdrawRequestId){assert.equal(input.withdrawRequestId,receipt.requestId);current=withdrawn;}else if(input.submit){if(current.state==='withdrawn'){assert.equal(input.previousRequestId,receipt.requestId);current=renewed;}else current=receipt;}return current;}})};
  new Function('require','exports','document','window','location','fetch',compiled)(name=>{assert.equal(name,'../lib/legal/account-deletion.js');return injected;},{},document,window,location,()=>{throw Error('unexpected fetch');});
  await drainNativeTasks();const input=elements.get('deletion-confirmation'),button=elements.get('deletion-submit'),form=elements.get('deletion-form'),status=elements.get('deletion-status'),reference=elements.get('deletion-receipt');
  assert.equal(button.disabled,true);input.value=DELETION_CONFIRMATION;input.handlers.input();assert.equal(button.disabled,false);
- form.handlers.submit({preventDefault(){}});await drainNativeTasks();assert.match(status.textContent,/Awaiting review/);assert.match(reference.textContent,new RegExp(requestId));assert.equal(calls,3);assert.equal(form.hidden,true);
+ form.handlers.submit({preventDefault(){}});await drainNativeTasks();assert.match(status.textContent,/Awaiting review/);assert.match(reference.textContent,new RegExp(requestId));assert.equal(calls,3);assert.equal(form.hidden,false);assert.equal(button.disabled,true);assert.equal(button.textContent,'Withdraw pending request');
+ input.value=WITHDRAW_CONFIRMATION;input.handlers.input();form.handlers.submit({preventDefault(){}});await drainNativeTasks();assert.match(status.textContent,/Request withdrawn/);assert.equal(calls,5);assert.equal(button.disabled,true);
+ input.value=DELETION_CONFIRMATION;input.handlers.input();form.handlers.submit({preventDefault(){}});await drainNativeTasks();assert.match(reference.textContent,new RegExp(renewed.requestId));assert.equal(calls,7);
  document.hidden=true;events.visibilitychange();assert.equal(reference.textContent,'');
  assert.match(source,/login\?next=%2Faccount-deletion/);assert.match(source,/noindex,nofollow/);
+});
+
+test('withdrawal and renewal target the exact current receipt; deny stale, mismatched and unconfirmed mutations',async()=>{
+ assert.deepEqual(normalizeDeletionStatus({...withdrawn,email:'private'},actor),withdrawn);
+ assert.throws(()=>normalizeDeletionStatus({...withdrawn,withdrawnAt:'bad'},actor));
+ const body={action:'withdraw',confirmation:WITHDRAW_CONFIRMATION,requestId};
+ let calls=0;
+ const result=await deletionIntakeResponse(post(body),auth,true,async action=>{calls++;assert.deepEqual(action,{kind:'withdraw',requestId});return{data:withdrawn};});
+ assert.equal(result.status,200);assert.deepEqual(await result.json(),{apiVersion:1,...withdrawn});
+ for(const invalid of [{...body,accountId:actor},{...body,confirmation:DELETION_CONFIRMATION},{...body,requestId:'invalid'},{confirmation:DELETION_CONFIRMATION,previousRequestId:null}]){
+  assert.equal((await deletionIntakeResponse(post(invalid),auth,true,async()=>{calls++;})).status,400);
+ }
+ assert.equal(calls,1);
+ assert.equal((await deletionIntakeResponse(post(body),auth,true,async()=>({data:{state:'stale'}}))).status,409);
+ assert.equal((await deletionIntakeResponse(post(body),auth,true,async()=>({data:{...withdrawn,requestId:other}}))).status,503);
+ assert.equal((await deletionIntakeResponse(post({confirmation:DELETION_CONFIRMATION,previousRequestId:requestId}),auth,true,async action=>{assert.deepEqual(action,{kind:'request',previousRequestId:requestId});return{data:renewed};})).status,200);
+ assert.equal((await deletionIntakeResponse(post({confirmation:DELETION_CONFIRMATION,previousRequestId:requestId}),auth,true,async()=>({data:receipt}))).status,503);
+ const options={baseUrl:origin,expectedUserId:actor,fetchImpl:async(target,init)=>{assert.equal(target,url);assert.deepEqual(JSON.parse(init.body),body);return Response.json({apiVersion:1,...withdrawn});}};
+ assert.deepEqual(await requestDeletionStatus({...options,withdrawRequestId:requestId}),withdrawn);
+ await assert.rejects(requestDeletionStatus({...options,submit:true,withdrawRequestId:requestId}));
+});
+test('withdrawal requires explicit current reference and exact readback before another request',async()=>{
+ let current=receipt,calls=[],states=[],badReadback=false;
+ const host=createDeletionWorkspace({baseUrl:origin,getIdentity,render:s=>states.push(s),request:async opts=>{
+  calls.push(opts);if(opts.withdrawRequestId){assert.equal(opts.withdrawRequestId,requestId);current=withdrawn;return current;}
+  if(opts.submit){assert.equal(opts.previousRequestId,requestId);current=renewed;}
+  return badReadback?receipt:current;
+ }});
+ await host.withdraw(WITHDRAW_CONFIRMATION);assert.equal(calls.length,0);
+ await host.load();await host.withdraw(DELETION_CONFIRMATION);assert.equal(calls.length,1);
+ badReadback=true;await Promise.all([host.withdraw(WITHDRAW_CONFIRMATION),host.withdraw(WITHDRAW_CONFIRMATION)]);assert.equal(calls.length,3);assert.equal(states.at(-1).phase,'uncertain');
+ await host.withdraw(WITHDRAW_CONFIRMATION);await host.submit(DELETION_CONFIRMATION);assert.equal(calls.length,3);
+ badReadback=false;await host.load();assert.deepEqual(states.at(-1).value,withdrawn);
+ await host.submit(DELETION_CONFIRMATION);assert.deepEqual(states.at(-1).value,renewed);assert.equal(calls.length,6);host.dispose();
 });

@@ -30,8 +30,8 @@ const next=queue?.more&&last?'/admin/account-deletion-requests?'+new URLSearchPa
 <!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Privacy request review | Vetit Online</title></head>
 <body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page">
 <h1>Account deletion requests — Test intake</h1>
-{enabled&&admin?<><p>Read-only queue. Each receipt is a request awaiting review, not authorization to delete an account, revoke sessions or alter commerce records.</p>
+{enabled&&admin?<><p>Read-only queue of current pending requests. Withdrawn requests are excluded. A renewed request has a separate reference. Recheck its status before any future approved processing; no receipt authorizes deletion, session revocation or commerce changes.</p>
 <p><a href="/admin/account-deletion-requests">Refresh from first page</a></p>
-{queue?<>{queue.rows.length?<ul>{queue.rows.map(row=><li class="seller-panel"><strong>Request {row.requestId}</strong><p>Account identifier: {row.accountId}</p><p>Requested: {new Date(row.requestedAt).toLocaleString('en-IN')}</p><p>Awaiting review — no deletion performed</p></li>)}</ul>:<p>No recorded requests on this page.</p>}{next&&<p><a href={next}>Next requests</a></p>}</>:<p role="alert">Queue unavailable.</p>}</>:<p role="alert">Privacy request review is unavailable.</p>}
+{queue?<>{queue.rows.length?<ul>{queue.rows.map(row=><li class="seller-panel"><strong>Request {row.requestId}</strong><p>Account identifier: {row.accountId}</p><p>Requested: {new Date(row.requestedAt).toLocaleString('en-IN')}</p><p>Awaiting review — no deletion performed</p></li>)}</ul>:<p>No pending requests on this page.</p>}{next&&<p><a href={next}>Next requests</a></p>}</>:<p role="alert">Queue unavailable.</p>}</>:<p role="alert">Privacy request review is unavailable.</p>}
 <p><a href="/admin">Return to administration</a></p>
 </main></div></body></html>

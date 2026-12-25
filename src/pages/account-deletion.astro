@@ -22,7 +22,7 @@ const copy=deletionCopy('en');
  <p id="deletion-status" role="status" aria-live="polite">{copy.loading}</p>
  <p id="deletion-receipt" hidden></p>
  <form id="deletion-form" hidden>
-  <label for="deletion-confirmation">{copy.confirmation}</label>
+  <label id="deletion-label" for="deletion-confirmation">{copy.confirmation}</label>
   <input id="deletion-confirmation" type="text" autocomplete="off" maxlength="32" spellcheck="false" required disabled/>
   <button class="button button-secondary" type="submit" id="deletion-submit" disabled>{copy.submit}</button>
  </form>
@@ -32,7 +32,7 @@ const copy=deletionCopy('en');
 </main></div></body></html>
 <style>.deletion-page{max-width:43rem;margin:2rem auto;padding:0 1rem 2rem;line-height:1.6}.deletion-page form{display:grid;gap:.75rem;margin:1rem 0}.deletion-page input{min-height:44px;padding:.6rem;border:1px solid #9385aa;border-radius:.5rem}.deletion-page [hidden]{display:none!important}.deletion-page button{margin:0 0 .6rem}.deletion-page a:focus-visible,.deletion-page button:focus-visible{outline:2px solid #6339a8;outline-offset:3px}</style>
 <script>
-import {createDeletionWorkspace,deletionCopy,DELETION_CONFIRMATION,type DeletionState} from '../lib/legal/account-deletion.js';
+import {createDeletionWorkspace,deletionCopy,DELETION_CONFIRMATION,WITHDRAW_CONFIRMATION,type DeletionState} from '../lib/legal/account-deletion.js';
 const workspace=document.getElementById('deletion-workspace');
 if(workspace){
  const copy=deletionCopy('en');
@@ -41,22 +41,29 @@ if(workspace){
  const input=document.getElementById('deletion-confirmation') as HTMLInputElement;
  const submit=document.getElementById('deletion-submit') as HTMLButtonElement;
  const refresh=document.getElementById('deletion-refresh') as HTMLButtonElement;
+ const label=document.getElementById('deletion-label')!;
+ let withdrawing=false;
  const render=(state:DeletionState)=>{
-  const ready=state.phase==='ready'&&state.value.state==='not_requested';
-  const requested=state.phase==='ready'&&state.value.state==='requested';
+  const ready=state.phase==='ready';
+  withdrawing=ready&&state.value.state==='requested';
   form.hidden=!ready;input.disabled=!ready;input.value='';submit.disabled=true;
+  label.textContent=withdrawing?copy.withdrawConfirmation:copy.confirmation;
+  submit.textContent=withdrawing?copy.withdraw:copy.submit;
   refresh.disabled=state.phase==='loading'||state.phase==='submitting';
-  receipt.hidden=!requested;receipt.textContent='';
-  if(state.phase==='ready'&&state.value.state==='requested')receipt.textContent='Request reference: '+state.value.requestId+' · '+new Date(state.value.requestedAt).toLocaleString('en-IN');
-  status.textContent=state.phase==='ready'?(requested?copy.received:'No request recorded.'):state.phase==='loading'?copy.loading:state.phase==='submitting'?copy.sending:state.phase==='uncertain'?copy.uncertain:state.phase==='unavailable'?copy.unavailable:'';
+  receipt.hidden=true;receipt.textContent='';
+  if(state.phase==='ready'&&state.value.state!=='not_requested'){
+   receipt.hidden=false;
+   receipt.textContent='Request reference: '+state.value.requestId+' · '+new Date(state.value.requestedAt).toLocaleString('en-IN')+(state.value.state==='withdrawn'?' · Withdrawn: '+new Date(state.value.withdrawnAt).toLocaleString('en-IN'):'');
+  }
+  status.textContent=state.phase==='ready'?(state.value.state==='requested'?copy.received:state.value.state==='withdrawn'?copy.withdrawn:'No request recorded.'):state.phase==='loading'?copy.loading:state.phase==='submitting'?copy.sending:state.phase==='uncertain'?copy.uncertain:state.phase==='unavailable'?copy.unavailable:'';
  };
  const host=createDeletionWorkspace({baseUrl:location.origin,render,getIdentity:async signal=>{
   const response=await fetch('/api/moderation-session',{credentials:'same-origin',redirect:'error',cache:'no-store',signal});
   if(!response.ok||response.redirected)throw Error('Session unavailable');
   const body=await response.json();if(body?.apiVersion!==1||body.state!=='available'||typeof body.userId!=='string')throw Error('Session unavailable');return{userId:body.userId};
  }});
- input.addEventListener('input',()=>{submit.disabled=input.disabled||input.value!==DELETION_CONFIRMATION;});
- form.addEventListener('submit',event=>{event.preventDefault();if(!submit.disabled)void host.submit(input.value);});
+ input.addEventListener('input',()=>{submit.disabled=input.disabled||input.value!==(withdrawing?WITHDRAW_CONFIRMATION:DELETION_CONFIRMATION);});
+ form.addEventListener('submit',event=>{event.preventDefault();if(!submit.disabled&&input.value===(withdrawing?WITHDRAW_CONFIRMATION:DELETION_CONFIRMATION)){if(withdrawing)void host.withdraw(input.value);else void host.submit(input.value);}});
  refresh.addEventListener('click',()=>void host.load());
  document.addEventListener('visibilitychange',()=>{if(document.hidden)host.clear();else void host.load();});
  window.addEventListener('pagehide',()=>host.clear());
