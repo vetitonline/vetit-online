@@ -25,7 +25,7 @@ function compile(path,deps){
 test('native Test API accepts exactly the implemented signed client methods, never cookies alone',()=>{
  const routes=[
   ['GET','/api/moderation-session'],['GET','/api/moderation'],['POST','/api/moderation'],
-  ['GET','/api/buyer/orders'],['GET','/api/buyer/order-cancellation?orderId='+id],['POST','/api/buyer/order-cancellation'],['GET','/api/buyer/addresses'],['POST','/api/buyer/addresses'],['PATCH','/api/buyer/addresses'],
+  ['GET','/api/buyer/orders'],['GET','/api/account/deletion-request'],['POST','/api/account/deletion-request'],['GET','/api/buyer/order-cancellation?orderId='+id],['POST','/api/buyer/order-cancellation'],['GET','/api/buyer/addresses'],['POST','/api/buyer/addresses'],['PATCH','/api/buyer/addresses'],
   ['GET','/api/buyer/cart?view=saved'],['POST','/api/buyer/cart?view=saved'],
   ['GET','/api/appointments'],['GET','/api/appointments?view=notifications'],['GET','/api/appointments?view=availability&businessId='+id],['GET','/api/appointments?businessId='+id],
   ['POST','/api/appointments'],['POST','/api/buyer/appointments'],['POST','/api/checkout/quote'],['POST','/api/checkout/hold'],
@@ -160,4 +160,9 @@ test('buyer cancellation admits only single-order read or queryless POST through
  assert.equal(status('/api/buyer/order-cancellation?orderId='+id+'&extra=1','GET',bearer),400);
  assert.equal(status('/api/buyer/order-cancellation?orderId='+id,'POST',bearer),400);
  assert.equal(status('/api/buyer/order-cancellation','PATCH',bearer),404);
+});
+
+test('privacy intake admits only queryless authenticated GET and POST, never staff or delete endpoints',()=>{
+ for(const method of ['GET','POST']){assert.equal(status('/api/account/deletion-request?accountId='+id,method,bearer),400);assert.equal(status('/api/account/deletion-request',method),401);}
+ assert.equal(status('/api/account/deletion-request','DELETE',bearer),404);assert.equal(status('/admin/account-deletion-requests','GET',bearer),404);assert.equal(status('/api/account/deletion-request/execute','POST',bearer),404);
 });

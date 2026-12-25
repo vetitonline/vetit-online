@@ -3,6 +3,7 @@ import '../../styles.css';
 import LanguagePreference from '../components/LanguagePreference.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import { authenticateApiRequest } from '../lib/supabase/api-auth';
+import {allowTestDeletionIntake} from '../lib/legal/account-deletion.js';
 import {legalPreviewEnabled} from '../lib/legal/policy-preview.js';
 
 export const prerender = false;
@@ -14,6 +15,7 @@ const unavailable = auth.state === 'unavailable';
 if (unavailable) Astro.response.status = 503;
 
 const legalPreview=legalPreviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_LEGAL_PREVIEW);
+const deletionIntake=allowTestDeletionIntake(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_ACCOUNT_DELETION_INTAKE);
 const signIn = '/login?next=%2Faccount';
 const customer = [
   { label: 'Delivery addresses', href: '/addresses', icon: '⌂' },
@@ -38,7 +40,7 @@ const business = [
       <LanguagePreference/>
       {[{ title: 'Customer', rows: customer }, { title: 'Business', rows: business },
         { title: 'Staff', rows: [{ label: 'Staff access', href: '/admin/login', icon: '⚿' }] },
-        ...(legalPreview?[{title:'Legal and privacy',rows:[{label:'Legal and privacy review — draft',href:'/legal',icon:'§'}]}]:[])].map(({title, rows}) => (
+        ...(legalPreview||deletionIntake?[{title:'Legal and privacy',rows:[...(legalPreview?[{label:'Legal and privacy review — draft',href:'/legal',icon:'§'}]:[]),...(deletionIntake?[{label:'Request account deletion',href:'/account-deletion',icon:'§'}]:[])]}]:[])].map(({title, rows}) => (
         <nav aria-label={title} class="account-group">
           <h2>{title}</h2>
           <ul>{rows.map(({label, href, icon}) => <li><a href={href}>

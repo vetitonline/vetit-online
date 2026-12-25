@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, AppState, Pressable, StyleSheet, Text, View} from 'react-native';
 import {NativeSignIn} from './NativeSignIn';
 import {NativeLegalPreview} from './NativeLegalPreview';
+import {NativeAccountDeletion} from './NativeAccountDeletion';
 import {NativeModeration, type NativeModerationProps} from './NativeModeration';
 import {ModerationWorkspace, type ModerationWorkspaceProps} from './ModerationWorkspace';
 import {NativeBuyerOrders} from './NativeBuyerOrders';
@@ -26,6 +27,7 @@ const sections = [
   {id: 'seller', icon: '🏪', en: 'Seller workspace', hi: 'विक्रेता कार्यक्षेत्र'},
   {id: 'provider', icon: '🗓️', en: 'Provider schedule', hi: 'सेवा प्रदाता का समय'},
   {id: 'review', icon: '📋', en: 'Listing review', hi: 'लिस्टिंग समीक्षा'},
+  {id: 'delete-account',icon:'§',en:'Request account deletion',hi:'खाता हटाने का अनुरोध'},
   {id: 'legal', icon: '§', en: 'Legal and privacy review — draft', hi: 'कानूनी और गोपनीयता समीक्षा — प्रारूप'},
 ] as const;
 
@@ -43,10 +45,10 @@ function AccountRow({label, icon, onPress, id, disabled = false}: {
   </Pressable>;
 }
 
-export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin, webOrigin, language, openWeb, testBuildRevision, legalPreview=false}: {
+export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin, webOrigin, language, openWeb, testBuildRevision, legalPreview=false,deletionIntake=false}: {
   screen: AccountScreen | null; onNavigate: (screen: AccountScreen | null) => void;
   native?: NativeModerationProps; moderation?: ModerationWorkspaceProps;
-  apiOrigin: string; webOrigin: string; language: 'en' | 'hi'; openWeb: (path: string) => void; testBuildRevision?: string|null; legalPreview?: boolean;
+  apiOrigin: string; webOrigin: string; language: 'en' | 'hi'; openWeb: (path: string) => void; testBuildRevision?: string|null; legalPreview?: boolean; deletionIntake?:boolean;
 }) {
   const session = native?.session;
   const [verified, setVerified] = useState({session, identity: session?.snapshot() ?? null});
@@ -85,7 +87,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
   }, [identity?.userId, screen]);
 
   const canReview = Boolean(identity?.reviewerHint || moderation);
-  const visibleScreen = (screen === 'review' && !canReview) || (screen==='legal'&&!legalPreview) ? null : screen;
+  const visibleScreen = (screen === 'review' && !canReview) || (screen==='legal'&&!legalPreview) || (screen==='delete-account'&&!deletionIntake) ? null : screen;
   const activeSection = sections.find(section => section.id === visibleScreen);
   const openRow = (label: string, path: string) => <AccountRow label={label} onPress={() => openWeb(path)} />;
   const signInRow = () => <AccountRow label={hi ? 'साइन इन करें' : 'Sign in'} icon="🔑" onPress={() => onNavigate('profile')} />;
@@ -109,7 +111,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
     {!activeSection && <>
       {!identity && signInRow()}
       <View style={styles.group}>
-        {sections.filter(section => (section.id !== 'review' || canReview) && (section.id !== 'legal' || legalPreview) && (section.id !== 'profile' || identity)).map(section =>
+        {sections.filter(section => (section.id !== 'review' || canReview) && (section.id !== 'legal' || legalPreview) && (section.id!=='delete-account'||deletionIntake) && (section.id !== 'profile' || identity)).map(section =>
           <AccountRow key={section.id} id={`account-${section.id}`} label={section[language]} icon={section.icon} onPress={() => onNavigate(section.id)} />)}
       </View>
       {testBuildRevision !== undefined && <Text testID="account-test-build" selectable style={styles.testBuild}>
@@ -156,6 +158,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
       {!nativeProps && openRow(hi?'सेवा प्रदाता पंजीकरण ऑनलाइन':'Set up service provider online','/seller/provider')}
       {openRow(hi ? 'सेवा प्रदाता का समय ऑनलाइन' : 'Open provider scheduling online', '/appointments#appointment-provider')}
     </>}
+    {visibleScreen==='delete-account'&&deletionIntake&&(nativeProps?<NativeAccountDeletion key={identity?.userId} {...nativeProps}/>:native?signInRow():openRow(hi?'खाता हटाने का अनुरोध ऑनलाइन':'Request account deletion online','/account-deletion'))}
     {visibleScreen === 'legal' && legalPreview && <NativeLegalPreview language={language}/>}
     {visibleScreen === 'review' && <>
       {nativeProps && identity?.reviewerHint && <NativeProviderActivation key={'activation-review:'+identity.userId} {...nativeProps} reviewer />}

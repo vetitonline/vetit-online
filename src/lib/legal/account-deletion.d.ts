@@ -1,0 +1,14 @@
+export const DELETION_CONFIRMATION:string;
+export function allowTestDeletionIntake(origin:unknown,flag:unknown):boolean;
+export function allowNativeTestDeletionIntake(origin:unknown,flag:unknown,revision:unknown):boolean;
+export function deletionTimestamp(v:unknown):boolean;
+export type DeletionReceipt={accountId:string;requestId:string;requestedAt:string};
+export type DeletionStatus={state:'not_requested';accountId:string}|({state:'requested'}&DeletionReceipt);
+export type DeletionState={phase:'idle'|'loading'|'submitting'|'uncertain'|'unavailable'}|{phase:'ready';value:DeletionStatus};
+export function normalizeDeletionStatus(value:unknown,expectedUserId:string):DeletionStatus;
+export function normalizeDeletionQueue(value:unknown):{rows:DeletionReceipt[];more:boolean};
+export function deletionCursor(params:URLSearchParams):{p_after_at:string|null;p_after_id:string|null};
+export function deletionIntakeResponse(request:Request,auth:{state:'authenticated';user:{id:string}}|{state:'unavailable'|'unauthenticated'},enabled:boolean,invoke:(submit:boolean)=>Promise<{data:unknown;error:unknown}>):Promise<Response>;
+export function requestDeletionStatus(options:{baseUrl:string;expectedUserId:string;accessToken?:string;submit?:boolean;signal?:AbortSignal;fetchImpl?:typeof fetch}):Promise<DeletionStatus>;
+export function createDeletionWorkspace(options:{baseUrl:string;getIdentity:(signal:AbortSignal)=>Promise<{userId:string;accessToken?:string}>;render:(state:DeletionState)=>void;request?:typeof requestDeletionStatus;timeoutMs?:number}):{load():Promise<void>;submit(confirmation:string):Promise<void>;clear():void;dispose():void};
+export function deletionCopy(language:string):{title:string;notice:string;confirmation:string;submit:string;received:string;loading:string;sending:string;unavailable:string;uncertain:string;refresh:string};

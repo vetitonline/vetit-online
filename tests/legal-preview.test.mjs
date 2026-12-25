@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import * as policy from '../src/lib/legal/policy-preview.js';
+import * as deletion from '../src/lib/legal/account-deletion.js';
 import {TEST_SUPABASE_ORIGIN} from '../src/lib/supabase/test-endpoints.js';
 import {mountNativeComponent} from './native-component-harness.mjs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
@@ -32,7 +33,7 @@ function frontmatter(path,environment,slug){
  const source=read(path),code=source.match(/^---\n([\s\S]*?)\n---/)[1].replaceAll('import.meta.env.','environment.');
  const compiled=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const headers=new Map(),Astro={response:{headers:{set:(k,v)=>headers.set(k,v)},status:200},params:{document:slug}};
- const exports={};const result=new Function('require','exports','Astro','environment',compiled+'; return '+(path.endsWith('index.astro')?'available':'document')+';')(name=>name.endsWith('policy-preview.js')?policy:{},exports,Astro,environment);
+ const exports={};const result=new Function('require','exports','Astro','environment',compiled+'; return '+(path.endsWith('index.astro')?'available':'document')+';')(name=>name.endsWith('policy-preview.js')?policy:name.endsWith('account-deletion.js')?deletion:{},exports,Astro,environment);
  assert.equal(exports.prerender,false);assert.equal(headers.get('Cache-Control'),'private, no-store');assert.equal(headers.get('X-Robots-Tag'),'noindex, nofollow');
  return {result,status:Astro.response.status,source};
 }

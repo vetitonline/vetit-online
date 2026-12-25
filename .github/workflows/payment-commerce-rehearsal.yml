@@ -164,6 +164,13 @@ on:
       - 'tests/native-appointment-notifications.test.mjs'
       - 'tests/native-account.test.mjs'
       - 'tests/legal-preview.test.mjs'
+      - 'tests/account-deletion.test.mjs'
+      - 'src/pages/account-deletion.astro'
+      - 'src/pages/api/account/deletion-request.ts'
+      - 'src/pages/admin/account-deletion-requests.astro'
+      - 'mobile/src/NativeAccountDeletion.tsx'
+      - 'supabase/test-project/account-deletion-intake.proposal.sql'
+      - 'docs/offline/account-deletion-*'
       - 'src/lib/legal/**'
       - 'src/pages/legal/**'
       - 'mobile/src/NativeLegalPreview.tsx'
@@ -250,6 +257,7 @@ jobs:
           node docs/offline/payment-buyer-status-rehearsal.mjs --check-fixtures
           node docs/offline/seller-dispatch-address-rehearsal.mjs --check-fixtures
           node docs/offline/customer-cancellation-rehearsal.mjs --check-fixtures
+          node docs/offline/account-deletion-rehearsal.mjs --check-fixtures
           node docs/offline/ai-catalogue-quota-rehearsal.mjs --check-fixture
       - name: Install isolated PostgreSQL driver and native test compiler
         run: |
@@ -268,7 +276,7 @@ jobs:
       - name: Seller verification and reviewer regression
         run: node --test tests/native-seller-review.test.mjs tests/moderation-api.test.mjs tests/moderation-mobile.test.mjs tests/moderation-panel.test.mjs tests/moderation-session-workspace.test.mjs tests/native-moderation-session.test.mjs tests/native-moderation-queue.test.mjs tests/native-component-compatibility.test.mjs tests/secure-native-auth.test.mjs
       - name: Native order component regression
-        run: node --test tests/native-buyer-orders.test.mjs tests/native-catalogue-assistant.test.mjs tests/native-language-preference.test.mjs tests/native-appointment-notifications.test.mjs tests/native-customer-appointments.test.mjs tests/native-service-booking.test.mjs tests/native-account.test.mjs tests/native-provider-profile.test.mjs tests/legal-preview.test.mjs
+        run: node --test tests/native-buyer-orders.test.mjs tests/native-catalogue-assistant.test.mjs tests/native-language-preference.test.mjs tests/native-appointment-notifications.test.mjs tests/native-customer-appointments.test.mjs tests/native-service-booking.test.mjs tests/native-account.test.mjs tests/native-provider-profile.test.mjs tests/legal-preview.test.mjs tests/account-deletion.test.mjs
       - name: Web order and checkout page script regression
         run: node --test tests/marketplace-pages.test.mjs
       - name: Fresh loopback PostgreSQL inbox and combined rehearsals
@@ -295,6 +303,7 @@ jobs:
           rehearse docs/offline/payment-buyer-status-rehearsal.mjs
           rehearse docs/offline/seller-dispatch-address-rehearsal.mjs
           rehearse docs/offline/customer-cancellation-rehearsal.mjs
+          rehearse docs/offline/account-deletion-rehearsal.mjs
           rehearse docs/offline/ai-catalogue-quota-rehearsal.mjs
 
       - name: Fresh loopback PostgreSQL appointment lifecycle and marketplace

@@ -124,3 +124,14 @@ test('draft legal review is opt-in, accessible to guests and never a web handoff
   f.ui.unmount();
  }
 });
+
+test('delete-account intake is opt-in and uses the verified native session rather than external website on both profiles',async()=>{
+ for(const platform of ['ios','android']){
+  const f=mount(platform,{userId:'customer',reviewerHint:false});await f.settle();
+  assert.equal(f.row('Request account deletion'),undefined);
+  f.props.screen='delete-account';f.ui.render();assert.equal(f.find('NativeAccountDeletion'),undefined);
+  f.props.screen=null;f.props.deletionIntake=true;f.ui.render();f.press('Request account deletion');
+  assert.ok(f.find('NativeAccountDeletion'));assert.deepEqual(f.opened,[]);
+  f.publish(null);f.ui.render();assert.equal(f.find('NativeAccountDeletion'),undefined);f.ui.unmount();
+ }
+});
