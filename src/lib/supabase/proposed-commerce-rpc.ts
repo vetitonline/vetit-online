@@ -40,6 +40,7 @@ type ProposedCommerceRpcs = {
   vetit_buyer_cancellation_status: { args:{p_order_id:string}; returns:unknown };
   vetit_request_order_cancellation: { args:{p_order_id:string;p_reason:string}; returns:unknown };
   vetit_admin_cancellation_queue: { args:{p_after_at:string|null;p_after_id:string|null}; returns:unknown };
+  vetit_admin_review_cancellation: { args:{p_order_id:string;p_request_id:string;p_disposition:'refer_for_validation'|'support_review'}; returns:unknown };
   vetit_seller_dispatch_address: { args: {p_fulfilment_id:string}; returns:unknown };
   advance_seller_fulfilment: {
     args: { p_fulfilment_id: string; p_next_status: string; p_carrier: string | null; p_tracking_reference: string | null };

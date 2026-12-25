@@ -3,16 +3,27 @@ import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
 import {authenticateApiRequest} from '../../lib/supabase/api-auth';
 import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
-import {allowTestCancellationIntake,normalizeCancellationQueue,cancellationCopy} from '../../lib/buyer/cancellation-intake.js';
+import {allowTestCancellationIntake,normalizeCancellationQueue,cancellationCopy,reviewCancellationForm} from '../../lib/buyer/cancellation-intake.js';
+import {readBoundedBody} from '../../lib/api/read-bounded-body';
 import {orderId} from '../../lib/buyer/order-contract.js';
 Astro.response.headers.set('Cache-Control','private, no-store');
 Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
 const auth=await authenticateApiRequest(Astro.request,Astro.cookies);
 if(auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
 const admin=auth.state==='authenticated'&&[true,'true'].includes(auth.user.app_metadata?.vetit_admin);
 const enabled=allowTestCancellationIntake(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_CANCELLATION_INTAKE);
 let queue:ReturnType<typeof normalizeCancellationQueue>|null=null;
 let error=false;
+let submissionUncertain=false;
+if(Astro.request.method==='POST'){
+ const result=await reviewCancellationForm(Astro.request,auth,enabled,readBoundedBody,async args=>{
+  if(auth.state!=='authenticated')return {data:null,error:true};
+  return callProposedCommerceRpc(auth.supabase,'vetit_admin_review_cancellation',args);
+ });
+ if(result.state==='reviewed')return Astro.redirect('/admin/cancellation-requests',303);
+ Astro.response.status=result.status;submissionUncertain=true;
+}
 const query=Astro.url.searchParams;
 const afterAt=query.get('afterAt'),afterId=query.get('afterId');
 if(auth.state==='unavailable')Astro.response.status=503;
@@ -35,10 +46,18 @@ const next=queue?.more&&last?'/admin/cancellation-requests?'+new URLSearchParams
  <h1>Customer cancellation requests</h1>
  {admin&&enabled?<><p>Review these requests against current shipment and payment evidence. A request does not cancel an order, stop dispatch or authorise a refund.</p>
   <p><a href="/admin/orders">Order overview</a> · <a href="/admin/cancellation-requests">Refresh from first page</a></p>
+  {submissionUncertain&&<p role="alert">The review was not confirmed. Refresh the queue and check the recorded outcome before submitting again.</p>}
   {error?<p role="alert">The cancellation request queue is unavailable.</p>:queue?.rows.length?<ul>{queue.rows.map(row=><li class="seller-panel">
    <strong>Order {row.orderId}</strong><p>{copy.reasons[row.reason]} · {new Date(row.requestedAt).toLocaleString('en-IN')}</p>
    <p>Current order: {row.orderStatus} · {row.eligibleNow?'Unshipped at latest check — review required':'Shipment or order state changed — manual review required'}</p>
-   <p>Request reference: {row.requestId}</p></li>)}</ul>:<p>No recorded requests on this page.</p>}
+   <p>Request reference: {row.requestId}</p>
+   {row.review?<p role="status">Review recorded: {row.review.disposition==='refer_for_validation'?'Refer for cancellation and payment validation':'Further customer support review'} · {new Date(row.review.reviewedAt).toLocaleString('en-IN')}. This is not cancellation or refund approval.</p>:
+   !submissionUncertain&&auth.state==='authenticated'&&<form method="post" action="/admin/cancellation-requests" class="seller-form">
+    <input type="hidden" name="expectedActor" value={auth.user.id}/><input type="hidden" name="requestId" value={row.requestId}/><input type="hidden" name="orderId" value={row.orderId}/>
+    <label>Review outcome <select name="disposition" required><option value="">Choose outcome</option>{row.eligibleNow&&<option value="refer_for_validation">Refer for cancellation and payment validation</option>}<option value="support_review">Further customer support review</option></select></label>
+    <label><input type="checkbox" name="confirmed" value="yes" required/> I have reviewed this request and understand this does not cancel the order or authorise payment.</label>
+    <button type="submit" class="button button-secondary">Record review</button>
+   </form>}</li>)}</ul>:<p>No recorded requests on this page.</p>}
    {next&&<p><a href={next}>Next requests</a></p>}
  </>:<p role="alert">{admin?'Cancellation intake is not enabled in this environment.':'Administrator access required.'}</p>}
  <p><a href="/admin">Return to administration</a></p>

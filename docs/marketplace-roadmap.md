@@ -1,5 +1,7 @@
 # Vetit Online marketplace roadmap
 
+**Current requirements register:** [marketplace functionality coverage](marketplace-functionality-coverage.md). This roadmap preserves the original phased plan; its current-behavior sections reflect the earlier foundation and should not override the later launch-readiness evidence.
+
 This roadmap extends the Astro/Supabase product marketplace into an India-first pet, livestock, and local animal-care services marketplace. It preserves the existing homepage brand and visual structure. This document distinguishes working features from foundations and planned work; sample homepage product cards are illustrative and are never service-provider or booking records.
 
 ## Architecture

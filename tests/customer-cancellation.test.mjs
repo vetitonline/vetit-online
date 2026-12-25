@@ -75,3 +75,37 @@ test('native real TSX requires a reason and confirmation, then displays request 
  ui.button('Send cancellation request').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Request received. Awaiting review./);assert.equal(calls,2);
  ui.appState('background');assert.doesNotMatch(ui.text(),/Request received/);ui.unmount();
 });
+test('staff review form verifies trusted staff, exact account/request, confirmation and origin before RPC',async()=>{
+ const admin={state:'authenticated',user:{id:actor,app_metadata:{vetit_admin:true}}};
+ const review={disposition:'refer_for_validation',reviewedAt:'2026-12-25T12:10:00Z'};
+ const form={expectedActor:actor,requestId,orderId:id,disposition:review.disposition,confirmed:'yes'};
+ const formUrl=origin+'/admin/cancellation-requests';
+ const make=(b=form,headers={},query='')=>new Request(formUrl+query,{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded',...headers},body:new URLSearchParams(b)});
+ const read=async (request,max)=>{assert.equal(max,1024);const value=await request.text();if(value.length>max)throw Error();return value;};
+ let calls=0;
+ const invoke=async args=>{calls++;assert.deepEqual(args,{p_order_id:id,p_request_id:requestId,p_disposition:review.disposition});return{data:{state:'reviewed',orderId:id,requestId,review},error:null};};
+ for(const [req,who,enabled,status] of [
+ [make(),auth,true,403],[make(),{state:'authenticated',user:{id:actor,user_metadata:{vetit_admin:true}}},true,403],[make(),admin,false,503],
+ [make({...form,expectedActor:other}),admin,true,401],[make({...form,confirmed:'no'}),admin,true,400],[make({...form,disposition:'approve_refund'}),admin,true,400],
+ [make({...form,requestId:'bad'}),admin,true,400],[make({...form,unknown:'x'}),admin,true,400],[make({...form,confirmed:'x'.repeat(1200)}),admin,true,400],
+ [make(form,{origin:'https://other.invalid'}),admin,true,403],[make(form,{'sec-fetch-site':'cross-site'}),admin,true,403],[make(form,{authorization:'Bearer test',origin:''}),admin,true,403],
+ [make(form,{'content-type':'application/json'}),admin,true,415],[make(form,{},'?extra=1'),admin,true,400]]){
+  assert.equal((await mod.reviewCancellationForm(req,who,enabled,read,invoke)).status,status);
+ }
+ assert.equal(calls,0);
+ assert.deepEqual(await mod.reviewCancellationForm(make(),admin,true,read,invoke),{status:200,state:'reviewed'});assert.equal(calls,1);
+ for(const [data,status] of [[{state:'conflict'},409],[{state:'not_eligible'},409],[{state:'not_found'},404],[{state:'reviewed',orderId:other,requestId,review},503],[{state:'reviewed',orderId:id,requestId,review:{...review,disposition:'support_review'}},503]]){
+  assert.equal((await mod.reviewCancellationForm(make(),admin,true,read,async()=>({data}))).status,status);
+ }
+});
+test('review projection never exposes reviewer identity or falsely claims cancellation; native displays outcome',()=>{
+ const review={disposition:'support_review',reviewedAt:'2026-12-25T12:10:00Z'},reviewed={...receipt,review};
+ const projected=normalizeCancellation({...raw,review:{...review,reviewerProfileId:'PRIVATE_REVIEWER'}},id);
+ assert.deepEqual(projected,reviewed);assert.doesNotMatch(JSON.stringify(projected),/PRIVATE_REVIEWER/);
+ assert.deepEqual(normalizeCancellation({...raw,review:{...review,disposition:'refunded'}},id),{state:'unavailable'});
+ assert.match(mod.cancellationRequestMessage(projected,'en'),/customer support review is needed/);
+ const rows=normalizeCancellationQueue({state:'available',more:false,rows:[{...raw,orderStatus:'confirmed',eligibleNow:true,review:{...review,reviewerProfileId:'PRIVATE_REVIEWER'}}]}).rows;assert.deepEqual(rows[0].review,review);assert.doesNotMatch(JSON.stringify(rows),/PRIVATE_REVIEWER/);
+ const session={snapshot:()=>({userId:actor}),subscribe:()=>()=>{},getSession:getIdentity};
+ const ui=mountNativeComponent('NativeCancellationIntake.tsx','NativeCancellationIntake',{status:projected,orderId:id,session,apiBaseUrl:origin,testApiOrigin:origin},{'../../src/lib/buyer/cancellation-intake.js':mod});
+ assert.match(ui.text(),/Your order has not been cancelled by this request/);assert.equal(ui.button('Send cancellation request'),undefined);ui.unmount();
+});

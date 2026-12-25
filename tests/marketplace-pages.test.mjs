@@ -97,6 +97,13 @@ test('actual web order detail requires explicit cancellation confirmation and re
  assert.match(content.textContent,/Request received. Awaiting review./);assert.match(content.textContent,/Your order is not cancelled/);
  page.document.hidden=true;page.events.visibilitychange();assert.doesNotMatch(content.textContent,/Request received/);
 });
+test('actual web order status displays staff review without claiming approval or enabling a new request',async()=>{
+ const detail={apiVersion:1,state:'available',order,items:[],fulfilments:[],truncated:false,cancellation:{state:'requested',orderId:id,requestId:'10000000-0000-4000-8000-000000000008',reason:'changed_mind',requestedAt:'2026-12-25T12:00:00Z',review:{disposition:'refer_for_validation',reviewedAt:'2026-12-25T12:01:00Z',reviewerProfileId:'PRIVATE_REVIEWER'}}};
+ const page=await mount('src/pages/orders.astro',orderDependencies(async()=>Response.json(detail)),'?orderId='+id);
+ const content=page.elements.get('orders-content'),walk=node=>[node,...node.children.flatMap(walk)];
+ assert.match(content.textContent,/Reviewed: cancellation and payment checks are pending/);assert.match(content.textContent,/Your order has not been cancelled by this request/);assert.doesNotMatch(content.textContent,/PRIVATE_REVIEWER/);
+ assert.equal(walk(content).some(n=>n.tagName==='BUTTON'&&n.textContent==='Send cancellation request'),false);
+});
 test('actual order page distinguishes empty, sign-in, not-found and unavailable UI',async()=>{
   for(const [status,message,signin] of [[200,'No orders yet.',false],[401,'Sign in',true],[404,'Order not found',false],[503,'temporarily unavailable',false]]){
     const page=await mount('src/pages/orders.astro',orderDependencies(async()=>new Response(status===200?JSON.stringify({apiVersion:1,state:'available',orders:[],nextCursor:null}):'SYNTHETIC_PRIVATE',{status})));

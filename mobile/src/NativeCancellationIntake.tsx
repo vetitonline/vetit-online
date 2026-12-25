@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {AppState,Pressable,Text,View} from 'react-native';
 import type {NativeModerationSession} from './moderation-session.js';
 import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
-import {cancellationCopy,cancellationReasons,createCancellationIntake,type CancellationReason,type CancellationState,type CancellationUIState} from '../../src/lib/buyer/cancellation-intake.js';
+import {cancellationCopy,cancellationRequestMessage,cancellationReasons,createCancellationIntake,type CancellationReason,type CancellationState,type CancellationUIState} from '../../src/lib/buyer/cancellation-intake.js';
 export function NativeCancellationIntake({status,orderId,session,apiBaseUrl,testApiOrigin,language='en'}:{status:CancellationState;orderId:string;session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string}){
  const copy=cancellationCopy(language);
  const [reason,setReason]=useState<CancellationReason|null>(null),[confirmed,setConfirmed]=useState(false),[result,setResult]=useState<CancellationUIState|null>(null);
@@ -20,7 +20,7 @@ export function NativeCancellationIntake({status,orderId,session,apiBaseUrl,test
  const state=result?.phase==='requested'?'requested':status.state;
  return <View style={{gap:8}}>
   <Text accessibilityRole="header">{copy.title}</Text>
-  {state==='requested'?<Text accessibilityLiveRegion="polite">{copy.requested}</Text>:state==='unavailable'?<Text>{copy.unavailable}</Text>:state==='not_eligible'?<Text>{copy.notEligible}</Text>:<>
+  {state==='requested'?<Text accessibilityLiveRegion="polite">{cancellationRequestMessage(result?.phase==='requested'?result.value:status,language)}</Text>:state==='unavailable'?<Text>{copy.unavailable}</Text>:state==='not_eligible'?<Text>{copy.notEligible}</Text>:<>
    <Text>{copy.intro}</Text>
    <Text>{copy.choose}</Text>
    {cancellationReasons.map(v=><Pressable key={v} accessibilityRole="radio" accessibilityState={{checked:reason===v,disabled:!!result}} disabled={!!result} style={{minHeight:44,justifyContent:'center'}} onPress={()=>setReason(v)}><Text>{reason===v?'● ':'○ '}{copy.reasons[v]}</Text></Pressable>)}

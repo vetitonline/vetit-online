@@ -17,7 +17,7 @@ import SiteHeader from '../components/SiteHeader.astro';
   <button class="button button-primary" id="orders-more" type="button" hidden>Load more</button>
 </main></div>
 <script>
-  import {cancellationCopy,cancellationReasons,createCancellationIntake,type CancellationReason} from '../lib/buyer/cancellation-intake.js';
+  import {cancellationCopy,cancellationRequestMessage,cancellationReasons,createCancellationIntake,type CancellationReason} from '../lib/buyer/cancellation-intake.js';
   import {buyerParcelLines} from '../lib/buyer/order-parcels.js';
   import { createWebBuyerOrders } from '../lib/buyer/order-workspace.js';
   import type { OrderWorkspaceState } from '../lib/buyer/order-workspace.js';
@@ -91,7 +91,7 @@ import SiteHeader from '../components/SiteHeader.astro';
     if(cancellation){
       const c=cancellationCopy(language.value),panel=paragraph(content,'','section');panel.className='seller-panel';
       paragraph(panel,c.title,'h2');
-      if(cancellation.state==='requested')paragraph(panel,c.requested);
+      if(cancellation.state==='requested')paragraph(panel,cancellationRequestMessage(cancellation,language.value));
       else if(cancellation.state==='not_eligible')paragraph(panel,c.notEligible);
       else if(cancellation.state==='unavailable')paragraph(panel,c.unavailable);
       else{
@@ -106,7 +106,7 @@ import SiteHeader from '../components/SiteHeader.astro';
         select.addEventListener('change',review);checkbox.addEventListener('change',review);
         cancellationHost=createCancellationIntake({orderId:order.id,baseUrl:location.origin,getIdentity,render:result=>{
           button.disabled=true;select.disabled=true;checkbox.disabled=true;
-          feedback.textContent=result.phase==='requested'?c.requested:result.phase==='submitting'?c.submitting:c.uncertain;
+          feedback.textContent=result.phase==='requested'?cancellationRequestMessage(result.value,language.value):result.phase==='submitting'?c.submitting:c.uncertain;
         }});
         button.addEventListener('click',()=>{if(checkbox.checked&&cancellationReasons.includes(select.value as CancellationReason))void cancellationHost?.submit(select.value as CancellationReason);});
       }

@@ -2,16 +2,21 @@ import {TEST_SUPABASE_ORIGIN,resolveMobileApiBase} from '../supabase/test-endpoi
 import {orderId} from './order-contract.js';
 import {readJsonBody} from '../api/json-body.js';
 import {isSameOriginMutation} from '../api/request-security.js';
+export const cancellationDispositions=['refer_for_validation','support_review'];
 export const cancellationReasons=['changed_mind','incorrect_order','delivery_concern','other'];
 export const allowTestCancellationIntake=(url,flag)=>url===TEST_SUPABASE_ORIGIN&&flag==='true';
 const time=value=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(value)&&Number.isFinite(Date.parse(value));
+export function normalizeCancellationReview(value){
+ if(!value||!cancellationDispositions.includes(value.disposition)||!time(value.reviewedAt))throw Error('Review unavailable');
+ return{disposition:value.disposition,reviewedAt:value.reviewedAt};
+}
 export function normalizeCancellation(value,id){
  try{
   if(value?.state==='unavailable')return {state:'unavailable'};
   if(orderId(value.orderId)!==orderId(id))throw Error();
   if(['eligible','not_eligible'].includes(value.state))return {state:value.state,orderId:orderId(id)};
   if(value.state==='requested'&&cancellationReasons.includes(value.reason)&&time(value.requestedAt))return {
-   state:'requested',orderId:orderId(id),requestId:orderId(value.requestId),reason:value.reason,requestedAt:value.requestedAt};
+   state:'requested',orderId:orderId(id),requestId:orderId(value.requestId),reason:value.reason,requestedAt:value.requestedAt,...(value.review===undefined?{}:{review:normalizeCancellationReview(value.review)})};
  }catch{/* fail closed */}
  return{state:'unavailable'};
 }
@@ -19,7 +24,7 @@ export function normalizeCancellationQueue(value){
  if(value?.state!=='available'||!Array.isArray(value.rows)||value.rows.length>25||typeof value.more!=='boolean'||(value.more&&value.rows.length!==25))throw Error('Queue unavailable');
  const rows=value.rows.map(r=>{
   if(!cancellationReasons.includes(r.reason)||!time(r.requestedAt)||typeof r.eligibleNow!=='boolean'||!['pending','confirmed','processing','fulfilled','cancelled','refunded'].includes(r.orderStatus))throw Error();
-  return{requestId:orderId(r.requestId),orderId:orderId(r.orderId),reason:r.reason,requestedAt:r.requestedAt,orderStatus:r.orderStatus,eligibleNow:r.eligibleNow};
+  return{requestId:orderId(r.requestId),orderId:orderId(r.orderId),reason:r.reason,requestedAt:r.requestedAt,orderStatus:r.orderStatus,eligibleNow:r.eligibleNow,...(r.review===undefined?{}:{review:normalizeCancellationReview(r.review)})};
  });
  if(new Set(rows.map(r=>r.requestId)).size!==rows.length||new Set(rows.map(r=>r.orderId)).size!==rows.length)throw Error();
  return{rows,more:value.more};
@@ -51,6 +56,33 @@ export async function cancellationResponse(request,auth,enabled,invoke){
   if(normalized.state==='unavailable'||(reason&&normalized.state==='eligible'))return json({state:'unavailable'},503);
   return json(normalized,reason&&normalized.state==='not_eligible'?409:200);
  }catch{return json({state:'unavailable'},503);}
+}
+// Admin's same-origin form records triage only. An authenticated customer or
+// wrong/stale administrator cannot submit it. No refund or order RPC is called.
+export async function reviewCancellationForm(request,auth,enabled,readBody,invoke){
+ const result=(status,state)=>({status,state});
+ if(auth.state==='unavailable'||!enabled)return result(503,'unavailable');
+ if(auth.state!=='authenticated'||![true,'true'].includes(auth.user.app_metadata?.vetit_admin))return result(403,'restricted');
+ if(request.method!=='POST'||!isSameOriginMutation(request,{allowBearer:false}))return result(403,'restricted');
+ if(request.headers.get('content-type')?.split(';',1)[0]?.trim().toLowerCase()!=='application/x-www-form-urlencoded')return result(415,'invalid_request');
+ let id,requestId,disposition;
+ try{
+  if(new URL(request.url).searchParams.size)throw Error();
+  const body=new URLSearchParams(await readBody(request,1024));
+  if(body.size!==5||[...body.keys()].sort().join(',')!=='confirmed,disposition,expectedActor,orderId,requestId'||body.get('confirmed')!=='yes')throw Error();
+  if(body.get('expectedActor')!==auth.user.id)return result(401,'restricted');
+  id=orderId(body.get('orderId'));requestId=orderId(body.get('requestId'));disposition=body.get('disposition');
+  if(!cancellationDispositions.includes(disposition))throw Error();
+ }catch{return result(400,'invalid_request');}
+ try{
+  const {data,error}=await invoke({p_order_id:id,p_request_id:requestId,p_disposition:disposition});
+  if(error)return result(503,'unavailable');
+  if(data?.state==='not_found')return result(404,'not_found');
+  if(data?.state==='restricted')return result(403,'restricted');
+  if(['conflict','not_eligible'].includes(data?.state))return result(409,data.state);
+  if(data?.state!=='reviewed'||orderId(data.orderId)!==id||orderId(data.requestId)!==requestId||normalizeCancellationReview(data.review).disposition!==disposition)return result(503,'unavailable');
+  return result(200,'reviewed');
+ }catch{return result(503,'unavailable');}
 }
 export async function requestBuyerCancellation({baseUrl,expectedUserId,orderId:id,reason,accessToken,signal,fetchImpl=fetch}){
  id=orderId(id);expectedUserId=orderId(expectedUserId);
@@ -92,5 +124,7 @@ export function createCancellationIntake({orderId:id,getIdentity,baseUrl,render,
  return{submit,dispose(){disposed=true;epoch++;active?.abort();}};
 }
 export const cancellationCopy=language=>language==='hi'?{
- title:'रद्द करने का अनुरोध',intro:'यह केवल अनुरोध है। ऑर्डर अपने आप रद्द नहीं होगा और शिपमेंट जारी रह सकता है।',choose:'कारण चुनें',submit:'अनुरोध भेजें',confirm:'मैं रद्द करने का अनुरोध करना चाहता हूँ।',requested:'अनुरोध दर्ज हुआ। समीक्षा बाकी है।',unavailable:'अनुरोध अभी उपलब्ध नहीं है।',notEligible:'यह ऑर्डर ऑनलाइन रद्द करने के अनुरोध के लिए पात्र नहीं है।',uncertain:'अनुरोध की पुष्टि नहीं हुई। दोबारा कोशिश करने से पहले ऑर्डर रीफ़्रेश करें।',submitting:'अनुरोध भेज रहे हैं…',reasons:{changed_mind:'मन बदल गया',incorrect_order:'गलत ऑर्डर',delivery_concern:'डिलीवरी संबंधी चिंता',other:'अन्य'}
-}:{title:'Request cancellation',intro:'This is a request only. Your order is not cancelled and dispatch may continue.',choose:'Choose a reason',submit:'Send cancellation request',confirm:'I confirm that I want to request cancellation.',requested:'Request received. Awaiting review.',unavailable:'Cancellation requests are currently unavailable.',notEligible:'This order is not eligible for an online cancellation request.',uncertain:'Request not confirmed. Refresh the order before trying again.',submitting:'Sending request…',reasons:{changed_mind:'Changed my mind',incorrect_order:'Ordered the wrong item',delivery_concern:'Delivery concern',other:'Other'}};
+ title:'रद्द करने का अनुरोध',intro:'यह केवल अनुरोध है। ऑर्डर अपने आप रद्द नहीं होगा और शिपमेंट जारी रह सकता है।',choose:'कारण चुनें',submit:'अनुरोध भेजें',confirm:'मैं रद्द करने का अनुरोध करना चाहता हूँ।',requested:'अनुरोध दर्ज हुआ। समीक्षा बाकी है।',validation:'अनुरोध की समीक्षा हुई। रद्द करने और भुगतान की जाँच बाकी है।',support:'अनुरोध की समीक्षा हुई। ग्राहक सहायता द्वारा आगे की जाँच बाकी है।',unavailable:'अनुरोध अभी उपलब्ध नहीं है।',notEligible:'यह ऑर्डर ऑनलाइन रद्द करने के अनुरोध के लिए पात्र नहीं है।',uncertain:'अनुरोध की पुष्टि नहीं हुई। दोबारा कोशिश करने से पहले ऑर्डर रीफ़्रेश करें।',submitting:'अनुरोध भेज रहे हैं…',reasons:{changed_mind:'मन बदल गया',incorrect_order:'गलत ऑर्डर',delivery_concern:'डिलीवरी संबंधी चिंता',other:'अन्य'}
+}:{title:'Request cancellation',intro:'This is a request only. Your order is not cancelled and dispatch may continue.',choose:'Choose a reason',submit:'Send cancellation request',confirm:'I confirm that I want to request cancellation.',requested:'Request received. Awaiting review.',validation:'Reviewed: cancellation and payment checks are pending. Your order has not been cancelled by this request.',support:'Reviewed: further customer support review is needed. Your order has not been cancelled by this request.',unavailable:'Cancellation requests are currently unavailable.',notEligible:'This order is not eligible for an online cancellation request.',uncertain:'Request not confirmed. Refresh the order before trying again.',submitting:'Sending request…',reasons:{changed_mind:'Changed my mind',incorrect_order:'Ordered the wrong item',delivery_concern:'Delivery concern',other:'Other'}};
+
+export function cancellationRequestMessage(value,language){const copy=cancellationCopy(language);return value?.review?.disposition==='refer_for_validation'?copy.validation:value?.review?.disposition==='support_review'?copy.support:copy.requested;}
