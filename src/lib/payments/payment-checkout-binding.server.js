@@ -1,4 +1,5 @@
 // Disposable Test server adapter. No client endpoint, provider mutation or order creation.
+import {PayableCheckoutError} from '../commerce/payable-checkout.server.js';
 import {assessPaymentEvent} from './payment-reconciliation.server.js';
 const id=(v,prefix)=>typeof v==='string'&&new RegExp('^'+prefix+'_[A-Za-z0-9]{1,96}$').test(v);
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
@@ -39,7 +40,15 @@ export function createTestCheckoutBinding({pool,enabled=false,databaseMode,envir
   const n=Number(rows[0]?.now_ms);if(!money(n))fail();return n;
  }
  async function checkout(client,attempt,buyer){
-  const snapshot=await readLockedCheckout(client,{holdAttempt:attempt,buyerId:buyer});
+  let snapshot;
+  try { snapshot=await readLockedCheckout(client,{holdAttempt:attempt,buyerId:buyer}); }
+  catch(error) {
+   // Real locked payable readers reject expired or changed reviews. This
+   // is an unavailable checkout, not a transient database failure; preserve
+   // the immutable binding so a signed late capture can be assessed for recovery.
+   if(error instanceof PayableCheckoutError&&error.code!=='test_configuration_required')return {row:null};
+   throw error;
+  }
   return {row:payable(snapshot,attempt,buyer,await now(client))};
  }
  async function binding(client,orderId){

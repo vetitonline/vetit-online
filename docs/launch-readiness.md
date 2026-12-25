@@ -826,3 +826,24 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   harness checks, not live browser or physical device acceptance. No
   application UI change, hosted migration, payment or deploy. The new
   branch push must rerun the isolated PostgreSQL and broader CI checks.
+
+### Confirmed isolated PostgreSQL run and late capture recovery
+- GitHub run [51771593220](https://github.com/vetitonline/vetit-online/actions/runs/51771593220)
+  verified `04cae4c3ec87300d67b8234cb188077d78593278`: all steps succeeded,
+  527 passing Node test executions across step reports (overlapping suites
+  may repeat tests) and zero failures. The real isolated PostgreSQL payment
+  intent/expiry, inbox, commerce, buyer payment status and appointment/
+  provider rehearsals passed. Hosted release gates remain unchanged.
+- Added a private recovery-only capture transaction for a known Test payment
+  received after an unconsumed protected reservation expires. It validates
+  the committed assessed signed event and independently looked-up exact
+  unrefunded capture, rechecks binding and expired-hold case under locks,
+  records unique capture evidence plus an immutable recovery marker, and
+  denies automatic order/stock consumption. Normal checkout binding now
+  distinguishes expired/rejected payable review from unexpected errors.
+- It connects to the existing manually approved full-payment recovery refund
+  ledger without automatically reserving or issuing a refund. Protected
+  stock release after full verified refund and unknown order creation
+  resolution remain ahead. 59 focused local checks passed; the new combined
+  PostgreSQL scenarios await CI. No actual provider call, database migration,
+  flag activation, device test or production deployment.

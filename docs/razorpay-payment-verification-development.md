@@ -517,3 +517,53 @@ unconfirmed/intent-only expiry, locked unpaid backlog, distinct case creation,
 no duplicate cases and the existing paid-order/cancellation/return lifecycle.
 Those updated real PostgreSQL scenarios have not run in this local
 environment. No hosted migration, Test flag, provider request or deployment.
+
+## PostgreSQL CI confirmation and late-capture recovery (25 December 2026)
+
+GitHub Actions run [51771593220](https://github.com/vetitonline/vetit-online/actions/runs/51771593220)
+for `04cae4c3ec87300d67b8234cb188077d78593278` completed successfully,
+including the revised payment-aware expiry fixture on real isolated
+PostgreSQL. Its job log reports 527 passing test executions (sum of the
+individual Node test-step counts, which may overlap), zero failures, plus the
+individual transaction rehearsal receipts for inbox, combined commerce,
+buyer payment status, AI quota and appointment/provider marketplace. This
+supersedes the previous payment-aware expiry real-integration-pending note.
+It does not certify hosted privileges, actual provider Test payments or
+physical devices.
+
+The new `offline/payment-recovery-capture.sql` combined fixture and private
+`expired-capture-recovery.server.js` adapter handle a known, payment-bound
+checkout whose protected stock hold has actually expired. They require the
+stored assessed signed capture event, exact Test account/order/payment and
+amount, a queued expired-hold case and a new independent provider GET
+confirming the captured payment is still entirely unrefunded. The adapter
+does not hold database locks across the lookup. The transaction rechecks
+the event and binding, locks capture/hold in the existing order/refund
+sequence, refuses consumed/released holds or an order receipt, and stores
+unique capture evidence and an immutable recovery-only marker together.
+The marker independently blocks consumption and order receipts. Duplicate
+records do not create a second capture; mismatches or unknown/previously
+refunded provider outcomes stay in manual review. Provider IDs and private
+diagnostics are not returned by the adapter. Lost commit acknowledgement is
+not success. The normal binding reader now recognizes rejected/expired
+payable reviews as unavailable, while propagating unexpected database or
+configuration failures, allowing a late event to be assessed instead of
+looping on an expired quote.
+
+The recovery marker makes the capture eligible for the existing separately
+approved full-value `payment_recovery` refund ledger (no original order).
+It does not reserve or issue a refund automatically. Even after a verified
+full refund, protected stock remains held here until the separate
+transaction-bound release resolution is implemented. Intent-only cases
+with no confirmed provider order and partial/previous refunds require
+separate reconciliation. No provider creation, refund API, customer/staff
+endpoint, hosted schema, flags or deployment is activated.
+
+`npm run test:expired-capture-recovery` passed 59 focused local checks
+(six new, 53 regressions). Fixture ordering and script syntax passed. The
+updated real PostgreSQL combined workflow tests a late signed capture,
+wrong provider amount, independent concurrent duplicate recovery,
+automatic-order denial, approved synthetic full refund evidence and
+continued stock protection. Those new scenarios have not yet executed in
+the local environment; GitHub runs the new isolated candidate after it is
+saved. All external provider responses in this rehearsal are synthetic.

@@ -177,6 +177,17 @@ test('binding is Test-only, requires a reviewed payable checkout, checks exact b
  assert.equal((await f.bind()).state,'bound');assert.equal((await f.bind()).state,'already_bound');
  assert.equal(count(f.d.db,'checkout_bindings'),1);
 });
+test('an expired locked payable reader gives late payment assessment recovery context, not an inbox failure',async t=>{
+ const {PayableCheckoutError}=await import('../src/lib/commerce/payable-checkout.server.js');
+ const f=bindingFixture(t);await f.bind();
+ const ledger=createTestCheckoutBinding({...f.opts,readLockedCheckout:async()=>{throw new PayableCheckoutError('hold_unavailable');}});
+ await accept(f.inbox);const claim=await f.inbox.claim();
+ const decision=await assessRecordedRazorpayEvent({event:claim.event,readOrder:ledger.readOrder,lookup:f.opts.lookup,nowMs:6000});
+ assert.deepEqual(decision,{decision:'manual_review',reason:'order_or_reservation_unavailable'});
+ await f.inbox.finish(claim,decision);assert.equal(count(f.d.db,'capture_evidence'),0);
+ const broken=createTestCheckoutBinding({...f.opts,readLockedCheckout:async()=>{throw Error('database unavailable');}});
+ await assert.rejects(broken.readOrder({...scope,providerOrderId}),/database unavailable/);
+});
 test('a hold cannot be rebound to another provider order or changed checkout snapshot',async t=>{
  const f=bindingFixture(t);await f.bind();
  await assert.rejects(f.bind({providerOrder:{...providerOrder,id:'order_Another'}}));

@@ -6,6 +6,7 @@ import {createHmac,randomUUID} from 'node:crypto';
 import {createPostgresTestPaymentInbox} from '../../src/lib/payments/payment-inbox-postgres.server.js';
 import {acceptRazorpayTestEvent} from '../../src/lib/payments/webhook-intake.server.js';
 import {assessRecordedRazorpayEvent} from '../../src/lib/payments/payment-event-worker.server.js';
+import {createExpiredCaptureRecovery} from '../../src/lib/payments/expired-capture-recovery.server.js';
 import {createTestPaymentExpiry} from '../../src/lib/payments/payment-aware-expiry.server.js';
 import {createTestCheckoutBinding} from '../../src/lib/payments/payment-checkout-binding.server.js';
 import {createPaidTestOrder} from '../../src/lib/payments/paid-test-order.server.js';
@@ -16,7 +17,7 @@ import {preparePayableChargeRequest} from '../../src/lib/commerce/payable-checko
 import {readReview,readCatalogue,createLockedCheckout} from './payment-commerce-readers.mjs';
 
 const names=['payment-commerce-baseline.sql','authoritative-inventory.sql','authoritative-reservations.sql','payment-event-inbox.sql',
- 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-aware-expiry.sql'];
+ 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-aware-expiry.sql','payment-recovery-capture.sql'];
 const sql=names.map(name=>readFileSync(new URL(name,import.meta.url),'utf8'));
 for(const [i,name] of names.entries()){
  if(name.startsWith('payment-'))assert.ok(sql[i].indexOf("current_database() <> 'vetit_payment_inbox_scratch'")>=0);
@@ -40,6 +41,7 @@ async function run(){
  const payments=new Map(),refunds=new Map();
  const lookup={payment:async id=>payments.get(id),refund:async(paymentId,id)=>{const r=refunds.get(id);assert.equal(r?.paymentId,paymentId);return r;}};
  const inbox=createPostgresTestPaymentInbox(cfg);
+ const recovery=createExpiredCaptureRecovery({...cfg,lookup});
  const expiry=createTestPaymentExpiry({...cfg,readLockedCheckout:createLockedCheckout(secret)});
  const binding=createTestCheckoutBinding({...cfg,readLockedCheckout:createLockedCheckout(secret),lookup});
  const order=createPaidTestOrder({...cfg,secret,lookup,readLockedReview:readReview,readLockedCatalogue:readCatalogue});
@@ -196,7 +198,29 @@ async function run(){
   }
   const again=await expiry.runCycle();assert.equal(again.state,'review_required');assert.equal(again.released+again.queued,0);
   assert.equal((await row('select count(*)::int n from vetit_payments.expired_hold_reviews')).n,3);
-  console.log('Combined PostgreSQL synthetic capture/order lock race, cancellation, refund, inspected return and payment-aware expiry passed.');
+  // A real signed inbox event delivered after expiry becomes recovery-only
+  // evidence, not a paid order. Provider responses remain synthetic.
+  payments.set(bound.paymentId,{...scope,id:bound.paymentId,orderId:bound.providerOrderId,currency:'INR',status:'captured',captured:true,amountMinor:105000,amountRefundedMinor:0});
+  const late=await deliver('payment.captured',{payment:{entity:{entity:'payment',id:bound.paymentId,order_id:bound.providerOrderId,amount:105000,currency:'INR',status:'captured',captured:true}}},'evt_late_capture');
+  assert.equal(late.result.decision,'manual_review');assert.equal(late.result.reason,'order_or_reservation_unavailable');
+  payments.get(bound.paymentId).amountMinor=104999;
+  assert.equal((await recovery.record(late.digest)).reason,'provider_mismatch_or_refunded');
+  assert.equal((await row('select count(*)::int n from vetit_payments.recovery_captures')).n,0);
+  payments.get(bound.paymentId).amountMinor=105000;
+  const lateResults=await Promise.all([recovery.record(late.digest),recovery.record(late.digest)]);
+  assert.deepEqual(lateResults.map(r=>r.state).sort(),['already_recorded','recovery_capture_recorded']);
+  assert.equal((await row('select count(*)::int n from vetit_payments.recovery_captures')).n,1);
+  assert.equal((await row('select count(*)::int n from vetit_payments.capture_evidence where provider_order_id=$1',[bound.providerOrderId])).n,1);
+  assert.equal((await order.confirm(bound.providerOrderId)).state,'manual_review');
+  assert.equal((await row('select count(*)::int n from vetit_payments.order_receipts where provider_order_id=$1',[bound.providerOrderId])).n,0);
+  const recoveredRefund=await recordRefund(bound,randomUUID(),'payment_recovery',105000,'LateRecovery');
+  assert.equal(recoveredRefund.state,'full_refund_recorded');
+  assert.equal(recoveredRefund.reconciliationRequired,false);
+  // This checkpoint deliberately does not authorize release of protected stock,
+  // even after refund. A separate guarded resolution will do so.
+  assert.deepEqual(await stock(bound.sku),{quantity_on_hand:10,quantity_reserved:2});
+  await assert.rejects(q('select vetit_stock.release_authoritative($1,$2)',[bound.holdAttempt,bound.buyerId]),/Payment recovery required/);
+  console.log('Combined PostgreSQL synthetic capture/order lock race, cancellation, refund, inspected return, payment-aware expiry and late-capture recovery passed.');
  }finally{
   if(locker){try{await locker.query('rollback');}finally{locker.release(true);}}
   await Promise.allSettled(waiting);await pool.end();
