@@ -183,3 +183,24 @@ test('large provider candidate sets use bounded verification queries rather than
   assert.deepEqual(queryBatches.map(x=>x[3].length),[100,100,5]);
   assert.equal(new Set(queryBatches.flatMap(x=>x[3])).size,205);
 });
+
+test('empty public listing data is a successful unpopulated marketplace, not an unavailable API',async()=>{
+ const {getPublicServices}=server({...values,listings:[]});
+ const result=await getPublicServices(new Request('https://example.invalid/services'),{},{});
+ assert.equal(result.state,'available');assert.equal(result.services.length,0);assert.equal(result.truncated,false);
+ assert.ok(result.categories.length>0);
+ assert.equal(search.serviceEmptyNotice().title,'No services available yet');
+});
+
+test('native clear-service-filters action removes manual and nearby search scope without a location request',()=>{
+ const app=source('mobile/App.tsx');
+ const line=app.split('\n').find(value=>value.includes('const clearServiceFilters=()=>{'));
+ const body=line?.slice(line.indexOf('()=>{')+5,-2);
+ assert.ok(body);const calls=[];
+ const names=['setServiceCity','setServiceLocality','setServicePostalCode','setServiceCategory','setAppliedServiceLocation','setBookingService','setAvailability'];
+ new Function('Keyboard',...names,body)({dismiss:()=>calls.push(['keyboard'])},...names.map(name=>value=>calls.push([name,value])));
+ assert.deepEqual(calls,[['keyboard'],['setServiceCity',''],['setServiceLocality',''],['setServicePostalCode',''],['setServiceCategory',''],['setAppliedServiceLocation',{city:'',locality:'',postalCode:''}],['setBookingService',null],['setAvailability',{}]]);
+ assert.match(app,/serviceResults\.stage==='idle'/);
+ assert.match(app,/onPress=\{clearServiceFilters\}/);
+ assert.match(source('src/pages/services.astro'),/Clear service filters/);
+});

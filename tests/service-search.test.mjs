@@ -5,7 +5,7 @@ import {
   matchServiceLocation,
   normalizePostalCode,
   normalizeServiceSearch,
-  ServiceSearchError, serviceCategoryBranch, serviceCategoryOptions, serviceSearchBounds, serviceCoverageNotice,
+  ServiceSearchError, serviceCategoryBranch, serviceCategoryOptions, serviceSearchBounds, serviceCoverageNotice, serviceEmptyNotice,
 } from '../src/lib/services/service-search.js';
 
 const publicLocation = {
@@ -93,4 +93,16 @@ test('malformed provider coordinates and private location flags cannot appear as
   assert.match(serviceCoverageNotice(true,0),/More matching providers may exist/);
   assert.match(serviceCoverageNotice(true,5),/limited set/);
   assert.equal(serviceCoverageNotice(false,0),null);
+});
+
+test('successful empty service responses distinguish no published services, filters, radius and bounded coverage',()=>{
+  assert.equal(serviceEmptyNotice().title,'No services available yet');
+  assert.match(serviceEmptyNotice().message,/when their service listings are published/);
+  assert.match(serviceEmptyNotice({filtered:true}).message,/Clear the filters/);
+  assert.match(serviceEmptyNotice({nearby:true,filtered:true}).message,/wider radius/);
+  for(const options of [{},{filtered:true},{nearby:true}]) {
+    const notice=serviceEmptyNotice({...options,truncated:true});
+    assert.equal(notice.title,'Limited search results');
+    assert.match(notice.message,/More matching providers may exist/);
+  }
 });

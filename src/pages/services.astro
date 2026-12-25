@@ -5,7 +5,7 @@ import { formatPrice } from '../lib/marketplace/featured-products';
 import { getPublicServices } from '../lib/marketplace/services';
 import type { ServiceSearch } from '../lib/marketplace/services';
 import {canRequestServiceAppointments,serviceAppointmentNotice} from '../lib/services/service-client.js';
-import { normalizeServiceSearch, ServiceSearchError, serviceCategoryOptions, serviceCoverageNotice } from '../lib/services/service-search.js';
+import { normalizeServiceSearch, ServiceSearchError, serviceCategoryOptions, serviceCoverageNotice, serviceEmptyNotice } from '../lib/services/service-search.js';
 
 let invalidSearch = false;
 let search: ServiceSearch;
@@ -67,6 +67,7 @@ const selectedCategory = categoryOptions.find((item) => item.slug === category);
             <input name="postalCode" value={postalCode} maxlength="20" autocomplete="postal-code" placeholder="e.g. 400050">
           </label>
           <button class="button button-primary" type="submit">Search services</button>
+          {(category || city || locality || postalCode) && <a class="button button-secondary" href={`/services?countryCode=${encodeURIComponent(countryCode ?? 'IN')}`}>Clear service filters</a>}
           <button class="button button-secondary" id="service-use-location" type="button">Use my location</button>
           <label>Distance
             <select id="service-radius">
@@ -113,9 +114,7 @@ const selectedCategory = categoryOptions.find((item) => item.slug === category);
             </>
           ) : (
             <p class="product-empty-state">
-              {serviceCoverageNotice(result.truncated,0) ?? (category || city || locality || postalCode
-                ? 'No published services match these filters yet.'
-                : 'No service providers have published listings yet. Verified providers will appear here when they are approved.')}
+              {serviceEmptyNotice({truncated:result.truncated,filtered:!!(category || city || locality || postalCode)}).message}
             </p>
           )}
           {result.truncated && result.services.length > 0 && <p class="service-booking-note">{serviceCoverageNotice(true,result.services.length)}</p>}
@@ -127,7 +126,7 @@ const selectedCategory = categoryOptions.find((item) => item.slug === category);
   <script src="../../script.js"></script>
   <script>
     import {requestServices,canRequestServiceAppointments,serviceAppointmentNotice} from '../lib/services/service-client.js';
-    import {approximateServiceLocation,serviceCoverageNotice} from '../lib/services/service-search.js';
+    import {approximateServiceLocation,serviceCoverageNotice,serviceEmptyNotice} from '../lib/services/service-search.js';
     import { requestAppointmentSlots, formatAppointmentAvailability } from '../lib/services/appointment-client.js';
 
     const serviceForm = document.querySelector<HTMLFormElement>('#service-search-form')!;
@@ -212,7 +211,7 @@ const selectedCategory = categoryOptions.find((item) => item.slug === category);
           if(data.state!=='available')throw new Error('Service search unavailable');
           results.replaceChildren();
           if (!data.services.length) {
-            appendText(results, 'p', 'product-empty-state', serviceCoverageNotice(data.truncated,0) ?? 'No verified providers were found within that distance. Try a wider radius or search by city.');
+            appendText(results, 'p', 'product-empty-state', serviceEmptyNotice({truncated:data.truncated,nearby:true}).message);
           } else {
             const heading = appendText(results, 'h2', '', `${data.services.length} nearby service${data.services.length === 1 ? '' : 's'}`);
             heading.setAttribute('aria-live', 'polite');

@@ -94,3 +94,16 @@ test('reviewer can cancel approval and refresh cancels pending confirmation',asy
  assert.equal(writes,1);
  ui.unmount();
 });
+
+for (const platform of ['ios','android']) {
+ test(`native ${platform} email acknowledgment distinguishes delivery from link-only email and clears stale guidance`,async()=>{
+  let sends=0,dismissals=0,verifications=0;
+  const auth={requestEmailOtp:async()=>{sends++;},verifyEmailOtp:async()=>{verifications++;}};
+  const ui=mountNativeComponent('NativeSignIn.tsx','NativeSignIn',{auth,session:{refresh:async()=>{}},language:'en'},{},{Platform:{OS:platform},Keyboard:{dismiss(){dismissals++;}}});
+  ui.input('Email','test@example.invalid');ui.button('Send email code').props.onPress();await drainNativeTasks();ui.render();
+  assert.match(ui.text(),/Request accepted/);assert.match(ui.text(),/only a confirmation link/);assert.match(ui.text(),/before requesting another email/);
+  assert.equal(sends,1);assert.equal(verifications,0);assert.equal(dismissals,1);assert.ok(ui.button('Verify code'));
+  ui.input('Email','other@example.invalid');assert.doesNotMatch(ui.text(),/Request accepted|only a confirmation link/);assert.equal(ui.button('Verify code'),undefined);
+  ui.unmount();
+ });
+}

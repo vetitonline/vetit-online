@@ -135,6 +135,16 @@ export function serviceCoverageNotice(truncated, resultCount) {
     : 'Only a limited set of matching services is shown. Narrow your service type or location to refine the results.';
 }
 
+/** Call only after an available response with zero results. An unfiltered
+ * empty response does not imply that the user's location or filters are wrong. */
+export function serviceEmptyNotice({truncated=false,filtered=false,nearby=false}={}) {
+  const limited = serviceCoverageNotice(truncated,0);
+  if (limited) return { title:'Limited search results', message:limited };
+  if (nearby) return { title:'No matching services', message:'No published verified services match this distance. Try a wider radius or search by city or postcode.' };
+  if (filtered) return { title:'No matching services', message:'No published services match these filters. Clear the filters or try another location.' };
+  return { title:'No services available yet', message:'Verified providers will appear when their service listings are published.' };
+}
+
 export function haversineDistanceKm(latitudeA, longitudeA, latitudeB, longitudeB) {
   const toRadians = value => value * Math.PI / 180;
   const dLat = toRadians(latitudeB - latitudeA);

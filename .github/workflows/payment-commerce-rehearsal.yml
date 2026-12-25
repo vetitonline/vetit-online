@@ -68,6 +68,8 @@ on:
       - 'tests/native-moderation-*.test.mjs'
       - 'tests/secure-native-auth.test.mjs'
       - 'tests/native-component-compatibility.test.mjs'
+      - 'tests/native-component-harness.mjs'
+      - 'mobile/src/NativeSignIn.tsx'
       - 'tests/native-seller-review.test.mjs'
       - 'src/lib/seller/provider-setup*'
       - 'src/lib/seller/provider-services*'

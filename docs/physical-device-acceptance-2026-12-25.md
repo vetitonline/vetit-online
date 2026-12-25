@@ -33,3 +33,12 @@ maestro test -e EXPO_GO_APP_ID=host.exp.exponent -e VETIT_EXPO_URL=<existing-tes
 ```
 
 For iOS automation use an appropriately configured macOS/iOS simulator environment; the physical iPhone session is manual. Existing catalogue/services flows require the corresponding live Test fixture readiness. The flow and its selectors have local contract coverage only; real device execution is pending.
+
+
+## 25 December session evidence and follow-up
+
+- Owner performed the initial physical iPhone walkthrough with screenshots of shop, services, cart and account; Android had initial shop navigation evidence, but the owner explicitly deferred repeating the remaining iPhone steps on Android today. Do not certify full Android acceptance or repeat the initial manual smoke solely to investigate these shared blockers. Exact Expo/API revisions and complete journey results remain unverified in this record.
+- Native buyer authentication **blocked**. Two inbox deliveries were verified; latest was a link-only confirmation email, and the existing buyer remains unconfirmed. Fix both Test templates as specified in [the Auth runbook](test-auth-cross-device.md) before a fresh single OTP pilot. A delivery acknowledgment is not a device session.
+- Populated service discovery **blocked**. A read-only aggregate on the isolated Test project found zero nonarchived service listings and zero published service listings. Empty results are expected until a dedicated verified Test provider publishes through the existing approval flow. This establishes the data blocker, not a failure of the search algorithm; neither a synthetic fixture nor actual publication has been performed.
+- Regression tests distinguish loading, successful unfiltered empty, filtered empty, nearby empty, truncated and unavailable responses. Clear filters on mobile and web; never fabricate listings. Once approved fixture data exists, verify one India-based service appears unfiltered, matches its city or postcode, is absent on unrelated filters, and opens its provider profile. Booking writes remain separately gated.
+- End today's physical testing. Remaining device acceptance should target the fixed Auth and populated-data journeys only once all Test setup prerequisites are satisfied. No replay of identical failed steps, no production changes.

@@ -14,3 +14,4 @@ export function serviceCategoryOptions<T extends {slug:string;name:string;parent
 export function hasServiceLocationFilter(search:Required<ServiceSearch>):boolean;
 export function serviceSearchBounds(search:Required<ServiceSearch>):{minLatitude:number;maxLatitude:number;minLongitude:number|null;maxLongitude:number|null}|null;
 export function serviceCoverageNotice(truncated:boolean,resultCount:number):string|null;
+export function serviceEmptyNotice(options?:{truncated?:boolean;filtered?:boolean;nearby?:boolean}):{title:string;message:string};

@@ -13,7 +13,7 @@ After saving SMTP and the configuration below, request a single pilot email for 
 ### Redirects and templates
 
 1. In Test **Authentication → URL Configuration**, set **Site URL** to the verified HTTPS Test origin. Allow the exact HTTPS callback URL used by staff email requests, including `/auth/callback?next=%2Fadmin%2Flogin` if the pilot requests that URL, and `/auth/confirm` for password recovery. Keep any other Test redirect entries that are still needed. Exclude live domains from this Test flow.
-2. Under **Authentication → Emails → Templates**, use links to the new confirmation screen. For example, in Magic Link and Confirm signup use `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email`. Staff can add `&amp;next=%2Fadmin%2Flogin` when using a staff-specific template. Also include `{{ .Token }}` in the template if testers need to enter a code instead of tapping a link.
+2. Under **Authentication → Emails → Templates**, use links to the new confirmation screen. For example, in Magic Link and Confirm signup use `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email`. Staff can add `&amp;next=%2Fadmin%2Flogin` when using a staff-specific template. For native Test sign-in, **both Magic link or OTP and Confirm sign up must include** `{{ .Token }}` as a plainly labelled, typed verification code. Confirmed accounts receive Magic link or OTP; unconfirmed accounts receive Confirm sign up. Keep the existing verified Test confirmation link for web use. Do not disable email confirmation or change account confirmation flags.
 3. For Invite user use the same link with `type=invite`. For Reset password use `type=recovery`. The confirmation page requires an explicit POST so opening a link in an email scanner does not consume it. A recovery form asks for a new password and redirects only after a confirmed update.
 4. Check the email OTP expiry under **Authentication → Sign In / Providers → Email**. Use a suitable short duration such as one hour. A link can be invalidated before that time by a previous redemption. A fresh message after configuration is required.
 
@@ -50,3 +50,20 @@ Current milestone: Preview redeploy of `ad52140` used the branch-scoped Test Sup
 Send exactly one fresh email to the existing dedicated Test administrator after the HTTPS callback is reachable and the dashboard settings are verified. Open it on iPhone, confirm on the Test page, and verify `/admin/login` leads to the admin workspace. Confirm the protected admin view and reviewer role separation before provisioning the remaining four identities. Exercise fresh invite and recovery messages against dedicated Test users. Record the endpoint, template type and outcome without recording links, codes or passwords.
 
 References: [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls), [email templates and prefetching](https://supabase.com/docs/guides/auth/auth-email-templates), [password recovery](https://supabase.com/docs/guides/auth/passwords).
+
+
+## Native buyer OTP delivery incident — 25 December 2026
+
+Read-only investigation after the physical iPhone session: Gmail received two Test messages from the configured sender (12:20 and 12:29 GMT). The latest message was a Confirm sign up email with a link, no typed numeric code. The isolated Test buyer exists and is unconfirmed (one matching account, zero confirmed). Auth logs in the test window contain OTP activity but no verification messages. SMTP delivery for these two messages is established, not native authentication. The Test Auth adapter requests only existing accounts and verifies numeric OTP without browser redirect ingestion. The active template therefore cannot satisfy native sign-in.
+
+**Configuration gate (Test project only; pending):** open the Test project's Authentication → Emails → Templates. Preserve existing template subject, HTTPS confirmation link and expiry; add the following visible alternative to both **Confirm sign up** and **Magic link or OTP**:
+
+```html
+<p>Signing in to the Vetit Online Test app? Enter this verification code in the app:</p>
+<p><strong>{{ .Token }}</strong></p>
+<p>Use either the app code or the confirmation link, not both. Do not share this code.</p>
+```
+
+Do not log in to the production dashboard, change credentials, approve users manually, disable verification, or broaden redirect allowlists. Save both Test templates, then send exactly one fresh OTP to the existing Test buyer when the owner is ready. Inspect email delivery and confirm the code is present without storing it; type the code only on the device. Verify the account becomes confirmed, the isolated API verifies the correct buyer session, and device-scoped sign-out works. A browser-link confirmation alone remains insufficient. Test already-confirmed accounts separately through Magic link or OTP when necessary. See [Supabase email OTP template behavior](https://supabase.com/docs/guides/auth/auth-email-passwordless#with-otp).
+
+The connector provides read-only data/log evidence but no template update operation; dashboard access currently requires sign-in. The template change and fresh delivery/verification are pending, not completed. No test account or SMTP configuration was changed during this investigation.
