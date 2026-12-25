@@ -37,6 +37,7 @@ type ProposedCommerceRpcs = {
     args: import('../seller/inventory-actions.js').InventoryRpcArgs;
     returns: import('../seller/inventory-actions.js').InventoryReceipt;
   };
+  vetit_seller_dispatch_address: { args: {p_fulfilment_id:string}; returns:unknown };
   advance_seller_fulfilment: {
     args: { p_fulfilment_id: string; p_next_status: string; p_carrier: string | null; p_tracking_reference: string | null };
     returns: string;

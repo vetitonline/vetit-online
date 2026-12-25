@@ -31,5 +31,5 @@ export function normalizeSellerOperations(body) {
   if(new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Duplicate operations rows');
   return {state:value.state,rows,more:value.more};
  }
- return {apiVersion:1,forwardActions:body.forwardActions===true,inventoryActions:body.inventoryActions===true,...(body.initialStock!==undefined?{initialStock:normalizeInitialStockSection(body.initialStock)}:{}),inventory:section(body.inventory,stock),fulfilments:section(body.fulfilments,fulfilment)};
+ return {apiVersion:1,...(body.dispatchAddress===true?{dispatchAddress:true}:{}),forwardActions:body.forwardActions===true,inventoryActions:body.inventoryActions===true,...(body.initialStock!==undefined?{initialStock:normalizeInitialStockSection(body.initialStock)}:{}),inventory:section(body.inventory,stock),fulfilments:section(body.fulfilments,fulfilment)};
 }

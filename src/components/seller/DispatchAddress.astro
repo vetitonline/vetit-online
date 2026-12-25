@@ -1,0 +1,38 @@
+---
+interface Props { fulfilmentId:string;actorId:string }
+const {fulfilmentId,actorId}=Astro.props;
+---
+<div data-dispatch-address data-fulfilment={fulfilmentId} data-actor={actorId}>
+ <button type="button" class="button button-secondary small-button" data-reveal>View delivery address</button>
+ <button type="button" class="button button-secondary small-button" data-hide hidden>Hide address</button>
+ <p role="status" aria-live="polite" data-address-status></p>
+ <div data-address-lines hidden></div>
+</div>
+<script>
+ import {createDispatchAddressReveal,dispatchAddressLines,requestDispatchAddress} from '../../lib/seller/dispatch-address.js';
+ const controllers:ReturnType<typeof createDispatchAddressReveal>[]=[];
+ for(const root of document.querySelectorAll<HTMLElement>('[data-dispatch-address]')){
+  const reveal=root.querySelector<HTMLButtonElement>('[data-reveal]');
+  const hide=root.querySelector<HTMLButtonElement>('[data-hide]');
+  const status=root.querySelector<HTMLElement>('[data-address-status]');
+  const lines=root.querySelector<HTMLElement>('[data-address-lines]');
+  if(!reveal||!hide||!status||!lines)continue;
+  const controller=createDispatchAddressReveal({
+   load:signal=>requestDispatchAddress({baseUrl:location.origin,expectedUserId:root.dataset.actor??'',fulfilmentId:root.dataset.fulfilment??'',signal}),
+   render:state=>{
+    lines.replaceChildren();lines.hidden=state.phase!=='ready';reveal.disabled=state.phase==='loading';reveal.hidden=state.phase==='ready';hide.hidden=state.phase==='hidden';
+    status.textContent=state.phase==='loading'?'Checking shipment access…':state.phase==='error'?'Delivery address unavailable. Refresh and check this shipment.':
+      state.phase==='ready'?'For this shipment only. Hidden automatically after one minute.':'';
+    if(state.phase==='ready')for(const line of dispatchAddressLines(state.value.address)){
+     const p=document.createElement('div');p.textContent=line;lines.append(p);
+    }
+   }
+  });
+  controllers.push(controller);
+  reveal.addEventListener('click',()=>{controllers.forEach(other=>{if(other!==controller)other.clear();});void controller.show();});
+  hide.addEventListener('click',()=>controller.clear());
+ }
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)controllers.forEach(c=>c.clear());});
+ window.addEventListener('pagehide',()=>controllers.forEach(c=>c.clear()));
+ window.addEventListener('pageshow',event=>{if(event.persisted)controllers.forEach(c=>c.clear());});
+</script>

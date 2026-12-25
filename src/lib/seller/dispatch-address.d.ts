@@ -1,0 +1,10 @@
+export type DispatchAddress={recipientName:string;addressLine1:string;addressLine2:string|null;locality:string|null;city:string;stateRegion:string;postalCode:string;countryCode:'IN'};
+export type DispatchAddressResult={fulfilmentId:string;address:DispatchAddress};
+export type DispatchAddressState={phase:'hidden'|'loading'|'error'}|{phase:'ready';value:DispatchAddressResult};
+export function allowTestDispatchAddress(url:unknown,flag:unknown):boolean;
+export function canRevealDispatchAddress(row:unknown):boolean;
+export function normalizeDispatchAddress(body:unknown,fulfilmentId:string):DispatchAddressResult;
+export function dispatchAddressResponse(request:Request,auth:{state:'authenticated';user:{id:string}}|{state:'unauthenticated'|'unavailable'},enabled:boolean,invoke:(args:{p_fulfilment_id:string})=>Promise<{data:unknown;error:unknown}>):Promise<Response>;
+export function requestDispatchAddress(opts:{baseUrl:string;expectedUserId:string;fulfilmentId:string;accessToken?:string;signal?:AbortSignal;fetchImpl?:typeof fetch}):Promise<DispatchAddressResult>;
+export function createDispatchAddressReveal(opts:{load:(signal:AbortSignal)=>Promise<DispatchAddressResult>;render:(state:DispatchAddressState)=>void;timeoutMs?:number;visibleMs?:number}):{show():Promise<void>;clear():void;dispose():void};
+export function dispatchAddressLines(address:DispatchAddress):string[];

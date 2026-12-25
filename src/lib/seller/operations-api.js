@@ -39,7 +39,7 @@ export async function loadSellerOperations(supabase, userId, initialStock=false)
 
 /** Shared private API response. Expected identity is a consistency guard only;
  * access is always derived from the independently verified Auth user. */
-export async function sellerOperationsResponse(request, auth, forwardActions, load=loadSellerOperations, inventoryActions=false, initialStock=false) {
+export async function sellerOperationsResponse(request, auth, forwardActions, load=loadSellerOperations, inventoryActions=false, initialStock=false, dispatchAddress=false) {
  const json=(body,status=200)=>new Response(JSON.stringify(body),{
   status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Vary':'Authorization, Cookie'},
  });
@@ -47,6 +47,6 @@ export async function sellerOperationsResponse(request, auth, forwardActions, lo
  if(auth.state!=='authenticated')return json({state:'unauthorized'},401);
  const expected=request.headers.get('x-vetit-expected-user');
  if(expected!==null&&expected!==auth.user.id)return json({state:'unauthorized'},401);
- try{return json({...await load(auth.supabase,auth.user.id,initialStock),forwardActions:forwardActions===true,inventoryActions:inventoryActions===true});}
+ try{return json({...await load(auth.supabase,auth.user.id,initialStock),forwardActions:forwardActions===true,inventoryActions:inventoryActions===true,...(dispatchAddress===true?{dispatchAddress:true}:{})});}
  catch{return json({state:'unavailable'},503);}
 }

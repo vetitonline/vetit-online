@@ -105,3 +105,6 @@ contract. SQL checks are static; full Astro build and actual database execution,
 concurrent creation and audit rollback in an isolated restore, authenticated
 Test role acceptance and real-device acceptance remain pending. No hosted
 change or deployment. Review legacy RPC permissions before any enablement.
+
+## On-demand dispatch address (unapplied Test candidate)
+A separate read-only shipment reveal is available in the web and shared iOS/Android operations screens for allocated pending/packed shipments. It requests a single parcel only after explicit action and returns just the name and address required for dispatch from the confirmed order's immutable snapshot. It never includes contact phone, coordinates, customer IDs, payment or other sellers' orders. The ordinary packing list remains unchanged; the view auto-hides after one minute and clears on close/background/account change/navigation as applicable. The exact isolated Test origin and independent `VETIT_TEST_DISPATCH_ADDRESS=false` default gate apply. Review and execute the disposable-only proposal and real hosted least-privilege acceptance before activation; it does not book a courier or generate a courier-specific label.

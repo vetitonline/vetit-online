@@ -10,6 +10,8 @@ import InitialStock from '../../components/seller/InitialStock.astro';
 import {allowTestInitialStock} from '../../lib/seller/initial-stock.js';
 import InventoryAdjustment from '../../components/seller/InventoryAdjustment.astro';
 import {allowTestInventoryActions} from '../../lib/seller/inventory-actions.js';
+import DispatchAddress from '../../components/seller/DispatchAddress.astro';
+import {allowTestDispatchAddress,canRevealDispatchAddress} from '../../lib/seller/dispatch-address.js';
 import FulfilmentAction from '../../components/seller/FulfilmentAction.astro';
 import { allowTestFulfilmentActions } from '../../lib/seller/fulfilment-actions.js';
 import { readSellerOperations } from '../../lib/seller/operations.js';
@@ -38,6 +40,7 @@ const visibleProducts = filterSellerProducts(dashboard?.products ?? [],filters);
 const initialStockActions=allowTestInitialStock(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_INITIAL_STOCK_ACTIONS);
 const operations = dashboard?.user ? await readSellerOperations(dashboard.supabase, dashboard.memberships,initialStockActions) : null;
 const inventoryActions = allowTestInventoryActions(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_INVENTORY_ACTIONS);
+const dispatchAddress=allowTestDispatchAddress(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DISPATCH_ADDRESS);
 const forwardActions = allowTestFulfilmentActions(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_FULFILMENT_ACTIONS);
 const variantNames = new Map((dashboard?.variants ?? []).map(variant => [variant.id, variant.seller_sku]));
 const businessNames = new Map((dashboard?.businesses ?? []).map(business => [business.id, business.display_name]));
@@ -102,6 +105,7 @@ const businessNames = new Map((dashboard?.businesses ?? []).map(business => [bus
             Order {row.order_id} · {businessNames.get(row.business_id) ?? 'Business'} · {row.status}{row.carrier && <> · {row.carrier}</>}{row.tracking_reference && <> · Tracking: {row.tracking_reference}</>}
             <h4>Packing list</h4>
             {row.packing_list.state==='available' ? <ul>{row.packing_list.items.map(item=><li>{item.title} · {item.sku ?? item.variantId ?? 'Base product'} · Qty {item.quantity}</li>)}</ul> : <p>{row.packing_list.state==='unallocated'?'No items allocated to this shipment yet.':'Packing list unavailable; refresh to verify.'}</p>}
+            {dispatchAddress && dashboard?.user && canRevealDispatchAddress(row) && <DispatchAddress fulfilmentId={row.id} actorId={dashboard.user.id}/>}
             {forwardActions && dashboard?.user && row.packing_list.state==='available' && <FulfilmentAction shipment={row} actorId={dashboard.user.id} />}
           </li>)}</ul> : <p>No fulfilments are recorded for your businesses.</p>}
           {operations.fulfilments.more && <p>Showing the 25 most recent fulfilments.</p>}

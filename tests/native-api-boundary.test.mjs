@@ -29,7 +29,7 @@ test('native Test API accepts exactly the implemented signed client methods, nev
   ['GET','/api/buyer/cart?view=saved'],['POST','/api/buyer/cart?view=saved'],
   ['GET','/api/appointments'],['GET','/api/appointments?view=notifications'],['GET','/api/appointments?view=availability&businessId='+id],['GET','/api/appointments?businessId='+id],
   ['POST','/api/appointments'],['POST','/api/buyer/appointments'],['POST','/api/checkout/quote'],['POST','/api/checkout/hold'],
-  ['GET','/api/seller/catalogue'],['POST','/api/seller/catalogue'],['GET','/api/seller/onboarding'],['POST','/api/seller/onboarding'],['GET','/api/seller/provider-setup'],['POST','/api/seller/provider-setup'],['GET','/api/seller/provider-activation'],['GET','/api/seller/provider-activation?view=queue'],['GET','/api/seller/provider-activation?view=case&request='+id],['POST','/api/seller/provider-activation'],['GET','/api/seller/provider-services'],['POST','/api/seller/provider-services'],['PATCH','/api/seller/provider-services'],['GET','/api/seller/operations'],
+  ['GET','/api/seller/catalogue'],['POST','/api/seller/catalogue'],['GET','/api/seller/onboarding'],['POST','/api/seller/onboarding'],['GET','/api/seller/provider-setup'],['POST','/api/seller/provider-setup'],['GET','/api/seller/provider-activation'],['GET','/api/seller/provider-activation?view=queue'],['GET','/api/seller/provider-activation?view=case&request='+id],['POST','/api/seller/provider-activation'],['GET','/api/seller/provider-services'],['POST','/api/seller/provider-services'],['PATCH','/api/seller/provider-services'],['GET','/api/seller/operations'],['GET','/api/seller/dispatch-address?fulfilmentId='+id],
   ['POST','/api/seller/fulfilments'],['POST','/api/seller/inventory'],['POST','/api/catalog/assistant'],
  ];
  for(const [method,path] of routes){
@@ -44,7 +44,7 @@ test('native Test API accepts exactly the implemented signed client methods, nev
   ['DELETE','/api/buyer/addresses'],['DELETE','/api/buyer/cart?view=saved'],['POST','/api/buyer/cart'],
   ['GET','/api/buyer/cart?view=legacy'],['GET','/api/buyer/cart?view=saved&view=legacy'],
   ['POST','/api/buyer/orders'],['GET','/api/catalog/assistant'],['POST','/api/catalog'],
-  ['GET','/api/seller/operations/extra'],['GET','/api/seller%2foperations'],['OPTIONS','/api/services']
+  ['POST','/api/seller/dispatch-address?fulfilmentId='+id],['GET','/api/seller/operations/extra'],['GET','/api/seller%2foperations'],['OPTIONS','/api/services']
  ])assert.equal(status(path,method,bearer),404,path);
 });
 
@@ -148,4 +148,9 @@ test('checkout hold bridge admits only exact signed JSON POST path with no query
  assert.equal(status('/api/checkout/hold','POST'),401);
  assert.equal(status('/api/checkout/hold','GET',bearer),404);
  assert.equal(status('/api/checkout/hold?buyer='+id,'POST',bearer),400);
+});
+
+test('dispatch address is exactly one authenticated GET for one parcel ID',()=>{
+ for(const path of ['/api/seller/dispatch-address','/api/seller/dispatch-address?fulfilmentId=bad','/api/seller/dispatch-address?fulfilmentId='+id+'&extra=x','/api/seller/dispatch-address?fulfilmentId='+id+'&fulfilmentId='+id])
+  assert.equal(status(path,'GET',bearer),400);
 });

@@ -4,6 +4,8 @@ import {createNativeSellerOperations,type SellerOperationsState} from './seller-
 import type {NativeModerationSession} from './moderation-session.js';
 import {NativeInitialStock} from './NativeInitialStock';
 import {NativeInventoryAdjustment} from './NativeInventoryAdjustment';
+import {NativeDispatchAddress} from './NativeDispatchAddress';
+import {canRevealDispatchAddress} from '../../src/lib/seller/dispatch-address.js';
 import {NativeFulfilmentAction} from './NativeFulfilmentAction';
 import {orderStatusLabel} from '../../src/lib/marketplace/workspace-copy.js';
 
@@ -54,6 +56,7 @@ export function NativeSellerOperations({session,apiBaseUrl,testApiOrigin,languag
     {row.tracking_reference&&<Text>{c.tracking}: {row.tracking_reference}</Text>}
     <Text accessibilityRole="header">{language==='hi'?'पैकिंग सूची':'Packing list'}</Text>
     {row.packing_list.state==='available'?row.packing_list.items.map(item=><View key={item.id}><Text>{item.title}</Text><Text>{item.sku??item.variantId??(language==='hi'?'मूल उत्पाद':'Base product')} · {language==='hi'?'मात्रा':'Qty'} {item.quantity}</Text></View>):<Text>{row.packing_list.state==='unallocated'?(language==='hi'?'इस शिपमेंट में अभी कोई वस्तु आवंटित नहीं है।':'No items allocated to this shipment yet.'):(language==='hi'?'पैकिंग सूची उपलब्ध नहीं है। रीफ़्रेश करें।':'Packing list unavailable; refresh to verify.')}</Text>}
+    {state.data.dispatchAddress&&canRevealDispatchAddress(row)&&<NativeDispatchAddress fulfilmentId={row.id} session={session} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} language={language}/>}
     {state.data.forwardActions&&row.packing_list.state==='available'&&<NativeFulfilmentAction key={row.id+row.status} status={row.status} language={language} onConfirm={(carrier,trackingReference)=>void host.current?.advance({fulfilmentId:row.id,expectedStatus:row.status,carrier,trackingReference})} />}
    </View>)}
    {state.data.fulfilments.more&&<Text>{c.more}</Text>}

@@ -131,6 +131,13 @@ on:
       - 'tests/native-seller-catalogue.test.mjs'
       - 'src/lib/seller/operations*.js'
       - 'src/lib/seller/fulfilment-actions.js'
+      - 'src/lib/seller/dispatch-address.*'
+      - 'src/pages/api/seller/dispatch-address.ts'
+      - 'src/components/seller/DispatchAddress.astro'
+      - 'mobile/src/NativeDispatchAddress.tsx'
+      - 'tests/seller-dispatch-address.test.mjs'
+      - 'supabase/test-project/seller-dispatch-address.proposal.sql'
+      - 'docs/offline/seller-dispatch-address-*'
       - 'src/pages/api/seller/operations.ts'
       - 'src/pages/api/seller/fulfilments.ts'
       - 'src/pages/seller/index.astro'
@@ -230,6 +237,7 @@ jobs:
           node docs/offline/payment-commerce-rehearsal.mjs --check-fixtures
           node docs/offline/payment-inbox-race.mjs --check-fixture
           node docs/offline/payment-buyer-status-rehearsal.mjs --check-fixtures
+          node docs/offline/seller-dispatch-address-rehearsal.mjs --check-fixtures
           node docs/offline/ai-catalogue-quota-rehearsal.mjs --check-fixture
       - name: Install isolated PostgreSQL driver and native test compiler
         run: |
@@ -240,7 +248,7 @@ jobs:
       - name: Customer date calendar route and browser regression
         run: node --test tests/customer-slot-calendar.test.mjs
       - name: Native Test API gateway and verified session integration
-        run: node --test tests/native-api-boundary.test.mjs tests/api-auth-verification.test.mjs tests/provider-profile.test.mjs tests/service-marketplace-discovery.test.mjs
+        run: node --test tests/native-api-boundary.test.mjs tests/api-auth-verification.test.mjs tests/provider-profile.test.mjs tests/service-marketplace-discovery.test.mjs tests/seller-dispatch-address.test.mjs
       - name: Native seller onboarding and catalogue regression
         run: node --test tests/seller-onboarding-native.test.mjs tests/seller-business-route.test.mjs tests/seller-validation.test.mjs tests/native-seller-handoff.test.mjs tests/native-seller-catalogue.test.mjs
       - name: Provider setup contract, API and native component regression
@@ -273,6 +281,7 @@ jobs:
           rehearse docs/offline/payment-inbox-race.mjs
           rehearse docs/offline/payment-commerce-rehearsal.mjs
           rehearse docs/offline/payment-buyer-status-rehearsal.mjs
+          rehearse docs/offline/seller-dispatch-address-rehearsal.mjs
           rehearse docs/offline/ai-catalogue-quota-rehearsal.mjs
 
       - name: Fresh loopback PostgreSQL appointment lifecycle and marketplace
