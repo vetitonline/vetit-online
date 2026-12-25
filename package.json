@@ -29,6 +29,7 @@
     "test:native-appointments": "node --test --test-isolation=none tests/native-appointments.test.mjs",
     "test:provider-appointments": "node --test --test-isolation=none tests/provider-booking-browser.test.mjs tests/native-provider-appointments.test.mjs tests/native-appointments.test.mjs tests/provider-availability.test.mjs tests/provider-batch-ui.test.mjs",
     "test:native-provider-appointments": "node --test --test-isolation=none tests/native-provider-appointments.test.mjs tests/native-appointments.test.mjs",
+    "test:payment-aware-expiry": "node --test --test-isolation=none tests/payment-aware-expiry.test.mjs tests/checkout-hold-expiry-worker.test.mjs tests/payable-checkout.test.mjs",
     "test:checkout-hold-expiry": "node --test --test-isolation=none tests/checkout-hold-expiry-worker.test.mjs tests/checkout-hold-bridge.test.mjs tests/native-device-smoke-contract.test.mjs",
     "test:checkout-hold-workspace": "node --test --test-isolation=none tests/checkout-hold-workspace.test.mjs tests/checkout-hold-bridge.test.mjs tests/checkout-stock-review.test.mjs tests/checkout-quote.test.mjs tests/native-checkout-review.test.mjs",
     "test:checkout-hold-bridge": "node --test --test-isolation=none tests/checkout-hold-bridge.test.mjs tests/native-api-boundary.test.mjs",

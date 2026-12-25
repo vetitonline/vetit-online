@@ -6,6 +6,7 @@ import {createHmac,randomUUID} from 'node:crypto';
 import {createPostgresTestPaymentInbox} from '../../src/lib/payments/payment-inbox-postgres.server.js';
 import {acceptRazorpayTestEvent} from '../../src/lib/payments/webhook-intake.server.js';
 import {assessRecordedRazorpayEvent} from '../../src/lib/payments/payment-event-worker.server.js';
+import {createTestPaymentExpiry} from '../../src/lib/payments/payment-aware-expiry.server.js';
 import {createTestCheckoutBinding} from '../../src/lib/payments/payment-checkout-binding.server.js';
 import {createPaidTestOrder} from '../../src/lib/payments/paid-test-order.server.js';
 import {createTestRefundLedger} from '../../src/lib/payments/test-refund-ledger.server.js';
@@ -15,7 +16,7 @@ import {preparePayableChargeRequest} from '../../src/lib/commerce/payable-checko
 import {readReview,readCatalogue,createLockedCheckout} from './payment-commerce-readers.mjs';
 
 const names=['payment-commerce-baseline.sql','authoritative-inventory.sql','authoritative-reservations.sql','payment-event-inbox.sql',
- 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql'];
+ 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-aware-expiry.sql'];
 const sql=names.map(name=>readFileSync(new URL(name,import.meta.url),'utf8'));
 for(const [i,name] of names.entries()){
  if(name.startsWith('payment-'))assert.ok(sql[i].indexOf("current_database() <> 'vetit_payment_inbox_scratch'")>=0);
@@ -39,6 +40,7 @@ async function run(){
  const payments=new Map(),refunds=new Map();
  const lookup={payment:async id=>payments.get(id),refund:async(paymentId,id)=>{const r=refunds.get(id);assert.equal(r?.paymentId,paymentId);return r;}};
  const inbox=createPostgresTestPaymentInbox(cfg);
+ const expiry=createTestPaymentExpiry({...cfg,readLockedCheckout:createLockedCheckout(secret)});
  const binding=createTestCheckoutBinding({...cfg,readLockedCheckout:createLockedCheckout(secret),lookup});
  const order=createPaidTestOrder({...cfg,secret,lookup,readLockedReview:readReview,readLockedCatalogue:readCatalogue});
  const refundLedger=createTestRefundLedger({...cfg,lookup});
@@ -55,7 +57,7 @@ async function run(){
   await inbox.finish(claim,result);return {result,digest:claim.event.bodyDigest};
  }
  const category=randomUUID(),actor=randomUUID();
- async function seed(suffix){
+ async function seed(suffix,mode='capture',expirySeconds=null){
   const buyerId=randomUUID(),addressId=randomUUID(),holdAttempt=randomUUID(),sellerId=randomUUID(),listingId=randomUUID(),variantId=randomUUID(),sku=randomUUID();
   const providerOrderId='order_'+suffix,paymentId='pay_'+suffix,revision='2026-12-22T10:00:00.123456Z';
   await q('insert into public.profiles values($1)',[buyerId]);
@@ -67,7 +69,9 @@ async function run(){
   await q("insert into public.listing_prices(listing_id,product_variant_id,market_code,currency_code,status,valid_from,amount_minor) values($1,$2,'IN','INR','active',now()-interval '1 day',50000)",[listingId,variantId]);
   await q("insert into public.addresses(id,profile_id,updated_at,recipient_name,address_line1,city,state_region,postal_code,country_code) values($1,$2,$3,'Synthetic Buyer','Synthetic Test Street','Chennai','Tamil Nadu','600001','IN')",[addressId,buyerId,revision]);
   const acceptedQuote={[sku]:{listing:listingId,variant:variantId,seller:sellerId,qty:2,unitPaise:50000}};
-  const h=await row('select vetit_stock.reserve_authoritative($1,$2,$3) as expires_at',[holdAttempt,buyerId,JSON.stringify(acceptedQuote)]);
+  let h=await row('select vetit_stock.reserve_authoritative($1,$2,$3) as expires_at',[holdAttempt,buyerId,JSON.stringify(acceptedQuote)]);
+  if(expirySeconds!==null)h=await row("update vetit_stock.authoritative_holds set expires_at=clock_timestamp()+($2::int*interval '1 second') where attempt=$1 returning expires_at",[holdAttempt,expirySeconds]);
+  if(mode==='unpaid')return{buyerId,providerOrderId,paymentId,sku,sellerId,holdAttempt,expiresAtMs:h.expires_at.getTime()};
   const expiresAtMs=h.expires_at.getTime(),nowMs=Date.now();
   const input={environment:'test',secret,buyerId,nowMs,hold:{attempt:holdAttempt,buyer:buyerId,acceptedQuote,expiresAtMs,releasedAt:null,consumedOrderId:null},
    selection:{id:addressId,revision},address:{id:addressId,ownerId:buyerId,updatedAt:revision,countryCode:'IN',recipientName:'Synthetic Buyer',
@@ -77,11 +81,21 @@ async function run(){
    policyVersion:'synthetic-v1',expiresAtMs:expiresAtMs-1000,delivery:[{sellerId,serviceable:true,amountBasis:'all_in',amountMinor:4000}],
    tax:[{inventoryId:sku,treatment:'additional',additionalTaxMinor:1000}]};
   await q('insert into vetit_stock.reviewed_checkouts values($1,$2,$3,$4,$5)',[holdAttempt,buyerId,addressId,revision,JSON.stringify(charges)]);
+  if(mode==='no_intent'){
+   await assert.rejects(binding.bind({holdAttempt,buyerId,providerOrder:{...scope,id:providerOrderId,status:'created',currency:'INR',amountMinor:105000}}),/Checkout binding unavailable/);
+   await q('select vetit_stock.release_authoritative($1,$2)',[holdAttempt,buyerId]);
+   return{buyerId,providerOrderId,paymentId,sku,sellerId,holdAttempt,expiresAtMs};
+  }
+  assert.equal((await expiry.prepareIntent({holdAttempt,buyerId})).state,'intent_recorded');
+  assert.equal((await expiry.prepareIntent({holdAttempt,buyerId})).state,'recovery_only');
+  const fixture={buyerId,providerOrderId,paymentId,sku,sellerId,holdAttempt,expiresAtMs};
+  if(mode==='intent')return fixture;
   assert.equal((await binding.bind({holdAttempt,buyerId,providerOrder:{...scope,id:providerOrderId,status:'created',currency:'INR',amountMinor:105000}})).state,'bound');
+  if(mode==='bound')return fixture;
   payments.set(paymentId,{...scope,id:paymentId,orderId:providerOrderId,currency:'INR',status:'captured',captured:true,amountMinor:105000,amountRefundedMinor:0});
   const captured=await deliver('payment.captured',{payment:{entity:{entity:'payment',id:paymentId,order_id:providerOrderId,amount:105000,currency:'INR',status:'captured',captured:true}}},'evt_capture_'+suffix);
   assert.equal(captured.result.decision,'capture_candidate');assert.equal((await binding.recordCapture(captured.digest)).state,'capture_recorded_pending_order');
-  return {providerOrderId,paymentId,sku,sellerId,holdAttempt};
+  return fixture;
  }
  async function recordRefund(s,requestId,reason,amount,suffix){
   assert.equal((await refundLedger.reserve({providerOrderId:s.providerOrderId,requestId,reason,amountMinor:amount})).state,'reserved');
@@ -138,7 +152,51 @@ async function run(){
   assert.equal((await recordRefund(b,key.requestId,'return_approved',50000,'Return')).state,'partial_refund_recorded');
   assert.equal((await returns.complete(key)).state,'returned_stock_restored');assert.equal((await returns.complete(key)).state,'already_completed');
   assert.deepEqual(await stock(b.sku),{quantity_on_hand:9,quantity_reserved:0});
-  console.log('Combined PostgreSQL synthetic capture/order lock race, cancellation, refund and inspected return passed.');
+  // Protected states use real intent/binding and capture adapters. Shorten
+  // only the synthetic unbound holds BEFORE intent, never a protected hold.
+  const noIntent=await seed('MissingIntent','no_intent');
+  assert.deepEqual(await stock(noIntent.sku),{quantity_on_hand:10,quantity_reserved:0});
+  const unpaid=await seed('ExpiredUnpaid','unpaid',-1);
+  const locked=await seed('ExpiredLocked','unpaid',-1);
+  const intent=await seed('ExpiredIntent','intent',7);
+  // The order may not bind to a different reviewed checkout, even if the
+  // total has not changed. The original marker remains protected.
+  await assert.rejects(q(`insert into vetit_payments.checkout_bindings
+   (provider,environment,account_id,provider_order_id,hold_attempt,buyer_id,checkout_digest,subtotal_minor,delivery_minor,tax_minor,total_minor,hold_expires_ms,bound_at_ms)
+   select 'razorpay','test',$1,'order_MismatchedDigest',i.hold_attempt::text,i.buyer_id::text,
+    repeat(case when left(i.checkout_digest,1)='a' then 'b' else 'a' end,64),100000,4000,1000,105000,i.payable_expires_ms,
+    floor(extract(epoch from clock_timestamp())*1000)::bigint
+   from vetit_payments.checkout_intents i where i.hold_attempt=$2`,[accountId,intent.holdAttempt]),/Checkout binding unavailable/);
+  const bound=await seed('ExpiredBound','bound',7);
+  const captured=await seed('ExpiredCaptured','capture',7);
+  assert.equal((await expiry.prepareIntent({holdAttempt:unpaid.holdAttempt,buyerId:unpaid.buyerId})).state,'attention_required');
+  await assert.rejects(q('select vetit_stock.release_authoritative($1,$2)',[intent.holdAttempt,intent.buyerId]),/Payment recovery required/);
+  assert.deepEqual(await stock(intent.sku),{quantity_on_hand:10,quantity_reserved:2});
+  await assert.rejects(q('select vetit_stock.release_authoritative($1,$2)',[bound.holdAttempt,bound.buyerId]),/Payment recovery required/);
+  assert.deepEqual(await stock(bound.sku),{quantity_on_hand:10,quantity_reserved:2});
+  await assert.rejects(q('select vetit_stock.release_expired_authoritative()'),/Payment-aware expiry drain required/);
+  // Database clock, not a client timestamp, determines expiry.
+  const until=Date.now()+12000;
+  while(!(await row('select bool_and(expires_at<=clock_timestamp()) expired from vetit_stock.authoritative_holds where attempt=any($1::uuid[])',[[intent.holdAttempt,bound.holdAttempt,captured.holdAttempt]])).expired){
+   if(Date.now()>until)throw Error('Synthetic expiry did not arrive');
+   await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  locker=await pool.connect();await locker.query('begin');
+  await locker.query('select attempt from vetit_stock.authoritative_holds where attempt=$1 for update',[locked.holdAttempt]);
+  const partial=await expiry.runCycle();
+  assert.equal(partial.state,'bounded');assert.equal(partial.released,1);assert.equal(partial.queued,3);
+  assert.deepEqual(await stock(locked.sku),{quantity_on_hand:10,quantity_reserved:2});
+  await locker.query('commit');locker.release();locker=null;
+  const drained=await expiry.runCycle();assert.equal(drained.state,'review_required');assert.equal(drained.released,1);assert.equal(drained.queued,0);
+  for(const s of [unpaid,locked])assert.deepEqual(await stock(s.sku),{quantity_on_hand:10,quantity_reserved:0});
+  for(const [s,reason] of [[intent,'provider_order_unconfirmed'],[bound,'payment_outcome_unverified'],[captured,'recorded_capture_without_order']]){
+   assert.equal((await row('select reason from vetit_payments.expired_hold_reviews where hold_attempt=$1',[s.holdAttempt])).reason,reason);
+   assert.deepEqual(await stock(s.sku),{quantity_on_hand:10,quantity_reserved:2});
+   assert.equal((await row('select released_at from vetit_stock.authoritative_holds where attempt=$1',[s.holdAttempt])).released_at,null);
+  }
+  const again=await expiry.runCycle();assert.equal(again.state,'review_required');assert.equal(again.released+again.queued,0);
+  assert.equal((await row('select count(*)::int n from vetit_payments.expired_hold_reviews')).n,3);
+  console.log('Combined PostgreSQL synthetic capture/order lock race, cancellation, refund, inspected return and payment-aware expiry passed.');
  }finally{
   if(locker){try{await locker.query('rollback');}finally{locker.release(true);}}
   await Promise.allSettled(waiting);await pool.end();

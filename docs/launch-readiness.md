@@ -782,3 +782,25 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   plus the native component harness on both platform profiles. No full
   Astro/Expo build, hosted probe, live deployment, credentials, flags,
   database execution or physical devices were used in this checkpoint.
+
+### Payment-aware expiry and pre-provider intent (combined local candidate)
+- Added the guarded combined scratch fixture and payment-aware worker for
+  durable checkout intent before any future provider creation. The exact
+  transaction-reviewed digest, total and payable expiry must match the
+  eventual payment binding. No provider call is made yet. Duplicate,
+  unavailable and uncertain intent outcomes are recovery-only.
+- Only expired holds without a payment intent may be released. The private
+  trigger refuses all release/quote-reset paths for marked holds; expired
+  protected holds have a deduplicated private reconciliation case, including
+  unknown provider order creation and captured-before-expiry without an order.
+  The bounded worker reports committed aggregate progress and backlog,
+  not payment success or available stock. Protected holds deliberately
+  remain reserved until an independently reviewed resolution is implemented.
+- 89 targeted local checks passed (eight new, 81 regressions); fixture
+  ordering and script syntax passed. The existing branch-only isolated
+  PostgreSQL workflow now includes the new combined hold/intent race and
+  expiry cases. Local PostgreSQL is unavailable; updated real integration,
+  least privilege, recovery resolution and hosted/device acceptance remain
+  prerequisites. No hosted write, payment-provider call, migration,
+  feature activation, scheduler or deployment. The previous unpaid API
+  bridge remains closed and separate.

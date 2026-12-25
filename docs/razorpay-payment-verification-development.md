@@ -466,3 +466,54 @@ its own fresh loopback cluster before the combined rehearsal; neither database
 is reused or reset. The same job includes the shared buyer order-history
 contract tests. No hosted database, credentials, provider network or payment
 activation is involved.
+
+## Payment-aware checkout expiry and ambiguous order creation (25 December 2026)
+
+The separate combined disposable database fixture
+`offline/payment-aware-expiry.sql` now installs a private immutable checkout
+intent **before** any future provider order creation. The trusted
+`createTestPaymentExpiry.prepareIntent` adapter requires a transaction-bound
+review of the exact payable checkout, buyer, amount and expiry. The marker
+commits under the authoritative hold lock, stores only the digest/total/expiry
+and internal hold/buyer references, and must match any later provider binding.
+Only a newly confirmed marker permits the future orchestrator to make a
+single initial provider creation attempt. An existing marker, lost commit,
+changed review or unavailable checkout permits no automatic creation retry.
+No provider creation or exposure of a payable provider order has been
+implemented here; the future orchestrator must use this contract.
+
+The hold and marker/binding guard triggers serialize with release through
+the authoritative hold lock, preserve the original quote/buyer/expiry, and
+reject direct/manual stock release for every marked hold. This includes an
+intent with no provider order response or capture record. Legacy unpaid-only
+expiry refuses execution in the payment-enabled fixture. The new drain has
+independently bounded unmarked-stock and expired-marked-case queues (25
+each per transaction, skip locked), so unresolved payment work cannot starve
+unmarked stock. It releases unmarked expired reservations only, and records
+one private first-observed review per protected expired hold: no order binding,
+unverified payment, recorded capture without a consumed order, or inconsistent
+order receipt. A shorter payable/charge expiry is allowed, but cannot exceed
+the underlying hold expiry. No payment, refund, paid order, settlement or
+stock for a protected hold is mutated by the drain.
+
+The server adapter is opt-in, permits only the named local IPv4 loopback
+scratch database, processes up to four batches and reports committed
+aggregate counts, backlog and pending reviews. Lost commit acknowledgement
+is never success and is not replayed in the same cycle. There is no public
+case access, case resolution, deletion of markers, scheduler or automatic
+release of protected stock. A separately approved recovery transaction must
+independently verify provider order/payment state, reconcile any late capture
+or refund, and restore/release the exact reserved stock as appropriate.
+Until then protected inventory deliberately stays reserved. The customer-facing
+unpaid hold bridge remains disabled and denies payment schema coexistence;
+this fixture neither opens that gate nor replaces hosted inventory logic.
+
+Local evidence: 89 focused checks passed (eight new adapter/SQL contract
+checks and 81 payment, payable checkout and unpaid expiry regressions).
+Combined fixture-order, disposable guard and script syntax checks passed.
+The existing isolated PostgreSQL workflow has been extended to exercise
+missing intent, digest mismatch, protected manual release rollback, captured/
+unconfirmed/intent-only expiry, locked unpaid backlog, distinct case creation,
+no duplicate cases and the existing paid-order/cancellation/return lifecycle.
+Those updated real PostgreSQL scenarios have not run in this local
+environment. No hosted migration, Test flag, provider request or deployment.
