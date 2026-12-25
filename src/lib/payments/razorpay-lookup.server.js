@@ -1,4 +1,5 @@
 // Only read-only Test lookups. No payment creation, capture, refund, or transfer.
+import {isTestOrderReceipt,validOrderAmounts} from './order-receipt.server.js';
 const limit=256*1024;
 const id=(value,prefix)=>typeof value==='string'&&new RegExp('^'+prefix+'_[A-Za-z0-9]{1,96}$').test(value);
 const positive=value=>Number.isSafeInteger(value)&&value>0;
@@ -37,7 +38,27 @@ export function createRazorpayTestLookup({enabled=false,environment,accountId,ke
   try{return await Promise.race([operation(),new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new RazorpayLookupError('timeout'));},timeoutMs);})]);}
   finally{clearTimeout(timer);controller.abort();}
  }
+ function projectOrder(row,receipt){
+  const value={...scope,id:row?.id,receipt:row?.receipt,currency:row?.currency,status:row?.status,
+    amountMinor:row?.amount,paidMinor:row?.amount_paid,dueMinor:row?.amount_due,attempts:row?.attempts};
+  if(row?.entity!=='order'||!id(value.id,'order')||value.receipt!==receipt||value.currency!=='INR'||!validOrderAmounts(value))fail('order');
+  return Object.freeze(value);
+ }
  return Object.freeze({
+  // The list filter may return multiple or partial matches. Only one exact
+  // result followed by an independent fetch of that order is a candidate.
+  // An empty list is NOT evidence of no order or permission to create again.
+  async orderByReceipt(receipt){
+   if(!isTestOrderReceipt(receipt))fail('identifier');
+   const list=await read('/orders?receipt='+encodeURIComponent(receipt)+'&count=2&skip=0');
+   if(list?.entity!=='collection'||!Array.isArray(list.items)||!Number.isSafeInteger(list.count)||list.count!==list.items.length||list.count>2)fail('order_collection');
+   if(!list.count)return Object.freeze({state:'not_observed'});
+   if(list.count!==1||list.items[0]?.receipt!==receipt)return Object.freeze({state:'ambiguous'});
+   const candidate=projectOrder(list.items[0],receipt);
+   const verified=projectOrder(await read('/orders/'+candidate.id),receipt);
+   if(candidate.id!==verified.id||candidate.amountMinor!==verified.amountMinor)fail('order');
+   return Object.freeze({state:'candidate',order:verified});
+  },
   async payment(paymentId){
    if(!id(paymentId,'pay'))fail('identifier');
    const p=await read('/payments/'+paymentId);

@@ -17,6 +17,8 @@ end $guard$;
 create table vetit_payments.checkout_intents (
  hold_attempt uuid primary key references vetit_stock.authoritative_holds(attempt),
  buyer_id uuid not null,
+ account_id text not null check(account_id ~ '^acc_[A-Za-z0-9]{1,96}$'),
+ receipt text generated always as ('vt_' || replace(hold_attempt::text,'-','')) stored unique,
  checkout_digest text not null check(checkout_digest ~ '^[a-f0-9]{64}$'),
  total_minor bigint not null check(total_minor between 1 and 9007199254740991),
  payable_expires_ms bigint not null check(payable_expires_ms>0),
@@ -52,7 +54,7 @@ end $$;
 create trigger payment_intent_guard before insert or update or delete on vetit_payments.checkout_intents
  for each row execute function vetit_payments.guard_checkout_intent();
 
-create function vetit_payments.prepare_checkout_intent(p_attempt uuid,p_buyer uuid,p_digest text,p_total bigint,p_expires bigint) returns boolean
+create function vetit_payments.prepare_checkout_intent(p_attempt uuid,p_buyer uuid,p_digest text,p_total bigint,p_expires bigint,p_account text) returns boolean
 language plpgsql security invoker set search_path=pg_catalog as $$
 declare h vetit_stock.authoritative_holds%rowtype;
 begin
@@ -61,12 +63,17 @@ begin
  end if;
  select * into h from vetit_stock.authoritative_holds where attempt=p_attempt and buyer=p_buyer for update;
  if not found then raise exception 'Checkout intent unavailable'; end if;
- if exists(select 1 from vetit_payments.checkout_intents i where i.hold_attempt=p_attempt) then return false; end if;
+ if exists(select 1 from vetit_payments.checkout_intents i where i.hold_attempt=p_attempt) then
+   if not exists(select 1 from vetit_payments.checkout_intents i where i.hold_attempt=p_attempt and i.account_id=p_account) then
+     raise exception 'Checkout intent unavailable';
+   end if;
+   return false;
+ end if;
  if h.released_at is not null or h.consumed_order_id is not null or h.expires_at<=clock_timestamp() then
    raise exception 'Checkout intent unavailable';
  end if;
- insert into vetit_payments.checkout_intents(hold_attempt,buyer_id,checkout_digest,total_minor,payable_expires_ms)
- values(p_attempt,p_buyer,p_digest,p_total,p_expires);
+ insert into vetit_payments.checkout_intents(hold_attempt,buyer_id,checkout_digest,total_minor,payable_expires_ms,account_id)
+ values(p_attempt,p_buyer,p_digest,p_total,p_expires,p_account);
  return true;
 end $$;
 
@@ -80,7 +87,7 @@ begin
     or h.released_at is not null or h.consumed_order_id is not null or h.expires_at<=clock_timestamp()
     or new.hold_expires_ms>floor(extract(epoch from h.expires_at)*1000)::bigint
     or new.hold_expires_ms<=floor(extract(epoch from clock_timestamp())*1000)::bigint
-    or not exists(select 1 from vetit_payments.checkout_intents i where i.hold_attempt=h.attempt and i.buyer_id=h.buyer
+    or not exists(select 1 from vetit_payments.checkout_intents i where i.hold_attempt=h.attempt and i.buyer_id=h.buyer and i.account_id=new.account_id
       and i.checkout_digest=new.checkout_digest and i.total_minor=new.total_minor and i.payable_expires_ms=new.hold_expires_ms) then
    raise exception 'Checkout binding unavailable';
  end if;
@@ -166,7 +173,7 @@ begin
  return next;
 end $$;
 
-revoke execute on function vetit_payments.guard_checkout_intent(),vetit_payments.prepare_checkout_intent(uuid,uuid,text,bigint,bigint),
+revoke execute on function vetit_payments.guard_checkout_intent(),vetit_payments.prepare_checkout_intent(uuid,uuid,text,bigint,bigint,text),
  vetit_payments.guard_checkout_binding(),vetit_payments.guard_payment_protected_hold(),
  vetit_stock.release_expired_authoritative(),vetit_stock.drain_payment_aware_expiries() from public;
 commit;

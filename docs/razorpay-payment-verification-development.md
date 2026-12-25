@@ -614,3 +614,43 @@ DB SQL, refund request, provider network, production feature flag,
 deployment or physical test was performed. Production release still needs
 least-privilege approval and the independently verified Test environment;
 the separate unpaid checkout bridge remains closed.
+
+
+## Correlating an unconfirmed provider order — disposable Test only
+
+Before a future provider creation call, the private intent now commits the
+configured Test account and a unique receipt derived from its random hold
+UUID. This 35-character reference contains no buyer, address or cart data.
+Only a freshly committed intent returns that reference to trusted server
+code; repeat or uncertain intent creation remains recovery-only. Binding
+requires the exact receipt, same Test account, INR and an unattempted
+zero-paid provider snapshot; the combined database rejects cross-account
+bindings even if a caller supplies the original checkout digest.
+
+Razorpay's [order listing endpoint](https://razorpay.com/docs/api/orders/fetch-all)
+supports filtering by receipt and [order detail endpoint](https://razorpay.com/docs/api/orders/fetch-with-id)
+retrieves the corresponding resource. The reference is not treated as an
+idempotency guarantee. The existing bounded Test HTTPS lookup makes only
+GET requests: a two-item receipt query followed, only for one exact
+nonambiguous candidate, by independent order retrieval. It checks identity,
+scope, INR, amount, paid/due totals and status; it projects no provider notes
+or customer information.
+
+The new `unconfirmed-order-recovery.server.js` and disposable-only
+`payment-order-observation.sql` read an expired unbound intent and its
+existing unknown-order review, release all locks for the lookup, then
+recheck the original hold and immutable intent under a lock before an
+insert-once recovery observation. The row is immutable, account/order
+identifiers are unique, and hold/provider-identity locks and binding guards
+prevent concurrent reuse. A matching retry records no additional row; a
+conflict or lost commit remains review-only. The snapshot is not a current
+payment status or settlement confirmation. Missing, ambiguous, mismatched
+or unavailable provider data never permits retrying order creation or
+releasing stock. Even a verified observation has no authority to bind,
+confirm an order, initiate payment/refund, or release inventory.
+
+All provider responses in rehearsal are synthetic. Provider integration,
+real Test credential/scope verification, subsequent reviewed settlement
+or release of an unknown outcome, and normal checkout activation remain
+gated. No production or Test database is changed by this fixture. No
+provider network or payment creation is performed.

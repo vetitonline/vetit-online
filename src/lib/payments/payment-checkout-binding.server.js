@@ -1,5 +1,6 @@
 // Disposable Test server adapter. No client endpoint, provider mutation or order creation.
 import {PayableCheckoutError} from '../commerce/payable-checkout.server.js';
+import {testOrderReceipt,validOrderAmounts} from './order-receipt.server.js';
 import {assessPaymentEvent} from './payment-reconciliation.server.js';
 const id=(v,prefix)=>typeof v==='string'&&new RegExp('^'+prefix+'_[A-Za-z0-9]{1,96}$').test(v);
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
@@ -61,7 +62,7 @@ export function createTestCheckoutBinding({pool,enabled=false,databaseMode,envir
  // authenticated Test provider order snapshot. NEVER pass browser request fields as this snapshot.
  async function bind({holdAttempt,buyerId,providerOrder}){
   if(!uuid(holdAttempt)||!uuid(buyerId)||!sameScope(providerOrder,scope)||!id(providerOrder.id,'order')||
-     providerOrder.currency!=='INR'||providerOrder.status!=='created'||!money(providerOrder.amountMinor))fail();
+     providerOrder.currency!=='INR'||providerOrder.status!=='created'||!validOrderAmounts(providerOrder)||providerOrder.receipt!==testOrderReceipt(holdAttempt))fail();
   return tx(async client=>{
    const current=await checkout(client,holdAttempt,buyerId);
    if(!current.row||providerOrder.amountMinor!==current.row.total_minor)fail();

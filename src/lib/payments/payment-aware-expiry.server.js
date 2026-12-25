@@ -1,13 +1,14 @@
 // Private disposable-only payment intent/expiry coordinator. No provider
 // call, account details, scheduler, refund or stock release of marked holds.
+import {testOrderReceipt} from './order-receipt.server.js';
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const count=n=>Number.isInteger(n)&&n>=0&&n<=25;
 const error=code=>Object.assign(Error('Payment expiry operation unavailable.'),{code});
 const attention=reason=>({state:'attention_required',reason});
 
-export function createTestPaymentExpiry({pool,enabled=false,environment,databaseMode,maxBatches=4,readLockedCheckout}={}){
+export function createTestPaymentExpiry({pool,enabled=false,environment,databaseMode,accountId,maxBatches=4,readLockedCheckout}={}){
  if(!enabled)return{prepareIntent:async()=>({state:'disabled'}),runCycle:async()=>({state:'disabled',released:0,queued:0})};
- if(environment!=='test'||databaseMode!=='disposable-test'||typeof pool?.connect!=='function'||
+ if(environment!=='test'||databaseMode!=='disposable-test'||typeof accountId!=='string'||!/^acc_[A-Za-z0-9]{1,96}$/.test(accountId)||typeof pool?.connect!=='function'||
    !Number.isSafeInteger(maxBatches)||maxBatches<1||maxBatches>4)throw Error('Disposable local payment expiry configuration required.');
  async function tx(work){
   let client,begun=false,committing=false,committed=false,discard=false;
@@ -41,11 +42,11 @@ export function createTestPaymentExpiry({pool,enabled=false,environment,database
       r.marketCode!=='IN'||r.currency!=='INR'||typeof r.checkoutDigest!=='string'||!/^[a-f0-9]{64}$/.test(r.checkoutDigest)||
       ![r.subtotalMinor,r.deliveryMinor,r.taxMinor,r.totalMinor].every(n=>Number.isSafeInteger(n)&&n>=0)||
       r.subtotalMinor<=0||r.totalMinor!==r.subtotalMinor+r.deliveryMinor+r.taxMinor||!Number.isSafeInteger(r.expiresAtMs)||r.expiresAtMs<=0)throw error('REVIEW');
-   const {rows}=await client.query('select vetit_payments.prepare_checkout_intent($1,$2,$3,$4,$5) as created',[holdAttempt,buyerId,r.checkoutDigest,r.totalMinor,r.expiresAtMs]);
+   const {rows}=await client.query('select vetit_payments.prepare_checkout_intent($1,$2,$3,$4,$5,$6) as created',[holdAttempt,buyerId,r.checkoutDigest,r.totalMinor,r.expiresAtMs,accountId]);
    if(rows.length!==1||typeof rows[0]?.created!=='boolean')throw error('RECEIPT');
    return rows[0].created;
   });
-  return outcome.state==='committed'?{state:outcome.value?'intent_recorded':'recovery_only'}:outcome;
+  return outcome.state==='committed'?(outcome.value?{state:'intent_recorded',receipt:testOrderReceipt(holdAttempt)}:{state:'recovery_only'}):outcome;
  }
  let active;
  async function cycle(){

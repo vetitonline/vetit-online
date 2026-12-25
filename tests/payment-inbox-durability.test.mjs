@@ -147,7 +147,7 @@ const bindingSchema=readFileSync(new URL('../docs/offline/payment-checkout-bindi
 const holdAttempt='11111111-1111-1111-1111-111111111111',buyerId='22222222-2222-2222-2222-222222222222';
 const snapshot={state:'payable_reviewed',marketCode:'IN',currency:'INR',holdAttempt,buyerId,holdState:'active',
  checkoutDigest:'a'.repeat(64),subtotalMinor:140000,deliveryMinor:8000,taxMinor:2000,totalMinor:150000,expiresAtMs:5000};
-const providerOrder={...scope,id:providerOrderId,status:'created',currency:'INR',amountMinor:150000};
+const providerOrder={...scope,id:providerOrderId,status:'created',currency:'INR',amountMinor:150000,paidMinor:0,dueMinor:150000,attempts:0,receipt:'vt_'+holdAttempt.replaceAll('-','')};
 const verifiedPayment={...scope,id:paymentId,orderId:providerOrderId,currency:'INR',amountMinor:150000,amountRefundedMinor:0,status:'captured',captured:true};
 function bindingFixture(t){
  const path=temp(t),d=database(path,true,{value:1000},bindingSchema),inbox=adapter(d);
@@ -172,7 +172,7 @@ test('binding is Test-only, requires a reviewed payable checkout, checks exact b
  }
  f.setCheckout({});
  await assert.rejects(f.bind({buyerId:'33333333-3333-3333-3333-333333333333'}));
- for(const changes of [{amountMinor:140000},{accountId:'acc_Other'},{environment:'live'},{status:'paid'}])await assert.rejects(f.bind({providerOrder:{...providerOrder,...changes}}));
+ for(const changes of [{amountMinor:140000},{accountId:'acc_Other'},{environment:'live'},{status:'paid'},{receipt:'vt_'+'f'.repeat(32)},{paidMinor:1},{attempts:1},{dueMinor:1}])await assert.rejects(f.bind({providerOrder:{...providerOrder,...changes}}));
  assert.equal(count(f.d.db,'checkout_bindings'),0);
  assert.equal((await f.bind()).state,'bound');assert.equal((await f.bind()).state,'already_bound');
  assert.equal(count(f.d.db,'checkout_bindings'),1);
@@ -243,7 +243,7 @@ test('SQL constraints enforce exact binding amount and prevent unbound or duplic
  const insert=f.d.db.prepare('insert into capture_evidence values(?,?,?,?,?,?,?,?)');
  assert.throws(()=>insert.run('razorpay','test',accountId,'order_Unbound','pay_Other',digest,150000,1000));
  const other='33333333-3333-3333-3333-333333333333';
- f.setCheckout({holdAttempt:other});await f.bind({holdAttempt:other,providerOrder:{...providerOrder,id:'order_Other'}});
+ f.setCheckout({holdAttempt:other});await f.bind({holdAttempt:other,providerOrder:{...providerOrder,id:'order_Other',receipt:'vt_'+other.replaceAll('-','')}});
  assert.throws(()=>insert.run('razorpay','test',accountId,'order_Other','pay_Other',digest,1,1000));
  assert.throws(()=>insert.run('razorpay','test',accountId,'order_Other',paymentId,digest,150000,1000));
  assert.equal(count(f.d.db,'capture_evidence'),1);

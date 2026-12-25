@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createTestPaymentExpiry} from '../src/lib/payments/payment-aware-expiry.server.js';
 
 const holdAttempt='a0000000-0000-4000-8000-000000000001',buyerId='b0000000-0000-4000-8000-000000000001';
-const key={holdAttempt,buyerId};
+const key={holdAttempt,buyerId},accountId='acc_Synthetic';
 const reviewed={state:'payable_reviewed',holdState:'active',holdAttempt,buyerId,marketCode:'IN',currency:'INR',checkoutDigest:'a'.repeat(64),subtotalMinor:1000,deliveryMinor:100,taxMinor:50,totalMinor:1150,expiresAtMs:9999999999999};
 const row=(released=0,queued=0,backlog=false,review_pending=queued>0)=>({released,queued,backlog,review_pending});
 function fixture({rows=[row()],target={name:'vetit_payment_inbox_scratch',host:'127.0.0.1'},commitFailure=false,review=reviewed,invalidIntent=false}={}){
@@ -13,12 +13,12 @@ function fixture({rows=[row()],target={name:'vetit_payment_inbox_scratch',host:'
   async query(sql,params){commands.push({sql,params});
    if(sql.startsWith('select current_database'))return{rows:[target]};
    if(sql==='commit'){if(commitFailure)throw Error('private connection error');if(pending)prepared=true;return{rows:[]};}
-   if(sql.includes('prepare_checkout_intent')){assert.equal(client,readClient);assert.deepEqual(params,[holdAttempt,buyerId,reviewed.checkoutDigest,reviewed.totalMinor,reviewed.expiresAtMs]);pending=true;return{rows:[{created:invalidIntent?'true':!prepared}]};}
+   if(sql.includes('prepare_checkout_intent')){assert.equal(client,readClient);assert.deepEqual(params,[holdAttempt,buyerId,reviewed.checkoutDigest,reviewed.totalMinor,reviewed.expiresAtMs,accountId]);pending=true;return{rows:[{created:invalidIntent?'true':!prepared}]};}
    if(sql.includes('drain_payment_aware_expiries'))return{rows:[rows[Math.min(sequence++,rows.length-1)]]};
    return{rows:[]};
   },release(discard){releases.push(discard);}
  };return client;}};
- const adapter=createTestPaymentExpiry({enabled:true,environment:'test',databaseMode:'disposable-test',pool,readLockedCheckout:async(client,k)=>{readClient=client;assert.deepEqual(k,key);return review;}});
+ const adapter=createTestPaymentExpiry({enabled:true,environment:'test',databaseMode:'disposable-test',accountId,pool,readLockedCheckout:async(client,k)=>{readClient=client;assert.deepEqual(k,key);return review;}});
  return{adapter,commands,releases,pool,connections:()=>connected};
 }
 
@@ -33,7 +33,7 @@ test('disabled and wrong or remote database configurations do not mutate',async(
 });
 test('intent creation needs exact transaction-bound payable review; repeat is recovery only',async()=>{
  const f=fixture();
- assert.deepEqual(await f.adapter.prepareIntent(key),{state:'intent_recorded'});
+ assert.deepEqual(await f.adapter.prepareIntent(key),{state:'intent_recorded',receipt:'vt_'+holdAttempt.replaceAll('-','')});
  assert.deepEqual(await f.adapter.prepareIntent(key),{state:'recovery_only'});
  assert.equal(f.commands.filter(x=>x.sql==='commit').length,2);
  assert.equal((await f.adapter.prepareIntent({holdAttempt:'invalid',buyerId})).reason,'invalid_intent');
