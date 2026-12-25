@@ -1,0 +1,38 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {AppState,Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
+import type {NativeModerationSession} from './moderation-session.js';
+import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
+import {createSupportWorkspace,supportCopy,SUPPORT_TOPICS,supportMessageValid,type SupportTopic,type SupportState} from '../../src/lib/support/intake.js';
+export function NativeSupport({session,apiBaseUrl,testApiOrigin,requestId,language='en'}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;requestId:()=>string;language?:'en'|'hi'}){
+ const [state,setState]=useState<SupportState>({phase:'idle'}),[topic,setTopic]=useState<SupportTopic|null>(null),[message,setMessage]=useState(''),[confirmed,setConfirmed]=useState(false);
+ const host=useRef<ReturnType<typeof createSupportWorkspace>|null>(null),copy=supportCopy(language),hi=language==='hi';
+ useEffect(()=>{
+  const owner=session.snapshot()?.userId;let active=true;
+  const controller=createSupportWorkspace({baseUrl:resolveMobileApiBase(apiBaseUrl,testApiOrigin),requestId,render:s=>{if(active){setState(s);setTopic(null);setMessage('');setConfirmed(false);}},
+   getIdentity:async signal=>{const identity=await session.getSession();if(!owner||identity.userId!==owner||signal.aborted)throw Error('Session changed');return identity;}});
+  host.current=controller;void controller.load();
+  const unsubscribe=session.subscribe(identity=>{if(identity?.userId!==owner)controller.clear();});
+  const app=AppState.addEventListener('change',value=>{if(value==='active'&&session.snapshot()?.userId===owner)void controller.load();else controller.clear();});
+  return()=>{active=false;unsubscribe();app.remove();controller.dispose();if(host.current===controller)host.current=null;};
+ },[session,apiBaseUrl,testApiOrigin,requestId]);
+ const ready=state.phase==='ready',busy=state.phase==='loading'||state.phase==='submitting';
+ const canSubmit=ready&&!state.retry&&topic!==null&&supportMessageValid(message)&&confirmed;
+ const status=state.phase==='ready'?(state.limited?copy.limited:state.retry?(hi?'अंतिम अनुरोध की पुष्टि नहीं हुई।':'Last request not confirmed. You can retry the same request.'):state.rows.length?(hi?'हालिया अनुरोध (20 तक)':'Recent requests (up to 20).'):copy.empty):state.phase==='loading'?copy.loading:state.phase==='submitting'?copy.sending:state.phase==='uncertain'?copy.uncertain:state.phase==='unavailable'?copy.unavailable:'';
+ const confirmLabel=hi?'मैंने संवेदनशील जानकारी की जाँच की है।':'I have checked my description for sensitive information.';
+ return <View style={styles.panel}>
+  <Text accessibilityRole="header" style={styles.title}>{copy.title}</Text><Text style={styles.body}>{copy.notice}</Text>
+  <Text style={styles.body}>{hi?'यह केवल समीक्षा के लिए है। जवाब या समाधान अभी उपलब्ध नहीं हैं।':'Requests are for review only. Staff replies and resolution are not yet enabled.'}</Text>
+  <Text accessibilityLiveRegion="polite" style={styles.body}>{status}</Text>
+  {ready&&state.rows.map(row=><View key={row.caseId} style={styles.card}><Text style={styles.label}>{copy.topics[row.topic]}</Text><Text style={styles.body}>{copy.received}</Text><Text selectable style={styles.body}>{row.caseId} · {new Date(row.createdAt).toLocaleString('en-IN')}</Text></View>)}
+  {ready&&!state.retry&&<>
+   <Text style={styles.label}>{hi?'विषय चुनें':'Choose a topic'}</Text>
+   <View style={styles.topics}>{SUPPORT_TOPICS.map(t=><Pressable key={t} accessibilityRole="button" accessibilityState={{selected:topic===t}} onPress={()=>setTopic(t)} style={[styles.button,topic===t&&styles.selected]}><Text style={styles.label}>{copy.topics[t]}</Text></Pressable>)}</View>
+   <Text style={styles.body}>{copy.message}</Text><TextInput accessibilityLabel={copy.message} value={message} onChangeText={setMessage} maxLength={500} autoCorrect={false} style={styles.input}/>
+   <Pressable accessibilityRole="checkbox" accessibilityState={{checked:confirmed}} onPress={()=>setConfirmed(v=>!v)} style={styles.button}><Text style={styles.label}>{confirmed?'☑ ':'☐ '}{confirmLabel}</Text></Pressable>
+   <Pressable accessibilityRole="button" disabled={!canSubmit} accessibilityState={{disabled:!canSubmit}} style={[styles.button,!canSubmit&&styles.disabled]} onPress={()=>{if(canSubmit&&topic)void host.current?.submit(topic,message,confirmed);}}><Text style={styles.label}>{copy.submit}</Text></Pressable>
+  </>}
+  {ready&&state.retry&&<Pressable accessibilityRole="button" style={styles.button} onPress={()=>void host.current?.retry()}><Text style={styles.label}>{copy.retry}</Text></Pressable>}
+  <Pressable accessibilityRole="button" disabled={busy} accessibilityState={{disabled:busy}} style={[styles.button,busy&&styles.disabled]} onPress={()=>void host.current?.load()}><Text style={styles.label}>{copy.refresh}</Text></Pressable>
+ </View>;
+}
+const styles=StyleSheet.create({panel:{gap:12},title:{fontWeight:'700',fontSize:20,color:'#452779'},body:{fontSize:16,color:'#292431',lineHeight:23},input:{minHeight:48,borderWidth:1,borderColor:'#9385aa',borderRadius:8,padding:10,color:'#292431'},button:{minHeight:48,borderWidth:1,borderColor:'#6339a8',borderRadius:8,padding:10,justifyContent:'center'},selected:{backgroundColor:'#e8dcff'},disabled:{opacity:.5},label:{fontSize:16,fontWeight:'600',color:'#452779'},topics:{flexDirection:'row',flexWrap:'wrap',gap:8},card:{borderWidth:1,borderColor:'#e8e1ed',padding:10,borderRadius:8,gap:5}});

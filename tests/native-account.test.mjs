@@ -135,3 +135,13 @@ test('delete-account intake is opt-in and uses the verified native session rathe
   f.publish(null);f.ui.render();assert.equal(f.find('NativeAccountDeletion'),undefined);f.ui.unmount();
  }
 });
+
+test('support is default off and routes to verified native Account session when opted in',async()=>{
+ for(const platform of ['ios','android']){
+  const f=mount(platform,{userId:'customer',reviewerHint:false});await f.settle();
+  assert.equal(f.row('Support requests'),undefined);
+  f.props.supportIntake=true;f.props.native.requestId=()=> 'synthetic-request';f.ui.render();
+  f.press('Support requests');assert.equal(f.find('NativeSupport').props.session,f.props.native.session);assert.deepEqual(f.opened,[]);
+  f.ui.unmount();
+ }
+});

@@ -3,6 +3,7 @@ import '../../styles.css';
 import LanguagePreference from '../components/LanguagePreference.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import { authenticateApiRequest } from '../lib/supabase/api-auth';
+import {supportEnabled} from '../lib/support/intake.js';
 import {allowTestDeletionIntake} from '../lib/legal/account-deletion.js';
 import {legalPreviewEnabled} from '../lib/legal/policy-preview.js';
 
@@ -16,12 +17,14 @@ if (unavailable) Astro.response.status = 503;
 
 const legalPreview=legalPreviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_LEGAL_PREVIEW);
 const deletionIntake=allowTestDeletionIntake(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_ACCOUNT_DELETION_INTAKE);
+const supportIntake=supportEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_SUPPORT_INTAKE);
 const signIn = '/login?next=%2Faccount';
 const customer = [
   { label: 'Delivery addresses', href: '/addresses', icon: '⌂' },
   { label: 'Orders', href: '/orders', icon: '▤' },
   { label: 'Appointments', href: '/appointments', icon: '▦' },
   { label: 'Appointment notifications', href: '/appointments#appointment-notifications', icon: '♧' },
+  ...(supportIntake?[{label:'Support requests',href:'/support',icon:'?' }]:[]),
 ];
 const business = [
   { label: 'Seller dashboard', href: '/seller', icon: '▣' },
