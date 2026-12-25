@@ -87,6 +87,7 @@ create table vetit_payments.unconfirmed_capture_observations (
  recorded_at timestamptz not null default clock_timestamp(),
  primary key(account_id,provider_order_id),
  unique(account_id,payment_id),
+ unique(account_id,provider_order_id,amount_minor),
  foreign key(account_id,provider_order_id) references vetit_payments.unconfirmed_order_observations(account_id,provider_order_id),
  foreign key(provider,environment,account_id,source_event_digest)
    references vetit_payments.events(provider,environment,account_id,body_digest)

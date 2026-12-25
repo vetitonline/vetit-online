@@ -19,8 +19,8 @@ export function createTestRefundLedger({pool,enabled=false,databaseMode,environm
   const client=await pool.connect();let committed=false;
   try{
    await client.query('begin isolation level read committed');
-   const {rows:[db]}=await client.query('select current_database() as database_name');
-   if(db?.database_name!=='vetit_payment_inbox_scratch')fail();
+   const {rows:[db]}=await client.query('select current_database() as database_name, host(inet_server_addr()) as host');
+   if(db?.database_name!=='vetit_payment_inbox_scratch'||db.host!=='127.0.0.1')fail();
    const result=await work(client);await client.query('commit');committed=true;return result;
   }catch(e){try{await client.query('rollback');}catch{}throw e;}finally{client.release(!committed);}
  }
@@ -31,21 +31,27 @@ export function createTestRefundLedger({pool,enabled=false,databaseMode,environm
  async function capture(client,identifier,byPayment=false){
   // Same capture lock as order confirmation. Serializes pending refund budget,
   // provider binding and processed evidence, as well as recovery versus order.
-  const {rows:[c]}=await client.query(`select * from vetit_payments.capture_evidence where ${where} and ${byPayment?'payment_id':'provider_order_id'}=$4 for update`,[...params,identifier]);
-  if(!c)return null;
+  const selector=byPayment?'payment_id':'provider_order_id';
+  let {rows:[c]}=await client.query(`select * from vetit_payments.capture_evidence where ${where} and ${selector}=$4 for update`,[...params,identifier]);
+  const unconfirmed=!c;
+  if(unconfirmed){
+   ({rows:[c]}=await client.query(`select * from vetit_payments.unconfirmed_capture_observations where ${where} and ${selector}=$4 for update`,[...params,identifier]));
+   if(!c)return null;
+  }
   const key=[...params,c.provider_order_id];
   const {rows:[b]}=await client.query(`select * from vetit_payments.checkout_bindings where ${where} and provider_order_id=$4`,key);
   const {rows:[receipt]}=await client.query(`select * from vetit_payments.order_receipts where ${where} and provider_order_id=$4`,key);
-  if(!b||!id(c.payment_id,'pay')||!positive(Number(c.amount_minor))||Number(c.amount_minor)!==Number(b.total_minor)||
-     (receipt&&(!uuid(receipt.order_id)||receipt.hold_attempt!==b.hold_attempt)))fail();
+  if(!id(c.payment_id,'pay')||!positive(Number(c.amount_minor)))fail();
+  if(unconfirmed?(b||receipt||!uuid(c.hold_attempt)):
+      (!b||Number(c.amount_minor)!==Number(b.total_minor)||(receipt&&(!uuid(receipt.order_id)||receipt.hold_attempt!==b.hold_attempt))))fail();
   const {rows:requests}=await client.query(`select * from vetit_payments.refund_requests where ${where} and provider_order_id=$4`,key);
   let reserved=0,processed=0;
   for(const r of requests){
-   const amount=Number(r.amount_minor);if(!positive(amount))fail();
+   const amount=Number(r.amount_minor);if(!positive(amount)||r.capture_kind!==(unconfirmed?'unconfirmed':'bound'))fail();
    reserved+=amount;if(r.state==='processed')processed+=amount;
    if(!money(reserved)||!money(processed)||reserved>Number(c.amount_minor))fail();
   }
-  return {c,b,receipt,requests,reserved,processed,total:Number(c.amount_minor)};
+  return {c,b,receipt,requests,reserved,processed,total:Number(c.amount_minor),unconfirmed};
  }
  async function request(client,requestId){
   const {rows:[r]}=await client.query(`select * from vetit_payments.refund_requests where ${where} and request_id=$4`,[...params,requestId]);return r;
@@ -60,7 +66,8 @@ export function createTestRefundLedger({pool,enabled=false,databaseMode,environm
    const s=await capture(client,providerOrderId);if(!s)return review('capture_not_recorded');
    const existing=await request(client,requestId);
    if(existing){
-    if(existing.provider_order_id!==providerOrderId||Number(existing.amount_minor)!==amountMinor||existing.reason!==reason)fail();
+    if(existing.provider_order_id!==providerOrderId||Number(existing.amount_minor)!==amountMinor||existing.reason!==reason||
+       existing.capture_kind!==(s.unconfirmed?'unconfirmed':'bound'))fail();
     return {state:'already_reserved',requestId};
    }
    // An unplaced captured checkout can only reserve full payment recovery.
@@ -82,9 +89,9 @@ export function createTestRefundLedger({pool,enabled=false,databaseMode,environm
     .filter(r=>!s.requests.some(f=>f.request_id===r.request_id&&f.reason==='return_approved'))
     .reduce((sum,r)=>sum+Number(r.refund_minor),0);
    if(!money(held)||amountMinor>s.total-s.reserved-held)return review('refund_budget_unavailable');
-   const inserted=await client.query(`insert into vetit_payments.refund_requests(provider,environment,account_id,request_id,provider_order_id,amount_minor,reason,state,reserved_at_ms)
-    values($1,$2,$3,$4,$5,$6,$7,'reserved',$8) on conflict do nothing returning request_id`,
-    [...params,requestId,providerOrderId,amountMinor,reason,await now(client)]);
+   const inserted=await client.query(`insert into vetit_payments.refund_requests(provider,environment,account_id,request_id,provider_order_id,amount_minor,reason,state,reserved_at_ms,capture_kind)
+    values($1,$2,$3,$4,$5,$6,$7,'reserved',$8,$9) on conflict do nothing returning request_id`,
+    [...params,requestId,providerOrderId,amountMinor,reason,await now(client),s.unconfirmed?'unconfirmed':'bound']);
    if(inserted.rows.length!==1)fail();
    return {state:'reserved',requestId};
   });
@@ -150,7 +157,8 @@ export function createTestRefundLedger({pool,enabled=false,databaseMode,environm
    if(!scoped(payment)||payment.id!==e.payment_id||payment.orderId!==s.c.provider_order_id||payment.currency!=='INR'||
      payment.amountMinor!==s.total||payment.captured!==true||!['captured','refunded'].includes(payment.status)||
      !money(payment.amountRefundedMinor)||payment.amountRefundedMinor<totalAfter||payment.amountRefundedMinor>s.total||
-     (payment.status==='refunded'&&payment.amountRefundedMinor!==s.total))return review('provider_refund_total_mismatch');
+     (payment.status==='refunded'&&payment.amountRefundedMinor!==s.total)||
+     (s.unconfirmed&&(payment.status!=='refunded'||payment.amountRefundedMinor!==s.total||totalAfter!==s.total)))return review('provider_refund_total_mismatch');
    const done=await client.query(`update vetit_payments.refund_requests set state='processed',body_digest=$5,processed_at_ms=$6,provider_refunded_minor=$7
     where ${where} and request_id=$4 and state='pending' returning request_id`,[...params,r.request_id,bodyDigest,await now(client),payment.amountRefundedMinor]);
    if(done.rows.length!==1)fail();

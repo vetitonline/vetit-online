@@ -36,6 +36,7 @@ function database(path,initialize=true,clock={value:1000},extraSchema=''){
     return {rows:[]};
    }
    if(sql==='rollback'){db.exec('ROLLBACK');return {rows:[]};}
+   if(sql==='select current_database() as database_name, host(inet_server_addr()) as host')return {rows:[{database_name:clock.databaseName??'vetit_payment_inbox_scratch',host:clock.databaseHost??'127.0.0.1'}]};
    if(sql==='select current_database() as database_name')return {rows:[{database_name:clock.databaseName??'vetit_payment_inbox_scratch'}]};
    if(sql.includes('extract(epoch from clock_timestamp())'))return {rows:[{now_ms:clock.value}]};
    const sqlite=sql.replaceAll('vetit_payments.','').replaceAll('vetit_stock.','').replaceAll('public.','').replace(/ for update(?: skip locked)?/gi,'').replaceAll('clock_timestamp()','CURRENT_TIMESTAMP');
@@ -291,6 +292,11 @@ const refundSchema=readFileSync(new URL('../docs/offline/payment-refund-ledger.s
 const cancelSchema=readFileSync(new URL('../docs/offline/payment-cancellation-ledger.sql',import.meta.url),'utf8');
 const returnSchema=readFileSync(new URL('../docs/offline/payment-return-ledger.sql',import.meta.url),'utf8');
 const commerceFixture=`
+-- Minimal synthetic projection of the isolated unconfirmed capture table.
+-- PostgreSQL trigger, lock and signed-event insert guards run in real CI.
+create table unconfirmed_capture_observations(provider text not null,environment text not null,account_id text not null,
+ provider_order_id text not null,hold_attempt text not null,payment_id text not null,amount_minor integer not null,
+ primary key(account_id,provider_order_id),unique(account_id,payment_id),unique(account_id,provider_order_id,amount_minor));
 create table orders(id text primary key,customer_profile_id text not null,market_code text not null,order_status text not null,
  currency_code text not null,subtotal_minor integer not null,delivery_minor integer not null,tax_minor integer not null,total_minor integer not null,
  delivery_address_snapshot text not null,updated_at text,check(total_minor=subtotal_minor+delivery_minor+tax_minor));
@@ -524,7 +530,8 @@ test('refund adapter rejects live/wrong database and requires durable capture ev
  const f=await refundFixture(t,{confirmed:false,capture:false});
  for(const changes of [{enabled:false},{environment:'live'},{databaseMode:'production'},{lookup:null}])assert.throws(()=>createTestRefundLedger({...f.opts,...changes}));
  assert.equal((await f.reserve(uid(70),150000)).reason,'capture_not_recorded');
- f.d.clock.databaseName='incorrect';await assert.rejects(f.reserve(uid(70),150000));assert.equal(count(f.d.db,'refund_requests'),0);
+ f.d.clock.databaseName='incorrect';await assert.rejects(f.reserve(uid(70),150000));f.d.clock.databaseName='vetit_payment_inbox_scratch';
+ f.d.clock.databaseHost='10.0.0.1';await assert.rejects(f.reserve(uid(70),150000));assert.equal(count(f.d.db,'refund_requests'),0);
 });
 
 const {createTestCancellation}=await import('../src/lib/payments/test-cancellation.server.js');
@@ -723,4 +730,32 @@ test('paid order allocates exact quantities to each seller fulfilment; allocatio
  const rows=f.d.db.prepare('select f.business_id seller,oi.business_id item_seller,fi.quantity_shipped allocated,oi.quantity quantity from fulfilment_items fi join fulfilments f on f.id=fi.fulfilment_id join order_items oi on oi.id=fi.order_item_id order by f.business_id').all();
  assert.equal(rows.length,2);assert.ok(rows.every(r=>r.seller===r.item_seller&&r.allocated===r.quantity));
  assert.deepEqual(rows.map(r=>r.allocated),[2,1]);
+});
+
+test('unconfirmed captured checkout shares the refund ledger but permits only one full recovery refund',async t=>{
+ const f=await refundFixture(t,{confirmed:false,capture:false});
+ // Synthetic local projection only; the real combined rehearsal verifies
+ // observation and capture provenance, never creates an unconfirmed binding.
+ f.d.db.exec('delete from checkout_bindings');
+ f.d.db.prepare('insert into unconfirmed_capture_observations values(?,?,?,?,?,?,?)')
+  .run('razorpay','test',accountId,providerOrderId,holdAttempt,paymentId,150000);
+ const id=uid(92),other=uid(93),refundId='rfnd_Unconfirmed';
+ assert.equal((await f.reserve(id,149999)).reason,'refund_reason_or_order_state');
+ assert.equal((await f.reserve(id,150000,'price_adjustment')).reason,'refund_reason_or_order_state');
+ assert.deepEqual((await Promise.all([f.reserve(id,150000),f.reserve(id,150000)])).map(x=>x.state).sort(),['already_reserved','reserved']);
+ assert.equal((await f.reserve(other,150000)).reason,'refund_budget_unavailable');
+ const row=f.d.db.prepare('select capture_kind,amount_minor,reason,state from refund_requests').get();
+ assert.deepEqual({...row},{capture_kind:'unconfirmed',amount_minor:150000,reason:'payment_recovery',state:'reserved'});
+ assert.equal((await f.bind(id,refundId,149999)).reason,'provider_refund_mismatch');
+ assert.equal((await f.bind(id,refundId,150000)).state,'bound');
+ const e=await f.assess(refundId,150000,'evt_unconfirmed_refund');
+ assert.equal(e.result.decision,'refund_candidate');
+ f.setRefundPayment({amountRefundedMinor:150000,status:'captured'});
+ assert.equal((await f.ledger.recordRefund(e.digest)).reason,'provider_refund_total_mismatch');
+ f.setRefundPayment({amountRefundedMinor:150000,status:'refunded'});
+ assert.deepEqual(await f.ledger.recordRefund(e.digest),{state:'full_refund_recorded',refundedMinor:150000,reconciliationRequired:false});
+ assert.equal((await f.ledger.recordRefund(e.digest)).state,'already_recorded');
+ noOrder(f.d);
+ assert.equal(count(f.d.db,'capture_evidence'),0);
+ assert.equal(f.d.db.prepare('select released_at from authoritative_holds').get().released_at,null);
 });

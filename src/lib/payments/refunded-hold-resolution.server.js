@@ -37,8 +37,15 @@ export function createRefundedHoldResolution({pool,lookup,enabled=false,environm
     join vetit_payments.capture_evidence c using(provider,environment,account_id,provider_order_id)
     join vetit_payments.recovery_captures m using(provider,environment,account_id,provider_order_id)
     where f.provider='razorpay' and f.environment='test' and f.account_id=$1 and f.request_id=$2
-    and f.state='processed' and f.reason='payment_recovery'
-    and f.amount_minor=c.amount_minor and f.provider_refunded_minor=c.amount_minor`,[accountId,requestId]);
+    and f.state='processed' and f.reason='payment_recovery' and f.capture_kind='bound'
+    and f.amount_minor=c.amount_minor and f.provider_refunded_minor=c.amount_minor
+    union all
+    select f.provider_order_id,f.provider_refund_id,u.payment_id,u.amount_minor
+    from vetit_payments.refund_requests f
+    join vetit_payments.unconfirmed_capture_observations u using(provider,environment,account_id,provider_order_id)
+    where f.provider='razorpay' and f.environment='test' and f.account_id=$1 and f.request_id=$2
+    and f.state='processed' and f.reason='payment_recovery' and f.capture_kind='unconfirmed'
+    and f.amount_minor=u.amount_minor and f.provider_refunded_minor=u.amount_minor`,[accountId,requestId]);
    if(rows.length!==1)return null;
    const r=rows[0],n=Number(r.amount_minor);
    return id(r.provider_order_id,'order')&&id(r.provider_refund_id,'rfnd')&&id(r.payment_id,'pay')&&amount(n)?

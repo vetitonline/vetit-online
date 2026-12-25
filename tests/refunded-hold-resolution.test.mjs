@@ -59,3 +59,15 @@ test('SQL release requires full approved processed event, exact stock and same-t
  assert.match(sql,/perform vetit_stock.release_authoritative/);
  assert.doesNotMatch(sql,/update public.inventory_levels|insert into public.orders|grant\s+(?:execute|select|all)|insert into vetit_payments.refund_requests/i);
 });
+
+test('shared recovery resolution reuses the same verification and stock transaction for both capture kinds',()=>{
+ const sql=readFileSync(new URL('../docs/offline/payment-recovery-resolution.sql',import.meta.url),'utf8');
+ const ledger=readFileSync(new URL('../docs/offline/payment-refund-ledger.sql',import.meta.url),'utf8');
+ assert.match(ledger,/foreign key\(account_id,unconfirmed_order_id,amount_minor\)/);
+ assert.match(ledger,/one_unconfirmed_recovery_refund/);
+ assert.match(sql,/guard_unconfirmed_refund_request before insert or update or delete/);
+ assert.match(sql,/guard_recovery_resolution_receipt before insert/);
+ assert.match(sql,/target_kind='unconfirmed'/);
+ assert.match(sql,/target_hold:=u.hold_attempt/);
+ assert.match(sql,/f.capture_kind is distinct from target_kind/);
+});

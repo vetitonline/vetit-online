@@ -20,7 +20,7 @@ import {preparePayableChargeRequest} from '../../src/lib/commerce/payable-checko
 import {readReview,readCatalogue,createLockedCheckout} from './payment-commerce-readers.mjs';
 
 const names=['payment-commerce-baseline.sql','authoritative-inventory.sql','authoritative-reservations.sql','payment-event-inbox.sql',
- 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-aware-expiry.sql','payment-recovery-capture.sql','payment-recovery-resolution.sql','payment-order-observation.sql'];
+ 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-aware-expiry.sql','payment-order-observation.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-recovery-capture.sql','payment-recovery-resolution.sql'];
 const sql=names.map(name=>readFileSync(new URL(name,import.meta.url),'utf8'));
 for(const [i,name] of names.entries()){
  if(name.startsWith('payment-'))assert.ok(sql[i].indexOf("current_database() <> 'vetit_payment_inbox_scratch'")>=0);
@@ -313,7 +313,52 @@ async function run(){
   assert.equal((await row('select released_at from vetit_stock.authoritative_holds where attempt=$1',[unrelatedAttempt])).released_at,null);
   await assert.rejects(q('update vetit_stock.authoritative_holds set released_at=null where attempt=$1',[bound.holdAttempt]),/Payment recovery required/);
   assert.equal((await order.confirm(bound.providerOrderId)).state,'manual_review');
-  console.log('Combined PostgreSQL synthetic capture/order lock race, cancellation, refund, inspected return, payment-aware expiry, late-capture recovery and full-refund stock release passed.');
+  // Complete the unknown-order capture path using the SAME refund ledger.
+  // No ordinary binding, order receipt, public payment, sold-stock change
+  // or provider mutation is introduced by this full recovery refund.
+  const unknownRequest=randomUUID(),unknownRefund='rfnd_UnknownRecovery';
+  assert.equal((await refundLedger.reserve({providerOrderId:intent.providerOrderId,requestId:unknownRequest,
+    amountMinor:104999,reason:'payment_recovery'})).reason,'refund_reason_or_order_state');
+  assert.equal((await refundLedger.reserve({providerOrderId:intent.providerOrderId,requestId:unknownRequest,
+    amountMinor:105000,reason:'customer_cancellation'})).reason,'refund_reason_or_order_state');
+  await assert.rejects(q(`insert into vetit_payments.refund_requests
+   (provider,environment,account_id,request_id,provider_order_id,amount_minor,reason,state,reserved_at_ms,capture_kind)
+   values('razorpay','test',$1,$2,$3,1,'payment_recovery','reserved',1,'unconfirmed')`,[accountId,unknownRequest,intent.providerOrderId]),/Full recovery refund required/);
+  const approved={providerOrderId:intent.providerOrderId,requestId:unknownRequest,amountMinor:105000,reason:'payment_recovery'};
+  assert.deepEqual((await Promise.all([refundLedger.reserve(approved),refundLedger.reserve(approved)])).map(r=>r.state).sort(),['already_reserved','reserved']);
+  assert.equal((await refundLedger.reserve({...approved,requestId:randomUUID()})).reason,'refund_budget_unavailable');
+  assert.equal((await resolution.resolve(unknownRequest)).reason,'full_recovery_refund_not_recorded');
+  await assert.rejects(q(`insert into vetit_payments.recovery_resolutions
+   (hold_attempt,provider,environment,account_id,provider_order_id,request_id,amount_minor,release_xid,capture_kind)
+   values($1,'razorpay','test',$2,$3,$4,105000,pg_current_xact_id(),'unconfirmed')`,[intent.holdAttempt,accountId,intent.providerOrderId,unknownRequest]),/Recovery receipt unavailable/);
+  refunds.set(unknownRefund,{...scope,id:unknownRefund,paymentId:intent.paymentId,currency:'INR',amountMinor:104999,status:'processed'});
+  assert.equal((await refundLedger.bindProviderRefund({requestId:unknownRequest,providerRefundId:unknownRefund})).reason,'provider_refund_mismatch');
+  refunds.get(unknownRefund).amountMinor=105000;
+  assert.equal((await refundLedger.bindProviderRefund({requestId:unknownRequest,providerRefundId:unknownRefund})).state,'bound');
+  assert.equal((await resolution.resolve(unknownRequest)).reason,'full_recovery_refund_not_recorded');
+  const unknownRefundEvent=await deliver('refund.processed',{refund:{entity:{entity:'refund',id:unknownRefund,payment_id:intent.paymentId,amount:105000,currency:'INR',status:'processed'}}},'evt_unknown_recovery_refund');
+  assert.equal(unknownRefundEvent.result.decision,'refund_candidate');
+  payments.get(intent.paymentId).amountRefundedMinor=105000;
+  assert.equal((await refundLedger.recordRefund(unknownRefundEvent.digest)).reason,'provider_refund_total_mismatch');
+  payments.get(intent.paymentId).status='refunded';
+  assert.equal((await refundLedger.recordRefund(unknownRefundEvent.digest)).state,'full_refund_recorded');
+  assert.equal((await refundLedger.recordRefund(unknownRefundEvent.digest)).state,'already_recorded');
+  assert.deepEqual(await stock(intent.sku),{quantity_on_hand:10,quantity_reserved:2});
+  await assert.rejects(q("update vetit_payments.refund_requests set state='reserved' where request_id=$1",[unknownRequest]),/Unconfirmed refund is immutable/);
+  await assert.rejects(q('select vetit_stock.release_authoritative($1,$2)',[intent.holdAttempt,intent.buyerId]),/Payment recovery required/);
+  refunds.get(unknownRefund).amountMinor=104999;
+  assert.equal((await resolution.resolve(unknownRequest)).reason,'provider_full_refund_mismatch');
+  refunds.get(unknownRefund).amountMinor=105000;
+  const unknownRelease=await Promise.all([resolution.resolve(unknownRequest),resolution.resolve(unknownRequest)]);
+  assert.deepEqual(unknownRelease.map(x=>x.state).sort(),['already_released','released']);
+  assert.deepEqual(await stock(intent.sku),{quantity_on_hand:10,quantity_reserved:0});
+  assert.equal((await row('select capture_kind from vetit_payments.recovery_resolutions where hold_attempt=$1',[intent.holdAttempt])).capture_kind,'unconfirmed');
+  assert.equal((await row('select count(*)::int n from vetit_payments.checkout_bindings where hold_attempt=$1',[intent.holdAttempt])).n,0);
+  assert.equal((await row('select count(*)::int n from vetit_payments.order_receipts where hold_attempt=$1',[intent.holdAttempt])).n,0);
+  assert.equal((await row('select count(*)::int n from public.payments where provider_payment_reference=$1',[intent.paymentId])).n,0);
+  await assert.rejects(q('update vetit_stock.authoritative_holds set released_at=null where attempt=$1',[intent.holdAttempt]),/Payment recovery required/);
+  assert.deepEqual(await stock(bound.sku),{quantity_on_hand:10,quantity_reserved:3});
+  console.log('Combined PostgreSQL synthetic capture/order lock race, cancellation, refund, inspected return, payment-aware expiry, late-capture recovery, unconfirmed capture full refund, and protected stock release passed.');
  }finally{
   if(locker){try{await locker.query('rollback');}finally{locker.release(true);}}
   await Promise.allSettled(waiting);await pool.end();
