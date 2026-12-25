@@ -5,7 +5,7 @@ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}
 const id=(v,prefix)=>typeof v==='string'&&new RegExp('^'+prefix+'_[A-Za-z0-9]{1,96}$').test(v);
 const manual=reason=>({state:'manual_review',reason});
 export function createTestUnconfirmedOrderRecovery({pool,lookup,enabled=false,environment,databaseMode,accountId}={}){
- if(!enabled)return Object.freeze({observe:async()=>({state:'disabled'})});
+ if(!enabled)return Object.freeze({observe:async()=>({state:'disabled'}),recordCapture:async()=>({state:'disabled'})});
  if(environment!=='test'||databaseMode!=='disposable-test'||!id(accountId,'acc')||typeof pool?.connect!=='function'||typeof lookup?.orderByReceipt!=='function')
   throw Error('Disposable Test payment recovery configuration required.');
  async function tx(work){
@@ -75,5 +75,55 @@ export function createTestUnconfirmedOrderRecovery({pool,lookup,enabled=false,en
   if(result.state!=='committed')return result;
   return manual(result.value);
  }
- return Object.freeze({observe});
+ // A capture associated with an order whose creation acknowledgement was
+ // lost must remain recovery-only. The original observation, assessed signed
+ // event, and fresh independent order/payment reads must all agree. The
+ // normal binding/capture ledger is intentionally not written by this path.
+ async function captureCandidate(client,bodyDigest){
+  const {rows}=await client.query(`select o.hold_attempt,o.receipt,o.provider_order_id,e.payment_id,e.amount_minor
+    from vetit_payments.events e join vetit_payments.unconfirmed_order_observations o
+      on o.account_id=e.account_id and o.provider_order_id=e.provider_order_id and o.amount_minor=e.amount_minor
+    join vetit_payments.checkout_intents i on i.hold_attempt=o.hold_attempt
+    join vetit_stock.authoritative_holds h on h.attempt=i.hold_attempt and h.buyer=i.buyer_id
+    where e.provider='razorpay' and e.environment='test' and e.account_id=$1 and e.body_digest=$2
+      and e.work_state='assessed' and e.decision='manual_review' and e.reason='unknown_order'
+      and e.kind='payment' and e.event_status='captured' and e.currency='INR'
+      and i.account_id=o.account_id and i.receipt=o.receipt and i.total_minor=o.amount_minor
+      and h.released_at is null and h.consumed_order_id is null and h.expires_at<=clock_timestamp()
+      and not exists(select 1 from vetit_payments.checkout_bindings b where b.hold_attempt=h.attempt::text)`,[accountId,bodyDigest]);
+  if(rows.length!==1)return null;
+  const r=rows[0],amount=Number(r.amount_minor);
+  return uuid(r.hold_attempt)&&r.receipt===testOrderReceipt(r.hold_attempt)&&id(r.provider_order_id,'order')&&id(r.payment_id,'pay')&&Number.isSafeInteger(amount)&&amount>0
+   ?{holdAttempt:r.hold_attempt,receipt:r.receipt,order:r.provider_order_id,payment:r.payment_id,amount}:null;
+ }
+ async function recordCapture(bodyDigest){
+  if(typeof bodyDigest!=='string'||!/^[0-9a-f]{64}$/.test(bodyDigest))return manual('invalid_event');
+  if(typeof lookup.payment!=='function')return manual('provider_lookup_unavailable');
+  const first=await tx(client=>captureCandidate(client,bodyDigest));
+  if(first.state!=='committed')return first;
+  const c=first.value;
+  if(!c)return manual('unconfirmed_capture_unavailable');
+  let found,p;
+  try{
+   found=await lookup.orderByReceipt(c.receipt);
+   const o=found?.order?{...found.order}:null;
+   if(found?.state!=='candidate'||o?.provider!=='razorpay'||o.environment!=='test'||o.accountId!==accountId||
+      o.id!==c.order||o.receipt!==c.receipt||o.currency!=='INR'||o.amountMinor!==c.amount||!validOrderAmounts(o)||
+      o.status!=='paid'||o.paidMinor!==c.amount||o.dueMinor!==0)return manual('provider_order_capture_mismatch');
+   p=await lookup.payment(c.payment);
+  }catch{return manual('provider_lookup_unavailable');}
+  if(p?.provider!=='razorpay'||p.environment!=='test'||p.accountId!==accountId||p.id!==c.payment||
+     p.orderId!==c.order||p.currency!=='INR'||p.amountMinor!==c.amount||p.status!=='captured'||p.captured!==true||
+     p.amountRefundedMinor!==0)return manual('provider_payment_capture_mismatch');
+  const result=await tx(async client=>{
+   const {rows}=await client.query(`select vetit_payments.record_unconfirmed_capture($1,$2,$3,$4,$5,$6) as state`,
+    [accountId,bodyDigest,c.holdAttempt,c.order,c.payment,c.amount]);
+   if(rows.length!==1||!['unconfirmed_capture_recorded','already_recorded','unconfirmed_capture_unavailable','identifier_conflict'].includes(rows[0].state))throw Error();
+   return rows[0].state;
+  });
+  if(result.state!=='committed')return result;
+  return ['unconfirmed_capture_recorded','already_recorded'].includes(result.value)
+   ?{state:'manual_review',reason:result.value}:manual(result.value);
+ }
+ return Object.freeze({observe,recordCapture});
 }

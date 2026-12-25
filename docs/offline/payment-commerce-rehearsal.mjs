@@ -229,6 +229,39 @@ async function run(){
   await assert.rejects(q("update vetit_payments.unconfirmed_order_observations set status='attempted' where hold_attempt=$1",[intent.holdAttempt]),/Order observation is immutable/);
   await assert.rejects(q('select vetit_stock.release_authoritative($1,$2)',[intent.holdAttempt,intent.buyerId]),/Payment recovery required/);
   assert.deepEqual(await stock(intent.sku),{quantity_on_hand:10,quantity_reserved:2});
+  // A capture for the formerly unknown order must never become a normal
+  // binding or capture. Signed inbox + freshly paid provider order + exact
+  // captured payment are required, not the old created-state observation.
+  const unknownEvent=await deliver('payment.captured',{payment:{entity:{entity:'payment',id:intent.paymentId,order_id:intent.providerOrderId,amount:105000,currency:'INR',status:'captured',captured:true}}},'evt_unknown_capture');
+  assert.deepEqual(unknownEvent.result,{decision:'manual_review',reason:'unknown_order'});
+  const candidate=await unknownRecovery.recordCapture(unknownEvent.digest);
+  assert.equal(candidate.reason,'provider_order_capture_mismatch');
+  providerOrders.set(receipt,{state:'candidate',order:{...observedOrder,status:'paid',paidMinor:105000,dueMinor:0,attempts:1}});
+  payments.set(intent.paymentId,{...scope,id:intent.paymentId,orderId:intent.providerOrderId,currency:'INR',status:'captured',captured:true,amountMinor:105000,amountRefundedMinor:1});
+  assert.equal((await unknownRecovery.recordCapture(unknownEvent.digest)).reason,'provider_payment_capture_mismatch');
+  assert.equal((await row('select count(*)::int n from vetit_payments.unconfirmed_capture_observations')).n,0);
+  // The reverse conflict must also fail: a previously normal-captured
+  // payment identity cannot be accepted for this unbound observed order.
+  const reused=await deliver('payment.captured',{payment:{entity:{entity:'payment',id:captured.paymentId,order_id:intent.providerOrderId,amount:105000,currency:'INR',status:'captured',captured:true}}},'evt_unknown_reused_capture');
+  assert.equal(reused.result.reason,'unknown_order');
+  await assert.rejects(q('select vetit_payments.record_unconfirmed_capture($1,$2,$3,$4,$5,$6)',[accountId,reused.digest,intent.holdAttempt,intent.providerOrderId,captured.paymentId,105000]),/Payment identifier requires review/);
+  assert.equal((await row('select count(*)::int n from vetit_payments.unconfirmed_capture_observations')).n,0);
+  payments.get(intent.paymentId).amountRefundedMinor=0;
+  const unconfirmedCapture=await Promise.all([unknownRecovery.recordCapture(unknownEvent.digest),unknownRecovery.recordCapture(unknownEvent.digest)]);
+  assert.deepEqual(unconfirmedCapture.map(r=>r.reason).sort(),['already_recorded','unconfirmed_capture_recorded']);
+  assert.ok(unconfirmedCapture.every(r=>r.state==='manual_review'));
+  assert.equal((await row('select count(*)::int n from vetit_payments.unconfirmed_capture_observations')).n,1);
+  assert.equal((await row('select count(*)::int n from vetit_payments.capture_evidence where provider_order_id=$1',[intent.providerOrderId])).n,0);
+  await assert.rejects(q('update vetit_payments.unconfirmed_capture_observations set amount_minor=1 where hold_attempt=$1',[intent.holdAttempt]),/Capture observation is immutable/);
+  await assert.rejects(q('update vetit_stock.authoritative_holds set consumed_order_id=$2 where attempt=$1',[intent.holdAttempt,randomUUID()]),/Observed provider order requires recovery/);
+  assert.deepEqual(await stock(intent.sku),{quantity_on_hand:10,quantity_reserved:2});
+  assert.equal((await row('select count(*)::int n from vetit_payments.order_receipts where provider_order_id=$1',[intent.providerOrderId])).n,0);
+  // Reusing the captured payment identity in a normal bound checkout must
+  // fail independently of the server adapter and preserve both stock holds.
+  await assert.rejects(q(`insert into vetit_payments.capture_evidence
+   (provider,environment,account_id,provider_order_id,payment_id,body_digest,amount_minor,recorded_at_ms)
+   values('razorpay','test',$1,$2,$3,$4,105000,1)`,[accountId,bound.providerOrderId,intent.paymentId,unknownEvent.digest]),/Payment identifier requires recovery/);
+  await assert.rejects(q('select vetit_stock.release_authoritative($1,$2)',[intent.holdAttempt,intent.buyerId]),/Payment recovery required/);
   // A real signed inbox event delivered after expiry becomes recovery-only
   // evidence, not a paid order. Provider responses remain synthetic.
   payments.set(bound.paymentId,{...scope,id:bound.paymentId,orderId:bound.providerOrderId,currency:'INR',status:'captured',captured:true,amountMinor:105000,amountRefundedMinor:0});
