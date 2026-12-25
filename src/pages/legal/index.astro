@@ -1,0 +1,19 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {legalPreviewEnabled,legalPreviewDocuments,LEGAL_PREVIEW_NOTICE,LEGAL_PREVIEW_REVISION} from '../../lib/legal/policy-preview.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const available=legalPreviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_LEGAL_PREVIEW);
+if(!available)Astro.response.status=404;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>{available?'Legal and privacy review | Vetit Online':'Page not available | Vetit Online'}</title></head>
+<body><div class="page-shell"><SiteHeader/><main class="legal-preview">
+{available?<><h1>Legal and privacy review</h1><p role="status">{LEGAL_PREVIEW_NOTICE}</p><p>Review revision: {LEGAL_PREVIEW_REVISION}</p>
+<nav aria-label="Draft legal documents"><ul>{legalPreviewDocuments.map(doc=><li><a href={'/legal/'+doc.id}>{doc.title} — draft</a></li>)}</ul></nav></>:<><h1>Page not available</h1><p>This page is not available in this environment.</p></>}
+<p><a href="/account">Back to account</a></p>
+</main></div></body></html>
+<style>
+.legal-preview{max-width:46rem;margin:2rem auto;padding:0 1rem 2rem;line-height:1.6}.legal-preview li{margin:.45rem 0}.legal-preview li a{display:block;min-height:44px;padding:.5rem;color:#452779}.legal-preview a:focus-visible{outline:2px solid #6339a8;outline-offset:3px}
+</style>

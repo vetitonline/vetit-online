@@ -3,6 +3,7 @@ import '../../styles.css';
 import LanguagePreference from '../components/LanguagePreference.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import { authenticateApiRequest } from '../lib/supabase/api-auth';
+import {legalPreviewEnabled} from '../lib/legal/policy-preview.js';
 
 export const prerender = false;
 Astro.response.headers.set('Cache-Control', 'private, no-store');
@@ -12,6 +13,7 @@ const signedIn = auth.state === 'authenticated';
 const unavailable = auth.state === 'unavailable';
 if (unavailable) Astro.response.status = 503;
 
+const legalPreview=legalPreviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_LEGAL_PREVIEW);
 const signIn = '/login?next=%2Faccount';
 const customer = [
   { label: 'Delivery addresses', href: '/addresses', icon: '⌂' },
@@ -35,7 +37,8 @@ const business = [
         : signedIn ? <p>Signed in</p> : <a class="button button-primary" href={signIn}>Sign in</a>}
       <LanguagePreference/>
       {[{ title: 'Customer', rows: customer }, { title: 'Business', rows: business },
-        { title: 'Staff', rows: [{ label: 'Staff access', href: '/admin/login', icon: '⚿' }] }].map(({title, rows}) => (
+        { title: 'Staff', rows: [{ label: 'Staff access', href: '/admin/login', icon: '⚿' }] },
+        ...(legalPreview?[{title:'Legal and privacy',rows:[{label:'Legal and privacy review — draft',href:'/legal',icon:'§'}]}]:[])].map(({title, rows}) => (
         <nav aria-label={title} class="account-group">
           <h2>{title}</h2>
           <ul>{rows.map(({label, href, icon}) => <li><a href={href}>

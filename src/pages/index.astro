@@ -8,6 +8,8 @@ import ProductImage from '../components/marketplace/ProductImage.astro';
 import { featuredDiscoveryCards } from '../lib/marketplace/home-discovery.js';
 import {categoryDiscoveryArt} from '../lib/marketplace/discovery-images.js';
 import HomeShortcuts from '../components/marketplace/HomeShortcuts.astro';
+import {legalPreviewEnabled} from '../lib/legal/policy-preview.js';
+const legalPreview=legalPreviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_LEGAL_PREVIEW);
 
 const featuredProductsResult = await getFeaturedProducts(Astro.request, Astro.cookies);
 const taxonomy = await getProductTaxonomy(Astro.request, Astro.cookies);
@@ -448,6 +450,7 @@ const visualGroups = browseGroups.slice(0, 4).map((group) => ({
         <a href="/shop/livestock">Livestock</a>
         <a href="/login?mode=join">Providers</a>
         <a href="#insights">Insights</a>
+        {legalPreview&&<a href="/legal">Legal and privacy review — draft</a>}
       </nav>
       <span class="footer-social" role="img" aria-label="Vetit social link is not available yet" title="Vetit social link is not available yet">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 8-8 8 8 0 0 1 8 8 8 8 0 0 1-8 8 8 8 0 0 1-8-8z" fill="none" stroke="currentColor" stroke-width="2"></path><path d="M8 12h8m-4-4v8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg>

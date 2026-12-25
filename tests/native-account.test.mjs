@@ -109,3 +109,18 @@ test('Test bundle label is opt-in, safe on both device profiles and never appear
   f.ui.unmount();
  }
 });
+
+test('draft legal review is opt-in, accessible to guests and never a web handoff on either device profile',()=>{
+ for(const platform of ['ios','android']){
+  const f=mount(platform,null,false);
+  const label='Legal and privacy review — draft';
+  assert.equal(f.row(label),undefined);
+  f.props.screen='legal';f.ui.render();assert.equal(f.find('NativeLegalPreview'),undefined);
+  f.props.screen=null;f.props.legalPreview=true;f.ui.render();
+  assert.equal(f.row(label).type(f.row(label).props).props.accessibilityRole,'button');f.press(label);
+  assert.ok(f.find('NativeLegalPreview'));assert.deepEqual(f.opened,[]);
+  f.ui.button('‹ Back to account').props.onPress();f.ui.render();
+  assert.ok(f.row(label));f.props.legalPreview=false;f.ui.render();assert.equal(f.row(label),undefined);
+  f.ui.unmount();
+ }
+});

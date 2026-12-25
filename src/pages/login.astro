@@ -2,6 +2,8 @@
 import '../../styles.css';
 import SiteHeader from '../components/SiteHeader.astro';
 import { safeNextPath } from '../lib/auth/navigation.js';
+import {legalPreviewEnabled} from '../lib/legal/policy-preview.js';
+const legalPreview=legalPreviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_LEGAL_PREVIEW);
 const joining = Astro.url.searchParams.get('mode') === 'join';
 const returnRoute = new URL(safeNextPath(Astro.url.searchParams.get('next'), Astro.url.origin), Astro.url.origin).pathname;
 const staffSignIn = returnRoute === '/admin' || returnRoute.startsWith('/admin/');
@@ -26,6 +28,7 @@ const secureSite = Astro.url.protocol === 'https:';
         <span class="section-label dark-label"><span></span>Vetit Online account</span>
         <h1 id="auth-title">{joining ? 'Join Vetit for free' : 'Welcome back'}</h1>
         <p>{joining ? 'Create your account with email or an Indian mobile number.' : 'Log in securely with a one-time code.'}</p>
+        {legalPreview&&<p><a href="/legal/privacy">Privacy policy — draft</a> · <a href="/legal/terms">Marketplace terms — draft</a></p>}
 
         <div class="auth-methods" data-auth-methods>
           <form class="auth-form" method="post" data-email-form>
