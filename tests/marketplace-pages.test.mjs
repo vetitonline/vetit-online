@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import {createWebBuyerOrders} from '../src/lib/buyer/order-workspace.js';
 import {requestBuyerOrders} from '../src/lib/buyer/orders-client.js';
+import {createCancellationIntake} from '../src/lib/buyer/cancellation-intake.js';
 import {workspaceCopy,orderStatusLabel,formatWorkspaceMoney,recordedPaymentCopy} from '../src/lib/marketplace/workspace-copy.js';
 import {requestCheckoutQuote,QuoteClientError} from '../src/lib/commerce/quote-client.js';
 const id='10000000-0000-4000-8000-000000000001';
@@ -80,6 +81,21 @@ test('actual order detail displays verified split parcel quantities with text-on
   assert.match(nodes.find(node=>node.tagName==='LI').textContent,/<img src=synthetic> · Quantity: 1/);
   assert.match(content.textContent,/Parcel contents unavailable/);
   assert.equal(nodes.some(node=>node.tagName==='IMG'||node.tagName==='A'),false);
+});
+test('actual web order detail requires explicit cancellation confirmation and renders readback',async()=>{
+ const detail={apiVersion:1,state:'available',order,items:[],fulfilments:[],truncated:false,cancellation:{state:'eligible',orderId:id}};
+ const receipt={state:'requested',orderId:id,requestId:'10000000-0000-4000-8000-000000000008',reason:'changed_mind',requestedAt:'2026-12-25T12:00:00Z'};
+ let calls=[];
+ const dependencies={...orderDependencies(async()=>Response.json(detail)),createCancellationIntake:options=>createCancellationIntake({...options,getIdentity:async()=>({userId:id}),request:async input=>{calls.push(input);return receipt;}})};
+ const page=await mount('src/pages/orders.astro',dependencies,'?orderId='+id);
+ const content=page.elements.get('orders-content'),walk=node=>[node,...node.children.flatMap(walk)],nodes=walk(content);
+ const select=nodes.find(n=>n.tagName==='SELECT'),checkbox=nodes.find(n=>n.tagName==='INPUT'&&n.type==='checkbox'),button=nodes.find(n=>n.tagName==='BUTTON'&&n.textContent==='Send cancellation request');
+ assert.ok(select&&checkbox&&button);assert.equal(button.disabled,true);assert.equal(calls.length,0);
+ select.value='changed_mind';await select.emit('change');assert.equal(button.disabled,true);
+ checkbox.checked=true;await checkbox.emit('change');assert.equal(button.disabled,false);
+ await button.emit('click');await page.flush();assert.equal(calls.length,2);assert.equal(calls[0].reason,'changed_mind');assert.equal(calls[1].reason,undefined);assert.equal(button.disabled,true);
+ assert.match(content.textContent,/Request received. Awaiting review./);assert.match(content.textContent,/Your order is not cancelled/);
+ page.document.hidden=true;page.events.visibilitychange();assert.doesNotMatch(content.textContent,/Request received/);
 });
 test('actual order page distinguishes empty, sign-in, not-found and unavailable UI',async()=>{
   for(const [status,message,signin] of [[200,'No orders yet.',false],[401,'Sign in',true],[404,'Order not found',false],[503,'temporarily unavailable',false]]){

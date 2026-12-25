@@ -1,0 +1,11 @@
+export type CancellationReason='changed_mind'|'incorrect_order'|'delivery_concern'|'other';
+export type CancellationState={state:'unavailable'}|{state:'eligible'|'not_eligible';orderId:string}|{state:'requested';orderId:string;requestId:string;reason:CancellationReason;requestedAt:string};
+export type CancellationUIState={phase:'submitting'|'uncertain'}|{phase:'requested';value:Extract<CancellationState,{state:'requested'}>};
+export const cancellationReasons:CancellationReason[];
+export function allowTestCancellationIntake(url:unknown,flag:unknown):boolean;
+export function normalizeCancellation(value:unknown,id:string):CancellationState;
+export function normalizeCancellationQueue(value:unknown):{rows:{requestId:string;orderId:string;reason:CancellationReason;requestedAt:string;orderStatus:string;eligibleNow:boolean}[];more:boolean};
+export function cancellationResponse(request:Request,auth:{state:'authenticated';user:{id:string}}|{state:'unavailable'|'unauthenticated'},enabled:boolean,invoke:(args:{p_order_id:string;p_reason?:string},submit:boolean)=>Promise<{data:unknown;error:unknown}>):Promise<Response>;
+export function requestBuyerCancellation(opts:{baseUrl:string;expectedUserId:string;orderId:string;reason?:CancellationReason;accessToken?:string;signal?:AbortSignal;fetchImpl?:typeof fetch}):Promise<CancellationState>;
+export function createCancellationIntake(opts:{orderId:string;baseUrl:string;getIdentity:(signal:AbortSignal)=>Promise<{userId:string;accessToken?:string}>;render:(state:CancellationUIState)=>void;request?:typeof requestBuyerCancellation;timeoutMs?:number}):{submit(reason:CancellationReason):Promise<void>;dispose():void};
+export function cancellationCopy(language:string):{title:string;intro:string;choose:string;submit:string;confirm:string;requested:string;unavailable:string;notEligible:string;uncertain:string;submitting:string;reasons:Record<CancellationReason,string>};

@@ -1,4 +1,5 @@
 import {BuyerOrderError,orderId,normalizeOrderHistoryQuery,normalizeOrderSummary,normalizeOrderItem,normalizeOrderFulfilment,encodeOrderCursor,normalizeRecordedPaymentStatus} from './order-contract.js';
+import {normalizeCancellation} from './cancellation-intake.js';
 import {readBuyerParcels} from './order-parcels.js';
 const fields='id,customer_profile_id,market_code,order_status,currency_code,subtotal_minor,delivery_minor,tax_minor,total_minor,created_at';
 const json=(body,status=200)=>new Response(JSON.stringify({apiVersion:1,...body}),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -11,7 +12,7 @@ export async function readRecordedPaymentStatus({auth,orderId}){
   }catch{return {state:'unavailable'};}
 }
 /** Read-only, verified-customer-scoped queries. Projection disabled by default. */
-export function createBuyerOrderHistoryHandler({authenticate,readPaymentStatus}){
+export function createBuyerOrderHistoryHandler({authenticate,readPaymentStatus,readCancellationStatus}){
   return async({request,cookies,url})=>{
     try{
       const auth=await authenticate(request,cookies);
@@ -41,7 +42,9 @@ export function createBuyerOrderHistoryHandler({authenticate,readPaymentStatus})
           try{payment=normalizeRecordedPaymentStatus(await readPaymentStatus({auth,orderId:order.id}),order.id);}
           catch{payment={state:'unavailable'};}
         }
-        return json({state:'available',order,...(payment?{payment}:{}),items:projectedItems,fulfilments:parcels,truncated:items.data.length>100||fulfilments.data.length>100});
+        let cancellation;
+        if(readCancellationStatus){try{cancellation=normalizeCancellation(await readCancellationStatus({auth,orderId:order.id}),order.id);}catch{cancellation={state:'unavailable'};}}
+        return json({state:'available',order,...(payment?{payment}:{}),...(cancellation?{cancellation}:{}),items:projectedItems,fulfilments:parcels,truncated:items.data.length>100||fulfilments.data.length>100});
       }
       if(input.cursor)query=query.or(`created_at.lt.${input.cursor.createdAt},and(created_at.eq.${input.cursor.createdAt},id.lt.${input.cursor.id})`);
       const result=await query.order('created_at',{ascending:false}).order('id',{ascending:false}).limit(input.limit+1);

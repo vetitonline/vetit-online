@@ -6,6 +6,7 @@ const signedMethods = new Map<string,readonly string[]>([
   ['/api/moderation-session',['GET']],
   ['/api/moderation',['GET','POST']],
   ['/api/buyer/orders',['GET']],
+  ['/api/buyer/order-cancellation',['GET','POST']],
   ['/api/buyer/addresses',['GET','POST','PATCH']],
   ['/api/buyer/cart',['GET','POST']],
   ['/api/appointments',['GET','POST']],
@@ -53,6 +54,10 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
   // guarded view. Legacy cart methods remain outside the device API.
   if(path==='/api/buyer/cart'&&(url.searchParams.size!==1||url.searchParams.get('view')!=='saved'))return reject(404,'Not found');
   if(['/api/seller/onboarding','/api/seller/provider-setup','/api/seller/provider-services'].includes(path)&&url.search)return reject(400,'Invalid seller onboarding request');
+  if(path==='/api/buyer/order-cancellation'){
+    const id=url.searchParams.get('orderId');
+    if(method==='GET'?(url.searchParams.size!==1||id===null||!uuid.test(id)):url.searchParams.size!==0)return reject(400,'Invalid cancellation request');
+  }
   if(path==='/api/checkout/hold'&&url.search)return reject(400,'Invalid checkout hold request');
   if(path==='/api/seller/dispatch-address'){
     const id=url.searchParams.get('fulfilmentId');

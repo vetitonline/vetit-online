@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {AppState,Pressable,Text,View} from 'react-native';
+import {NativeCancellationIntake} from './NativeCancellationIntake';
 import {buyerParcelLines} from '../../src/lib/buyer/order-parcels.js';
 import {createNativeBuyerOrders} from './buyer-orders.js';
 import type {NativeModerationSession} from './moderation-session.js';
@@ -37,7 +38,7 @@ export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en
     {item.delivered_at&&<Text>{copy.delivered}: {date(item.delivered_at)}</Text>}
     {item.carrier&&<Text>{copy.carrier}: {item.carrier}</Text>}{item.tracking_reference&&<Text>{copy.reference}: {item.tracking_reference}</Text>}
     <Text accessibilityRole="header">{copy.parcelItems}</Text>{lines.length?lines.map(line=><Text key={line.id}>{line.title} · {copy.qty}: {line.quantity}</Text>):<Text>{item.contents?.state==='unallocated'?copy.parcelUnallocated:copy.parcelUnavailable}</Text>}</View>;}):<Text>{copy.noTracking}</Text>}
-   {state.detail.truncated&&<Text>{copy.partial}</Text>}{button(copy.back,()=>void host.current?.load())}
+   {state.detail.truncated&&<Text>{copy.partial}</Text>}{state.detail.cancellation&&<NativeCancellationIntake key={state.detail.order.id} status={state.detail.cancellation} orderId={state.detail.order.id} session={session} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} language={language}/>} {button(copy.back,()=>void host.current?.load())}
   </View>}
   {state.mode==='list'&&state.nextCursor&&button(copy.more,()=>void host.current?.load({more:true}))}
   {state.phase==='error'&&button(copy.retry,()=>void host.current?.retry())}

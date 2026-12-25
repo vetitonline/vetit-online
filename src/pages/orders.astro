@@ -17,6 +17,7 @@ import SiteHeader from '../components/SiteHeader.astro';
   <button class="button button-primary" id="orders-more" type="button" hidden>Load more</button>
 </main></div>
 <script>
+  import {cancellationCopy,cancellationReasons,createCancellationIntake,type CancellationReason} from '../lib/buyer/cancellation-intake.js';
   import {buyerParcelLines} from '../lib/buyer/order-parcels.js';
   import { createWebBuyerOrders } from '../lib/buyer/order-workspace.js';
   import type { OrderWorkspaceState } from '../lib/buyer/order-workspace.js';
@@ -32,9 +33,18 @@ import SiteHeader from '../components/SiteHeader.astro';
   language.addEventListener('change',()=>{languageNote.hidden=true;});
   const id = new URLSearchParams(location.search).get('orderId') || undefined;
   let snapshot: OrderWorkspaceState;
+  let cancellationHost:ReturnType<typeof createCancellationIntake>|undefined;
+  const getIdentity=async(signal?:AbortSignal)=>{
+    const response=await fetch('/api/moderation-session',{credentials:'same-origin',redirect:'error',cache:'no-store',signal});
+    if(response.redirected||!response.ok)throw Error('Session unavailable.');
+    const body=await response.json();
+    if(body?.apiVersion!==1||body.state!=='available'||typeof body.userId!=='string')throw Error('Session unavailable.');
+    return {userId:body.userId};
+  };
   const money = (amount: number, currency: string) => formatWorkspaceMoney(amount, currency, language.value);
   function paragraph(parent: HTMLElement, value: string, tag = 'p') { const node = document.createElement(tag); node.textContent = value; parent.append(node); return node; }
   function render(state: OrderWorkspaceState) {
+    cancellationHost?.dispose();cancellationHost=undefined;
     snapshot = state;
     const copy = workspaceCopy(language.value);
     document.documentElement.lang = language.value;
@@ -77,18 +87,36 @@ import SiteHeader from '../components/SiteHeader.astro';
       else paragraph(card,item.contents?.state==='unallocated'?copy.parcelUnallocated:copy.parcelUnavailable);
     });
     if(truncated) paragraph(content,copy.partial);
+    const cancellation=state.detail.cancellation;
+    if(cancellation){
+      const c=cancellationCopy(language.value),panel=paragraph(content,'','section');panel.className='seller-panel';
+      paragraph(panel,c.title,'h2');
+      if(cancellation.state==='requested')paragraph(panel,c.requested);
+      else if(cancellation.state==='not_eligible')paragraph(panel,c.notEligible);
+      else if(cancellation.state==='unavailable')paragraph(panel,c.unavailable);
+      else{
+        paragraph(panel,c.intro);
+        const label=paragraph(panel,c.choose,'label'),select=document.createElement('select');select.setAttribute('aria-label',c.choose);
+        const empty=document.createElement('option');empty.value='';empty.textContent=c.choose;select.append(empty);
+        for(const reason of cancellationReasons){const option=document.createElement('option');option.value=reason;option.textContent=c.reasons[reason];select.append(option);}label.append(select);
+        const confirmation=paragraph(panel,c.confirm,'label'),checkbox=document.createElement('input');checkbox.type='checkbox';confirmation.append(checkbox);
+        const button=document.createElement('button');button.type='button';button.className='button button-secondary';button.textContent=c.submit;button.disabled=true;panel.append(button);
+        const feedback=paragraph(panel,'');feedback.setAttribute('role','status');
+        const review=()=>{button.disabled=!checkbox.checked||!cancellationReasons.includes(select.value as CancellationReason);};
+        select.addEventListener('change',review);checkbox.addEventListener('change',review);
+        cancellationHost=createCancellationIntake({orderId:order.id,baseUrl:location.origin,getIdentity,render:result=>{
+          button.disabled=true;select.disabled=true;checkbox.disabled=true;
+          feedback.textContent=result.phase==='requested'?c.requested:result.phase==='submitting'?c.submitting:c.uncertain;
+        }});
+        button.addEventListener('click',()=>{if(checkbox.checked&&cancellationReasons.includes(select.value as CancellationReason))void cancellationHost?.submit(select.value as CancellationReason);});
+      }
+    }
   }
-  const workspace = createWebBuyerOrders({render,getIdentity:async signal=>{
-    const response=await fetch('/api/moderation-session',{credentials:'same-origin',redirect:'error',cache:'no-store',signal});
-    if(response.redirected||!response.ok)throw Error('Session unavailable.');
-    const body=await response.json();
-    if(body?.apiVersion!==1||body.state!=='available'||typeof body.userId!=='string')throw Error('Session unavailable.');
-    return {userId:body.userId};
-  }});
+  const workspace = createWebBuyerOrders({render,getIdentity});
   get('refresh').addEventListener('click',()=>void workspace.load({orderId:id}));
   get('retry').addEventListener('click', () => void workspace.load({orderId:id, more: !id && Boolean(snapshot.nextCursor)}));
   get('more').addEventListener('click', () => void workspace.load({more:true}));
-  language.addEventListener('change', () => { const url = new URL(location.href); url.searchParams.set('lang',language.value); history.replaceState(null,'',url); render(snapshot); });
+  language.addEventListener('change', () => { const url = new URL(location.href); url.searchParams.set('lang',language.value); history.replaceState(null,'',url); if(snapshot.detail?.cancellation)void workspace.load({orderId:snapshot.detail.order.id});else render(snapshot); });
   // Clear private data before backgrounding or entering the back/forward cache.
   window.addEventListener('pagehide', () => workspace.clear());
   window.addEventListener('pageshow', event => { if(event.persisted&&!document.hidden)void workspace.load({orderId:id}); });

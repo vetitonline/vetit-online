@@ -1,6 +1,7 @@
 ---
 import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
+import {allowTestCancellationIntake} from '../../lib/buyer/cancellation-intake.js';
 import { authenticateApiRequest } from '../../lib/supabase/api-auth';
 import { getProductTaxonomy } from '../../lib/marketplace/featured-products';
 import { searchCategoryPaths } from '../../lib/marketplace/category-navigation.js';
@@ -23,7 +24,7 @@ const matches = searchCategoryPaths(taxonomy?.categories ?? [], search);
     {isAdmin ? <>
       <div class="product-heading"><div><span class="section-label dark-label"><span></span>Vetit administration</span><h1>Marketplace controls</h1><p>Protected foundation for the Vetit master taxonomy and marketplace moderation.</p></div></div>
       <p class="admin-notice">This panel is gated by the trusted <code>app_metadata.vetit_admin</code> claim. Categories are managed through protected backend permissions; seller accounts can select categories when creating listings but cannot change the master taxonomy.</p>
-      <p><a href="/admin/orders">Order overview</a></p>
+      <p><a href="/admin/orders">Order overview</a>{allowTestCancellationIntake(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_CANCELLATION_INTAKE)&&<> · <a href="/admin/cancellation-requests">Cancellation requests</a></>}</p>
       <section class="admin-category-list" aria-label="Current master categories">
         <h2>Master category overview</h2>
         <p><a href="/admin/categories/manage">Manage categories and create private drafts</a></p>

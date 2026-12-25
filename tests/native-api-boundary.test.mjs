@@ -25,7 +25,7 @@ function compile(path,deps){
 test('native Test API accepts exactly the implemented signed client methods, never cookies alone',()=>{
  const routes=[
   ['GET','/api/moderation-session'],['GET','/api/moderation'],['POST','/api/moderation'],
-  ['GET','/api/buyer/orders'],['GET','/api/buyer/addresses'],['POST','/api/buyer/addresses'],['PATCH','/api/buyer/addresses'],
+  ['GET','/api/buyer/orders'],['GET','/api/buyer/order-cancellation?orderId='+id],['POST','/api/buyer/order-cancellation'],['GET','/api/buyer/addresses'],['POST','/api/buyer/addresses'],['PATCH','/api/buyer/addresses'],
   ['GET','/api/buyer/cart?view=saved'],['POST','/api/buyer/cart?view=saved'],
   ['GET','/api/appointments'],['GET','/api/appointments?view=notifications'],['GET','/api/appointments?view=availability&businessId='+id],['GET','/api/appointments?businessId='+id],
   ['POST','/api/appointments'],['POST','/api/buyer/appointments'],['POST','/api/checkout/quote'],['POST','/api/checkout/hold'],
@@ -153,4 +153,11 @@ test('checkout hold bridge admits only exact signed JSON POST path with no query
 test('dispatch address is exactly one authenticated GET for one parcel ID',()=>{
  for(const path of ['/api/seller/dispatch-address','/api/seller/dispatch-address?fulfilmentId=bad','/api/seller/dispatch-address?fulfilmentId='+id+'&extra=x','/api/seller/dispatch-address?fulfilmentId='+id+'&fulfilmentId='+id])
   assert.equal(status(path,'GET',bearer),400);
+});
+
+test('buyer cancellation admits only single-order read or queryless POST through bearer gateway',()=>{
+ assert.equal(status('/api/buyer/order-cancellation','GET',bearer),400);
+ assert.equal(status('/api/buyer/order-cancellation?orderId='+id+'&extra=1','GET',bearer),400);
+ assert.equal(status('/api/buyer/order-cancellation?orderId='+id,'POST',bearer),400);
+ assert.equal(status('/api/buyer/order-cancellation','PATCH',bearer),404);
 });

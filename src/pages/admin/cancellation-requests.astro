@@ -1,0 +1,45 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
+import {allowTestCancellationIntake,normalizeCancellationQueue,cancellationCopy} from '../../lib/buyer/cancellation-intake.js';
+import {orderId} from '../../lib/buyer/order-contract.js';
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+const auth=await authenticateApiRequest(Astro.request,Astro.cookies);
+if(auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
+const admin=auth.state==='authenticated'&&[true,'true'].includes(auth.user.app_metadata?.vetit_admin);
+const enabled=allowTestCancellationIntake(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_CANCELLATION_INTAKE);
+let queue:ReturnType<typeof normalizeCancellationQueue>|null=null;
+let error=false;
+const query=Astro.url.searchParams;
+const afterAt=query.get('afterAt'),afterId=query.get('afterId');
+if(auth.state==='unavailable')Astro.response.status=503;
+else if(!admin)Astro.response.status=403;
+else if(!enabled)Astro.response.status=503;
+else if(auth.state==='authenticated'){
+ try{
+   if(query.size!==0&&(query.size!==2||!afterAt||!afterId||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(afterAt)||!Number.isFinite(Date.parse(afterAt))))throw Error();
+   const {data,error:rpcError}=await callProposedCommerceRpc(auth.supabase,'vetit_admin_cancellation_queue',{p_after_at:afterAt,p_after_id:afterId?orderId(afterId):null});
+   if(rpcError)throw Error();
+   queue=normalizeCancellationQueue(data);
+ }catch{Astro.response.status=503;error=true;}
+}
+const copy=cancellationCopy('en');
+const last=queue?.rows.at(-1);
+const next=queue?.more&&last?'/admin/cancellation-requests?'+new URLSearchParams({afterAt:last.requestedAt,afterId:last.requestId}):null;
+---
+<!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Cancellation requests | Vetit Admin</title></head>
+<body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page">
+ <h1>Customer cancellation requests</h1>
+ {admin&&enabled?<><p>Review these requests against current shipment and payment evidence. A request does not cancel an order, stop dispatch or authorise a refund.</p>
+  <p><a href="/admin/orders">Order overview</a> · <a href="/admin/cancellation-requests">Refresh from first page</a></p>
+  {error?<p role="alert">The cancellation request queue is unavailable.</p>:queue?.rows.length?<ul>{queue.rows.map(row=><li class="seller-panel">
+   <strong>Order {row.orderId}</strong><p>{copy.reasons[row.reason]} · {new Date(row.requestedAt).toLocaleString('en-IN')}</p>
+   <p>Current order: {row.orderStatus} · {row.eligibleNow?'Unshipped at latest check — review required':'Shipment or order state changed — manual review required'}</p>
+   <p>Request reference: {row.requestId}</p></li>)}</ul>:<p>No recorded requests on this page.</p>}
+   {next&&<p><a href={next}>Next requests</a></p>}
+ </>:<p role="alert">{admin?'Cancellation intake is not enabled in this environment.':'Administrator access required.'}</p>}
+ <p><a href="/admin">Return to administration</a></p>
+</main></div></body></html>
