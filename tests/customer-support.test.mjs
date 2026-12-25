@@ -2,13 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
+import {readBoundedBody} from '../src/lib/api/read-bounded-body.ts';
 import {nativeTestApiRejection} from '../src/lib/api/native-test-boundary.ts';
 import * as mod from '../src/lib/support/intake.js';
 import {TEST_SUPABASE_ORIGIN} from '../src/lib/supabase/test-endpoints.js';
 import {mountNativeComponent,drainNativeTasks} from './native-component-harness.mjs';
 const {supportCommand,supportResponse,requestSupport,createSupportWorkspace,normalizeSupportQueue,normalizeSupportHistory,supportCursor}=mod;
 const account='80000000-0000-4000-8000-000000000001',other='80000000-0000-4000-8000-000000000002',clientRequestId='80000000-0000-4000-8000-000000000003',caseId='80000000-0000-4000-8000-000000000004',origin='https://isolated-test.example.invalid',url=origin+'/api/account/support';
-const command={clientRequestId,topic:'order',message:'Synthetic test case description'},receipt={clientRequestId,caseId,topic:'order',createdAt:'2026-12-25T12:00:00.123456+00:00'},received={state:'received',accountId:account,...receipt},history={state:'available',accountId:account,rows:[receipt]},empty={...history,rows:[]};
+const command={clientRequestId,topic:'order',message:'Synthetic test case description'},receipt={clientRequestId,caseId,topic:'order',createdAt:'2026-12-25T12:00:00.123456+00:00'},received={state:'received',accountId:account,...receipt},caseRow={...receipt,caseStatus:'received',latestUpdate:null},history={state:'available',accountId:account,rows:[caseRow]},empty={...history,rows:[]};
+const eventId='80000000-0000-4000-8000-000000000005',updateMessage='Support review: <literal text> only',updatedAt='2026-12-25T13:00:00.123456+00:00',updatedCase={...caseRow,caseStatus:'escalated',latestUpdate:{message:updateMessage,updatedAt}},updatedHistory={...history,rows:[updatedCase]};
 const auth={state:'authenticated',user:{id:account}},getIdentity=async()=>({userId:account,accessToken:'synthetic.header.signature'});
 const get=(query='',actor=account)=>new Request(url+query,{headers:actor?{'x-vetit-expected-user':actor}:{}});
 const post=(body=command,headers={},query='')=>new Request(url+query,{method:'POST',headers:{'content-type':'application/json','x-vetit-expected-user':account,origin,...headers},body:JSON.stringify(body)});
@@ -19,12 +21,12 @@ test('default-off exact Test scope, strictly bounded plain text, private minimal
  assert.equal(mod.supportEnabled(TEST_SUPABASE_ORIGIN,'false'),false);assert.equal(mod.nativeSupportEnabled(TEST_SUPABASE_ORIGIN,'true','a'.repeat(40)),true);assert.equal(mod.nativeSupportEnabled(TEST_SUPABASE_ORIGIN,'true',undefined),false);
  assert.deepEqual(supportCommand(command),command);
  for(const invalid of [{...command,accountId:other},{...command,topic:'arbitrary'},{...command,message:'short'},{...command,message:'x'.repeat(501)},{...command,message:'control\nchar text'},{...command,message:' '+command.message},{...command,clientRequestId:'bad'}])assert.throws(()=>supportCommand(invalid));
- assert.deepEqual(normalizeSupportHistory({...history,rows:[{...receipt,message:'PRIVATE',email:'PRIVATE'}]},account),history);
- assert.throws(()=>normalizeSupportHistory(history,other));assert.throws(()=>normalizeSupportHistory({...history,rows:[receipt,receipt]},account));
- const q={caseId,accountId:account,topic:'order',createdAt:receipt.createdAt,message:command.message};
+ assert.deepEqual(normalizeSupportHistory({...history,rows:[{...caseRow,message:'PRIVATE',email:'PRIVATE'}]},account),history);
+ assert.throws(()=>normalizeSupportHistory(history,other));assert.throws(()=>normalizeSupportHistory({...history,rows:[caseRow,caseRow]},account));
+ const q={caseId,accountId:account,topic:'order',createdAt:receipt.createdAt,message:command.message,caseStatus:'received',latestUpdate:null};
  assert.deepEqual(normalizeSupportQueue({state:'available',rows:[{...q,email:'PRIVATE',clientRequestId}],more:false}),{rows:[q],more:false});
  assert.throws(()=>normalizeSupportQueue({state:'available',rows:[q,q],more:false}));
- assert.deepEqual(supportCursor(new URLSearchParams({afterAt:q.createdAt,afterId:caseId})),{p_after_at:q.createdAt,p_after_id:caseId});
+ assert.deepEqual(supportCursor(new URLSearchParams({afterAt:q.createdAt,afterId:caseId})),{p_after_at:q.createdAt,p_after_id:caseId,p_view:'active'});
  assert.throws(()=>supportCursor(new URLSearchParams({afterId:caseId})));
 });
 test('API rejects disabled, wrong account, injected scope, oversized and cross-origin requests before RPC',async()=>{
@@ -58,7 +60,7 @@ test('workspace requires explicit confirmation; idempotent retry after uncertain
  await host.submit('order',command.message,true);assert.equal(calls.length,0);await host.load();await host.submit('order',command.message,false);assert.equal(calls.length,1);
  await Promise.all([host.submit('order',command.message,true),host.submit('order',command.message,true)]);assert.equal(calls.length,2);assert.equal(states.at(-1).phase,'uncertain');
  await host.retry();assert.equal(calls.length,2);await host.load();assert.equal(states.at(-1).retry,true);
- fail=false;await host.retry();assert.equal(ids,1);assert.deepEqual(states.at(-1),{phase:'ready',rows:[receipt],retry:false,limited:false});
+ fail=false;await host.retry();assert.equal(ids,1);assert.deepEqual(states.at(-1),{phase:'ready',rows:[caseRow],retry:false,limited:false});
  host.clear();assert.equal(states.at(-1).phase,'idle');host.dispose();
 });
 test('receipt mismatch, identity change, rate limited and late response paths fail safely',async()=>{
@@ -80,7 +82,8 @@ for(const platform of ['ios','android'])test('actual native support screen submi
  assert.equal(ui.button('Submit support request').props.disabled,true);
  ui.button('☐ I have checked my description for sensitive information.').props.onPress();ui.render();assert.equal(ui.button('Submit support request').props.disabled,false);
  ui.button('Submit support request').props.onPress();await drainNativeTasks();ui.render();assert.equal(calls,3);assert.match(ui.text(),new RegExp(caseId));
- ui.appState('background');assert.doesNotMatch(ui.text(),new RegExp(caseId));ui.unmount();
+ cases=updatedHistory;ui.button('Check recent requests').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Referred for further review/);assert.ok(ui.text().includes(updateMessage));assert.doesNotMatch(ui.text(),new RegExp(eventId));
+ ui.appState('background');assert.doesNotMatch(ui.text(),new RegExp(caseId));assert.ok(!ui.text().includes(updateMessage));ui.unmount();
 });
 test('actual browser support script verifies then renders plain-text receipt and clears on background',async()=>{
  const source=read('src/pages/support.astro'),compiled=ts.transpileModule(source.match(/<script>([\s\S]*?)<\/script>/)[1],{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
@@ -92,6 +95,7 @@ test('actual browser support script verifies then renders plain-text receipt and
  await drainNativeTasks();const topic=elements.get('support-topic'),message=elements.get('support-message'),confirm=elements.get('support-confirm'),form=elements.get('support-form'),button=elements.get('support-submit'),list=elements.get('support-history');
  assert.equal(button.disabled,true);topic.value='order';message.value=command.message;form.handlers.input();assert.equal(button.disabled,true);confirm.checked=true;form.handlers.change();assert.equal(button.disabled,false);
  form.handlers.submit({preventDefault(){}});await drainNativeTasks();assert.equal(calls,3);assert.match(list.children[0].textContent,new RegExp(caseId));assert.doesNotMatch(list.children[0].textContent,/Synthetic test case description/);
+ cases=updatedHistory;elements.get('support-refresh').handlers.click();await drainNativeTasks();assert.match(list.children[0].textContent,/Referred for further review/);assert.ok(list.children[0].textContent.includes(updateMessage));assert.doesNotMatch(list.children[0].textContent,new RegExp(eventId));
  document.hidden=true;events.visibilitychange();assert.equal(list.children.length,0);
  assert.match(read('src/pages/admin/support-requests.astro'),/\{row\.message\}/);assert.doesNotMatch(read('src/pages/admin/support-requests.astro'),/set:html/);
 });
@@ -110,4 +114,54 @@ test('actual support route and native gateway independently verify the owner bef
  assert.deepEqual(await requestSupport(options),history);assert.deepEqual(await requestSupport({...options,command}),received);assert.equal(verified,2);assert.equal(rpcs,2);
  enabledAuth=false;await assert.rejects(requestSupport({...options,command}));assert.equal(verified,3);assert.equal(rpcs,2);
  env.VETIT_TEST_SUPPORT_INTAKE='false';await assert.rejects(requestSupport(options));assert.equal(verified,3);assert.equal(rpcs,2);
+});
+
+test('customer history projects latest status and plain-text reply without staff identity or event token; malformed status fails closed',()=>{
+ const input={...updatedCase,latestUpdate:{...updatedCase.latestUpdate,eventId,staffId:other,email:'PRIVATE'}};
+ assert.deepEqual(normalizeSupportHistory({...history,rows:[input]},account),updatedHistory);
+ assert.throws(()=>normalizeSupportHistory({...history,rows:[{...caseRow,caseStatus:'resolved'}]},account));
+ assert.throws(()=>normalizeSupportHistory({...history,rows:[{...caseRow,latestUpdate:{message:updateMessage,updatedAt}}]},account));
+ assert.throws(()=>normalizeSupportHistory({...history,rows:[{...updatedCase,caseStatus:'paid'}]},account));
+ assert.deepEqual(mod.supportTransitions('received'),['acknowledged','escalated']);assert.deepEqual(mod.supportTransitions('acknowledged'),['escalated','resolved']);assert.deepEqual(mod.supportTransitions('escalated'),['resolved']);assert.deepEqual(mod.supportTransitions('resolved'),[]);
+ const row={caseId,accountId:account,topic:'order',message:command.message,createdAt:receipt.createdAt,caseStatus:'escalated',latestUpdate:{message:updateMessage,updatedAt,eventId}};
+ assert.deepEqual(normalizeSupportQueue({state:'available',rows:[{...row,latestUpdate:{...row.latestUpdate,staffId:other}}],more:false}),{rows:[row],more:false});
+ assert.deepEqual(supportCursor(new URLSearchParams('view=resolved')),{p_after_at:null,p_after_id:null,p_view:'resolved'});
+ for(const query of ['view=other','view=active&view=resolved','view=resolved&afterId='+caseId,'view=resolved&afterId='+caseId+'&afterId='+caseId])assert.throws(()=>supportCursor(new URLSearchParams(query)));
+});
+const staffAuth={state:'authenticated',user:{id:other,app_metadata:{vetit_admin:true}}};
+const staffBody={caseId,expectedActor:other,previousEventId:'',status:'escalated',message:updateMessage,confirmed:'yes'};
+const staffForm=(body=staffBody,headers={},query='')=>new Request(origin+'/admin/support-requests'+query,{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded',...headers},body:new URLSearchParams(body)});
+const updatedResponse={state:'updated',caseId,previousEventId:null,caseStatus:'escalated',latestUpdate:{eventId,updatedAt,message:updateMessage}};
+test('staff form denies missing role, cross-site, stale actor, invalid note and injected fields before RPC',async()=>{
+ let calls=0;const invoke=async()=>{calls++;return{data:updatedResponse,error:null};};
+ for(const [req,who,enabled,status] of [
+  [staffForm(),staffAuth,false,503],[staffForm(),auth,true,403],[staffForm(),{state:'authenticated',user:{id:other,user_metadata:{vetit_admin:true}}},true,403],
+  [staffForm(staffBody,{origin:'https://other.invalid'}),staffAuth,true,403],[staffForm(staffBody,{'sec-fetch-site':'cross-site'}),staffAuth,true,403],
+  [staffForm({...staffBody,expectedActor:account}),staffAuth,true,401],[staffForm({...staffBody,confirmed:'no'}),staffAuth,true,400],
+  [staffForm({...staffBody,status:'refund'}),staffAuth,true,400],[staffForm({...staffBody,message:'x'.repeat(501)}),staffAuth,true,400],
+  [staffForm({...staffBody,message:'short'}),staffAuth,true,400],[staffForm({...staffBody,message:'x'.repeat(9000)}),staffAuth,true,400],[staffForm({...staffBody,accountId:account}),staffAuth,true,400],[staffForm(staffBody,{},'?view=resolved'),staffAuth,true,400],
+  [staffForm({...staffBody,previousEventId:'bad'}),staffAuth,true,400]])assert.equal((await mod.reviewSupportForm(req,who,enabled,readBoundedBody,invoke)).status,status);
+ assert.equal(calls,0);
+ const outcome=await mod.reviewSupportForm(staffForm(),staffAuth,true,readBoundedBody,async args=>{assert.deepEqual(args,{p_case_id:caseId,p_previous_event_id:null,p_status:'escalated',p_message:updateMessage});return{data:updatedResponse,error:null};});
+ assert.deepEqual(outcome,{status:200,state:'updated',view:'active'});
+ for(const data of [{...updatedResponse,caseId:account},{...updatedResponse,previousEventId:eventId},{...updatedResponse,latestUpdate:{...updatedResponse.latestUpdate,message:'Wrong customer reply'}},{...updatedResponse,caseStatus:'resolved'}])assert.equal((await mod.reviewSupportForm(staffForm(),staffAuth,true,readBoundedBody,async()=>({data}))).status,503);
+ assert.equal((await mod.reviewSupportForm(staffForm(),staffAuth,true,readBoundedBody,async()=>({data:{state:'stale'}}))).status,409);
+ assert.equal((await mod.reviewSupportForm(staffForm(),staffAuth,true,readBoundedBody,async()=>({data:{state:'restricted'}}))).status,403);
+});
+test('actual admin support route uses verified role and compare-and-append token, redirects only after validated update',async()=>{
+ const source=read('src/pages/admin/support-requests.astro'),code=source.match(/^---\n([\s\S]*?)\n---/)[1].replaceAll('import.meta.env','env');
+ const compiled=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const run=async(req,who=staffAuth,enabled=true,data=updatedResponse)=>{
+  let writes=0,reads=0,verifications=0;const db={},headers=new Map(),Astro={request:req,url:new URL(req.url),cookies:{},response:{status:200,headers:{set:(k,v)=>headers.set(k,v)}},redirect:(path,status)=>({path,status})};
+  const deps={'../../lib/support/intake.js':mod,'../../lib/api/read-bounded-body':{readBoundedBody},'../../lib/supabase/api-auth':{authenticateApiRequest:async()=>{verifications++;return{...who,supabase:db};}},'../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(client,name,args)=>{assert.equal(client,db);if(name==='vetit_staff_update_support_case'){writes++;assert.deepEqual(args,{p_case_id:caseId,p_previous_event_id:null,p_status:'escalated',p_message:updateMessage});return{data,error:null};}reads++;assert.equal(name,'vetit_admin_support_queue');assert.equal(args.p_view,'active');return{data:{state:'available',rows:[],more:false},error:null};}}};
+  const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+  const result=await new AsyncFunction('require','exports','Astro','env',compiled+';return {queue,submissionUnconfirmed};')(name=>deps[name]??{}, {},Astro,{PUBLIC_SUPABASE_URL:TEST_SUPABASE_ORIGIN,VETIT_TEST_SUPPORT_INTAKE:enabled?'true':'false'});
+  assert.equal(headers.get('Cache-Control'),'private, no-store');assert.equal(headers.get('X-Robots-Tag'),'noindex, nofollow');
+  return{result,status:Astro.response.status,writes,reads,verifications};
+ };
+ assert.deepEqual(await run(staffForm()),{result:{path:'/admin/support-requests',status:303},status:200,writes:1,reads:0,verifications:1});
+ const stale=await run(staffForm(),staffAuth,true,{state:'stale'});assert.equal(stale.status,409);assert.equal(stale.result.submissionUnconfirmed,true);assert.equal(stale.writes,1);
+ const denied=await run(staffForm(),auth);assert.equal(denied.status,403);assert.equal(denied.writes,0);assert.equal(denied.reads,0);
+ const disabled=await run(staffForm(),staffAuth,false);assert.equal(disabled.status,404);assert.equal(disabled.verifications,0);
+ assert.match(source,/name="previousEventId"/);assert.match(source,/name="confirmed"/);assert.doesNotMatch(source,/set:html/);
 });

@@ -14,22 +14,62 @@ export function supportCommand(v){
 }
 export function supportMessageValid(message){try{note(message);return true;}catch{return false;}}
 export function normalizeSupportReceipt(v){return{caseId:id(v?.caseId),clientRequestId:id(v?.clientRequestId),topic:topic(v?.topic),createdAt:timestamp(v?.createdAt)};}
+export const supportTransitions=state=>state==='received'?['acknowledged','escalated']:state==='acknowledged'?['escalated','resolved']:state==='escalated'?['resolved']:[];
+function normalizeSupportProgress(v,staff=false){
+ const status=v?.caseStatus;
+ if(status==='received'&&v.latestUpdate===null)return{caseStatus:status,latestUpdate:null};
+ if(!['acknowledged','escalated','resolved'].includes(status)||!v.latestUpdate)throw Error('Invalid case progress');
+ const update={updatedAt:timestamp(v.latestUpdate.updatedAt),message:note(v.latestUpdate.message)};
+ return{caseStatus:status,latestUpdate:staff?{...update,eventId:id(v.latestUpdate.eventId)}:update};
+}
+export function normalizeSupportCase(v){return{...normalizeSupportReceipt(v),...normalizeSupportProgress(v)};}
 export function normalizeSupportHistory(v,actor){
  if(v?.state!=='available'||id(v.accountId)!==id(actor)||!Array.isArray(v.rows)||v.rows.length>20)throw Error('Invalid history');
- const rows=v.rows.map(normalizeSupportReceipt);
+ const rows=v.rows.map(normalizeSupportCase);
  if(new Set(rows.map(r=>r.caseId)).size!==rows.length||new Set(rows.map(r=>r.clientRequestId)).size!==rows.length)throw Error('Invalid history');
  return{state:'available',accountId:id(actor),rows};
 }
 export function normalizeSupportQueue(v){
  if(v?.state!=='available'||!Array.isArray(v.rows)||v.rows.length>25||typeof v.more!=='boolean'||v.more&&v.rows.length!==25)throw Error('Invalid queue');
- const rows=v.rows.map(r=>({caseId:id(r.caseId),accountId:id(r.accountId),topic:topic(r.topic),message:note(r.message),createdAt:timestamp(r.createdAt)}));
+ const rows=v.rows.map(r=>({caseId:id(r.caseId),accountId:id(r.accountId),topic:topic(r.topic),message:note(r.message),createdAt:timestamp(r.createdAt),...normalizeSupportProgress(r,true)}));
  if(new Set(rows.map(r=>r.caseId)).size!==rows.length)throw Error('Invalid queue');
  return{rows,more:v.more};
 }
 export function supportCursor(p){
- if(p.size===0)return{p_after_at:null,p_after_id:null};
- if(p.size!==2)throw Error('Invalid cursor');
- return{p_after_at:timestamp(p.get('afterAt')),p_after_id:id(p.get('afterId'))};
+ const view=p.get('view')??'active';
+ if(!['active','resolved'].includes(view)||p.getAll('view').length>1)throw Error('Invalid view');
+ const count=p.size-(p.has('view')?1:0);
+ if(count===0)return{p_after_at:null,p_after_id:null,p_view:view};
+ if(count!==2||p.getAll('afterAt').length!==1||p.getAll('afterId').length!==1)throw Error('Invalid cursor');
+ return{p_after_at:timestamp(p.get('afterAt')),p_after_id:id(p.get('afterId')),p_view:view};
+}
+// Same-origin staff form; authenticated actor must match the rendered form.
+export async function reviewSupportForm(request,auth,enabled,readBody,invoke){
+ const result=(status,state)=>({status,state});
+ if(!enabled||auth.state==='unavailable')return result(503,'unavailable');
+ if(auth.state!=='authenticated'||![true,'true'].includes(auth.user.app_metadata?.vetit_admin))return result(403,'restricted');
+ if(request.method!=='POST'||!isSameOriginMutation(request,{allowBearer:false}))return result(403,'restricted');
+ if(request.headers.get('content-type')?.split(';',1)[0]?.trim().toLowerCase()!=='application/x-www-form-urlencoded')return result(415,'invalid_request');
+ let args;
+ try{
+  if(new URL(request.url).searchParams.size)throw Error();
+  const body=new URLSearchParams(await readBody(request,8192));
+  if(body.size!==6||[...body.keys()].sort().join(',')!=='caseId,confirmed,expectedActor,message,previousEventId,status'||body.get('confirmed')!=='yes')throw Error();
+  if(body.get('expectedActor')!==auth.user.id)return result(401,'restricted');
+  const status=body.get('status');if(!['acknowledged','escalated','resolved'].includes(status))throw Error();
+  args={p_case_id:id(body.get('caseId')),p_previous_event_id:body.get('previousEventId')===''?null:id(body.get('previousEventId')),p_status:status,p_message:note(body.get('message'))};
+ }catch{return result(400,'invalid_request');}
+ try{
+  const {data,error}=await invoke(args);
+  if(error)return result(503,'unavailable');
+  if(data?.state==='restricted')return result(403,'restricted');
+  if(data?.state==='not_found')return result(404,'not_found');
+  if(['stale','invalid_transition'].includes(data?.state))return result(409,data.state);
+  if(data?.state!=='updated'||id(data.caseId)!==args.p_case_id||(data.previousEventId===null?null:id(data.previousEventId))!==args.p_previous_event_id)throw Error();
+  const progress=normalizeSupportProgress(data,true);
+  if(progress.caseStatus!==args.p_status||progress.latestUpdate?.message!==args.p_message||progress.latestUpdate?.eventId===args.p_previous_event_id)throw Error();
+  return {...result(200,'updated'),view:args.p_status==='resolved'?'resolved':'active'};
+ }catch{return result(503,'unavailable');}
 }
 export async function supportResponse(request,auth,enabled,invoke){
  const json=(body,status=200)=>Response.json({apiVersion:1,...body},{status,headers:{'Cache-Control':'private, no-store','Vary':'Authorization, Cookie','X-Content-Type-Options':'nosniff'}});
@@ -122,5 +162,5 @@ export function createSupportWorkspace({baseUrl,getIdentity,requestId,render,req
  },retry:()=>current&&pending&&!busy?run(true):Promise.resolve(),clear,dispose(){disposed=true;clear();}};
 }
 export const supportCopy=language=>language==='hi'?{
- title:'सहायता अनुरोध',notice:'केवल टेस्ट के लिए। पासवर्ड, बैंक जानकारी, भुगतान कार्ड, चिकित्सा या अन्य संवेदनशील जानकारी न लिखें। यह आपातकालीन सेवा नहीं है।',topics:{order:'ऑर्डर',delivery:'डिलीवरी',payment:'भुगतान',appointment:'अपॉइंटमेंट',account:'खाता',listing:'लिस्टिंग',other:'अन्य'},message:'समस्या का संक्षिप्त विवरण (10–500 अक्षर)',submit:'अनुरोध भेजें',refresh:'स्थिति जाँचें',retry:'उसी अनुरोध को दोबारा भेजें',received:'समीक्षा के लिए दर्ज',empty:'कोई हालिया अनुरोध नहीं।',loading:'स्थिति जाँच रहे हैं…',sending:'अनुरोध भेज रहे हैं…',uncertain:'पुष्टि नहीं हुई। दोबारा भेजने से पहले स्थिति जाँचें।',unavailable:'सहायता अभी उपलब्ध नहीं है।',limited:'24 घंटे की टेस्ट सीमा पूरी हुई। बाद में फिर कोशिश करें।'
-}:{title:'Support requests',notice:'Test intake only, not an emergency service. Do not include passwords, bank or card details, medical information or other sensitive data.',topics:{order:'Orders',delivery:'Delivery',payment:'Payment',appointment:'Appointments',account:'Account',listing:'Listing or seller',other:'Other'},message:'Brief description (10–500 characters)',submit:'Submit support request',refresh:'Check recent requests',retry:'Retry the same request',received:'Received for review — not resolved',empty:'No recent requests.',loading:'Checking recent requests…',sending:'Submitting request…',uncertain:'Request not confirmed. Check recent requests before trying again.',unavailable:'Support requests are unavailable. Check again.',limited:'The Test limit of five requests in 24 hours has been reached. Try again later.'};
+ title:'सहायता अनुरोध',notice:'केवल टेस्ट के लिए। पासवर्ड, बैंक जानकारी, भुगतान कार्ड, चिकित्सा या अन्य संवेदनशील जानकारी न लिखें। यह आपातकालीन सेवा नहीं है।',topics:{order:'ऑर्डर',delivery:'डिलीवरी',payment:'भुगतान',appointment:'अपॉइंटमेंट',account:'खाता',listing:'लिस्टिंग',other:'अन्य'},message:'समस्या का संक्षिप्त विवरण (10–500 अक्षर)',submit:'अनुरोध भेजें',refresh:'स्थिति जाँचें',retry:'उसी अनुरोध को दोबारा भेजें',received:'समीक्षा के लिए दर्ज',statuses:{received:'समीक्षा के लिए दर्ज',acknowledged:'सहायता टीम ने स्वीकार किया',escalated:'आगे की समीक्षा के लिए भेजा गया',resolved:'सहायता टीम ने हल के रूप में चिह्नित किया'},staffUpdate:'सहायता टीम का अपडेट',empty:'कोई हालिया अनुरोध नहीं।',loading:'स्थिति जाँच रहे हैं…',sending:'अनुरोध भेज रहे हैं…',uncertain:'पुष्टि नहीं हुई। दोबारा भेजने से पहले स्थिति जाँचें।',unavailable:'सहायता अभी उपलब्ध नहीं है।',limited:'24 घंटे की टेस्ट सीमा पूरी हुई। बाद में फिर कोशिश करें।'
+}:{title:'Support requests',notice:'Test intake only, not an emergency service. Do not include passwords, bank or card details, medical information or other sensitive data.',topics:{order:'Orders',delivery:'Delivery',payment:'Payment',appointment:'Appointments',account:'Account',listing:'Listing or seller',other:'Other'},message:'Brief description (10–500 characters)',submit:'Submit support request',refresh:'Check recent requests',retry:'Retry the same request',received:'Received for review — not resolved',statuses:{received:'Received for review — not resolved',acknowledged:'Acknowledged by support',escalated:'Referred for further review',resolved:'Marked resolved by support'},staffUpdate:'Support update',empty:'No recent requests.',loading:'Checking recent requests…',sending:'Submitting request…',uncertain:'Request not confirmed. Check recent requests before trying again.',unavailable:'Support requests are unavailable. Check again.',limited:'The Test limit of five requests in 24 hours has been reached. Try again later.'};

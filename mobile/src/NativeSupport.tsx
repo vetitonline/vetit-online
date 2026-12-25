@@ -21,9 +21,9 @@ export function NativeSupport({session,apiBaseUrl,testApiOrigin,requestId,langua
  const confirmLabel=hi?'मैंने संवेदनशील जानकारी की जाँच की है।':'I have checked my description for sensitive information.';
  return <View style={styles.panel}>
   <Text accessibilityRole="header" style={styles.title}>{copy.title}</Text><Text style={styles.body}>{copy.notice}</Text>
-  <Text style={styles.body}>{hi?'यह केवल समीक्षा के लिए है। जवाब या समाधान अभी उपलब्ध नहीं हैं।':'Requests are for review only. Staff replies and resolution are not yet enabled.'}</Text>
+  <Text style={styles.body}>{hi?'सहायता टीम के अपडेट हालिया अनुरोधों में दिखाई देंगे। समाधान का चिह्न वित्तीय लेनदेन की पुष्टि नहीं है।':'Staff updates appear in recent requests. Marked resolution is a staff decision, not proof of a financial or other transaction.'}</Text>
   <Text accessibilityLiveRegion="polite" style={styles.body}>{status}</Text>
-  {ready&&state.rows.map(row=><View key={row.caseId} style={styles.card}><Text style={styles.label}>{copy.topics[row.topic]}</Text><Text style={styles.body}>{copy.received}</Text><Text selectable style={styles.body}>{row.caseId} · {new Date(row.createdAt).toLocaleString('en-IN')}</Text></View>)}
+  {ready&&state.rows.map(row=><View key={row.caseId} style={styles.card}><Text style={styles.label}>{copy.topics[row.topic]}</Text><Text style={styles.body}>{copy.statuses[row.caseStatus]}</Text>{row.latestUpdate&&<><Text style={styles.label}>{copy.staffUpdate}</Text><Text style={styles.body}>{row.latestUpdate.message} · {new Date(row.latestUpdate.updatedAt).toLocaleString('en-IN')}</Text></>}<Text selectable style={styles.body}>{row.caseId} · {new Date(row.createdAt).toLocaleString('en-IN')}</Text></View>)}
   {ready&&!state.retry&&<>
    <Text style={styles.label}>{hi?'विषय चुनें':'Choose a topic'}</Text>
    <View style={styles.topics}>{SUPPORT_TOPICS.map(t=><Pressable key={t} accessibilityRole="button" accessibilityState={{selected:topic===t}} onPress={()=>setTopic(t)} style={[styles.button,topic===t&&styles.selected]}><Text style={styles.label}>{copy.topics[t]}</Text></Pressable>)}</View>

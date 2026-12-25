@@ -15,7 +15,7 @@ const copy=supportCopy('en');
 ---
 <!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Support requests | Vetit Online</title></head>
 <body><div class="page-shell"><SiteHeader/><main class="support-page">
-{enabled?<><h1>{copy.title}</h1><p>{copy.notice}</p><p>A request records an issue for review only. It does not cancel purchases, change appointments, provide veterinary advice or trigger refunds. Staff replies and resolution are not yet enabled.</p>
+{enabled?<><h1>{copy.title}</h1><p>{copy.notice}</p><p>A request records an issue for review only. It does not cancel purchases, change appointments, provide veterinary advice or trigger refunds. Staff updates appear in your recent requests. A marked resolution records a staff decision, not proof of a refund or other transaction.</p>
 {auth?.state==='authenticated'?<section id="support-workspace">
  <p id="support-status" role="status" aria-live="polite">{copy.loading}</p>
  <ul id="support-history" aria-label="Recent requests"></ul>
@@ -46,7 +46,8 @@ if(workspace){
   history.replaceChildren();
   if(state.phase==='ready')for(const row of state.rows){
    const item=document.createElement('li');
-   item.textContent=copy.topics[row.topic]+' · '+copy.received+' · '+new Date(row.createdAt).toLocaleString('en-IN')+' · '+row.caseId;
+   item.textContent=copy.topics[row.topic]+' · '+copy.statuses[row.caseStatus]+' · '+new Date(row.createdAt).toLocaleString('en-IN')+' · '+row.caseId;
+   if(row.latestUpdate)item.textContent+=' · '+copy.staffUpdate+': '+row.latestUpdate.message+' · '+new Date(row.latestUpdate.updatedAt).toLocaleString('en-IN');
    history.append(item);
   }
   status.textContent=state.phase==='ready'?(state.limited?copy.limited:state.retry?'No confirmed receipt for the last request. You can explicitly retry the same request.':state.rows.length?'Recent requests (up to 20).':copy.empty):state.phase==='loading'?copy.loading:state.phase==='submitting'?copy.sending:state.phase==='uncertain'?copy.uncertain:state.phase==='unavailable'?copy.unavailable:'';
