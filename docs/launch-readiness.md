@@ -804,3 +804,25 @@ The populated HTTP acceptance test treats missing products, photos, services or 
   prerequisites. No hosted write, payment-provider call, migration,
   feature activation, scheduler or deployment. The previous unpaid API
   bridge remains closed and separate.
+
+### Web order and checkout regression gate — 25 December 2026
+- The GitHub push run [51771086289](https://github.com/vetitonline/vetit-online/actions/runs/51771086289)
+  for `f7455ad41ad7605d40ae2a77f3eeb2de70b15961` passed its offline and
+  native regression steps but stopped at the web order-detail script test;
+  the real PostgreSQL steps were skipped. The browser harness had stripped
+  the page imports and omitted the later parcel renderer helper. The
+  production order page already imported the helper. The harness also
+  lacked current checkout selection imports, timers and quote events.
+- Replaced import stripping with execution of the actual repository-local
+  page script imports, overriding only explicitly injected dependencies.
+  Added coverage for correctly affiliated split parcel quantities versus an
+  invalid seller allocation, literal product/tracking text safety, selected
+  variant and advisory stock, verified quote broadcast and clearing on
+  cart/background changes. The existing CI job now runs the entire web order
+  and checkout page suite rather than filtering to order-only tests.
+- All 27 affected local checks passed: nine actual web page tests (two
+  new), seven parcel contract/renderer checks and eleven reservation
+  workspace checks. These are simulated API/DOM and native component
+  harness checks, not live browser or physical device acceptance. No
+  application UI change, hosted migration, payment or deploy. The new
+  branch push must rerun the isolated PostgreSQL and broader CI checks.

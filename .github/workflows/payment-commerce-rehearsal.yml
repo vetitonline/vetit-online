@@ -244,8 +244,8 @@ jobs:
         run: node --test tests/native-seller-review.test.mjs tests/moderation-api.test.mjs tests/moderation-mobile.test.mjs tests/moderation-panel.test.mjs tests/moderation-session-workspace.test.mjs tests/native-moderation-session.test.mjs tests/native-moderation-queue.test.mjs tests/native-component-compatibility.test.mjs tests/secure-native-auth.test.mjs
       - name: Native order component regression
         run: node --test tests/native-buyer-orders.test.mjs tests/native-catalogue-assistant.test.mjs tests/native-language-preference.test.mjs tests/native-appointment-notifications.test.mjs tests/native-customer-appointments.test.mjs tests/native-service-booking.test.mjs tests/native-account.test.mjs tests/native-provider-profile.test.mjs
-      - name: Web order-page script regression
-        run: node --test --test-name-pattern='actual order' tests/marketplace-pages.test.mjs
+      - name: Web order and checkout page script regression
+        run: node --test tests/marketplace-pages.test.mjs
       - name: Fresh loopback PostgreSQL inbox and combined rehearsals
         shell: bash
         run: |
