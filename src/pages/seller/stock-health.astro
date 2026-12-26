@@ -1,6 +1,8 @@
 ---
 import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
+import BulkStockAdjustment from '../../components/seller/BulkStockAdjustment.astro';
+import {bulkStockEnabled} from '../../lib/seller/bulk-stock.js';
 import {authenticateApiRequest} from '../../lib/supabase/api-auth';
 import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
 import {readBoundedBody} from '../../lib/api/read-bounded-body';
@@ -39,6 +41,7 @@ const actor=auth.state==='authenticated'?auth.user.id:'';
 {enabled&&auth.state==='unauthenticated'&&<p><a href="/login?next=%2Fseller%2Fstock-health">Sign in to view stock health</a></p>}
 {page&&<><p>{c.intro}</p><nav aria-label="Stock view">{(['attention','all'] as const).map(view=><a class="button button-secondary small-button" aria-current={q.view===view?'page':undefined} href={'/seller/stock-health?'+stockHealthQueryString({view,after:null})}>{c[view]}</a>)}</nav>
  {page.state==='restricted'?<p>{c.restricted}</p>:<>{!page.rows.length&&<p>{c.empty}</p>}
+ {page.rows.length>0&&bulkStockEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_STOCK_HEALTH,import.meta.env.VETIT_TEST_INVENTORY_ACTIONS,import.meta.env.VETIT_TEST_BULK_STOCK)&&<BulkStockAdjustment rows={page.rows} actorId={actor}/>}
  {page.rows.map(row=><article class="seller-panel" style="margin-block:12px;overflow-wrap:anywhere">
   <h2>{row.title} · {row.sku}</h2><p>{row.businessName} · {row.location??c.defaultLocation}</p>
   <p><strong>{c[row.status]}</strong> · {c.onHand}: {row.onHand} · {c.reserved}: {row.reserved} · {c.unreserved}: {row.unreserved}</p>

@@ -209,3 +209,8 @@ test('stock health gateway permits only signed exact view/cursor and queryless t
  for(const q of ['?view=all&view=attention','?view=all&businessId='+id,'?after='+id,'?view=all&after=bad'])assert.equal(status(path+q,'GET',bearer),400);
  assert.equal(status(path,'POST',bearer),undefined);assert.equal(status(path,'POST',{}),401);assert.equal(status(path+'?view=all','POST',bearer),400);assert.equal(status(path,'PATCH',bearer),404);
 });
+
+test('bulk stock gateway admits only authenticated queryless POST',()=>{
+ const path='/api/seller/stock-batch';
+ assert.equal(status(path,'POST',bearer),undefined);assert.equal(status(path,'POST',{}),401);assert.equal(status(path+'?businessId='+id,'POST',bearer),400);assert.equal(status(path,'GET',bearer),404);
+});

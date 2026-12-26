@@ -54,6 +54,7 @@ type ProposedCommerceRpcs = {
     args: {p_business_id:string;p_variant_id:string;p_quantity_on_hand:number};
     returns: import('../seller/inventory-actions.js').InventoryReceipt;
   };
+  vetit_adjust_stock_batch: {args:{p_commands:import('../seller/inventory-actions.js').InventoryReview[]};returns:unknown};
   adjust_reviewed_seller_inventory: {
     args: import('../seller/inventory-actions.js').InventoryRpcArgs;
     returns: import('../seller/inventory-actions.js').InventoryReceipt;

@@ -1,7 +1,7 @@
 import type {NativeModerationSession} from '../../../mobile/src/moderation-session.js';
 export type StockHealthQuery={view:'attention'|'all';after:string|null};
 export type StockHealthRow={id:string;businessId:string;variantId:string;title:string;sku:string;businessName:string;location:string|null;onHand:number;reserved:number;unreserved:number;threshold:number|null;status:'out'|'low'|'unconfigured'|'adequate';updatedAt:string};
-export type StockHealthPage={state:'available'|'restricted';actorId:string;view:StockHealthQuery['view'];rows:StockHealthRow[];nextAfter:string|null};
+export type StockHealthPage={state:'available'|'restricted';actorId:string;view:StockHealthQuery['view'];rows:StockHealthRow[];nextAfter:string|null;batchEnabled?:true};
 export type StockThresholdCommand={stockId:string;expectedThreshold:number|null;expectedUpdatedAt:string;threshold:number|null;confirmed:true};
 export type StockThresholdReceipt={state:'saved';actorId:string;stockId:string;threshold:number|null;updatedAt:string};
 export function stockHealthEnabled(origin:unknown,flag:unknown):boolean;
@@ -16,6 +16,6 @@ export function stockThresholdArgs(c:StockThresholdCommand):{p_stock_id:string;p
 export function normalizeStockThresholdReceipt(v:unknown,c:StockThresholdCommand,actor:string):StockThresholdReceipt;
 export function stockThresholdForm(body:string,actor:string):StockThresholdCommand;
 export function stockHealthErrorStatus(error:unknown):number;
-export function stockHealthResponse(request:Request,auth:any,enabled:boolean,invoke:(input:{kind:'read';query:StockHealthQuery}|{kind:'write';command:StockThresholdCommand})=>Promise<{data:unknown;error:unknown}>):Promise<Response>;
+export function stockHealthResponse(request:Request,auth:any,enabled:boolean,invoke:(input:{kind:'read';query:StockHealthQuery}|{kind:'write';command:StockThresholdCommand})=>Promise<{data:unknown;error:unknown}>,batchEnabled?:boolean):Promise<Response>;
 export function createStockHealthClient(opts:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;fetchImpl?:typeof fetch}):{read:(q:StockHealthQuery,signal?:AbortSignal)=>Promise<StockHealthPage>;write:(c:StockThresholdCommand,signal?:AbortSignal)=>Promise<StockThresholdReceipt>};
 export function stockHealthCopy(language:string):Record<'heading'|'intro'|'attention'|'all'|'out'|'low'|'unconfigured'|'adequate'|'onHand'|'reserved'|'unreserved'|'threshold'|'defaultLocation'|'edit'|'save'|'cancel'|'next'|'refresh'|'restricted'|'empty'|'loading'|'error'|'saved'|'invalid',string>;

@@ -1,0 +1,13 @@
+import type {InventoryReview,InventoryReceipt} from './inventory-actions.js';
+import type {StockHealthRow} from './stock-health.js';
+import type {NativeModerationSession} from '../../../mobile/src/moderation-session.js';
+export type BulkStockCommand={expectedActorId:string;confirmed:true;rows:InventoryReview[]};
+export type BulkStockReceipt={state:'updated';actorId:string;receipts:InventoryReceipt[]};
+export function bulkStockEnabled(origin:string|undefined,health:string|undefined,inventory:string|undefined,batch:string|undefined):boolean;
+export function normalizeBulkStock(value:unknown):BulkStockCommand;
+export function prepareBulkStock(rows:StockHealthRow[],values:Record<string,string>,actor:string):BulkStockCommand;
+export function normalizeBulkReceipt(value:unknown,command:BulkStockCommand):BulkStockReceipt;
+export function bulkStockResponse(request:Request,auth:any,enabled:boolean,invoke:(args:{p_commands:InventoryReview[]})=>Promise<{data:unknown;error:{code:string}|null}>):Promise<Response>;
+export function requestBulkStock(input:BulkStockCommand,opts:{baseUrl:string;accessToken?:string;signal?:AbortSignal;fetchImpl?:typeof fetch}):Promise<BulkStockReceipt>;
+export function requestNativeBulkStock(input:BulkStockCommand,opts:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;signal?:AbortSignal;fetchImpl?:typeof fetch}):Promise<BulkStockReceipt>;
+export function bulkStockCopy(language:string):Record<'heading'|'intro'|'quantity'|'review'|'apply'|'cancel'|'invalid'|'confirmed'|'uncertain',string>;

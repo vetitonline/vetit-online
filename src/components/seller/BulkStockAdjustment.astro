@@ -1,0 +1,62 @@
+---
+import type {StockHealthRow} from '../../lib/seller/stock-health.js';
+import {bulkStockCopy} from '../../lib/seller/bulk-stock.js';
+const {rows,actorId}=Astro.props as {rows:StockHealthRow[];actorId:string};
+const c=bulkStockCopy('en');
+---
+<details class="seller-panel" data-stock-batch data-rows={JSON.stringify(rows)} data-actor={actorId}>
+ <summary>{c.heading}</summary>
+ <p>{c.intro}</p>
+ <form data-editor method="post" action="/seller/stock-health">
+  {rows.map(row=><label style="display:block;margin-block:10px;overflow-wrap:anywhere">
+   {row.title} · {row.sku} · {row.businessName} · {row.location??'Default location'} — On hand: {row.onHand}; Reserved: {row.reserved}
+   <input type="text" inputmode="numeric" maxlength="8" name={row.id} placeholder={String(row.onHand)} autocomplete="off" aria-label={c.quantity+' · '+row.sku+' · '+(row.location??'Default location')}/>
+  </label>)}
+  <button type="submit" class="button button-secondary" disabled>{c.review}</button>
+ </form>
+ <section data-review hidden>
+  <ul data-changes></ul>
+  <p>All selected changes must succeed together. Current reserved quantities will be preserved.</p>
+  <button type="button" class="button" data-apply>{c.apply}</button>
+  <button type="button" class="button button-secondary" data-cancel>{c.cancel}</button>
+ </section>
+ <p data-notice role="status"></p>
+ <a href="/seller/stock-health?view=all" data-refresh hidden>Refresh and check stock</a>
+</details>
+<script>
+ import {prepareBulkStock,requestBulkStock,bulkStockCopy,type BulkStockCommand} from '../../lib/seller/bulk-stock.js';
+ import type {StockHealthRow} from '../../lib/seller/stock-health.js';
+ const c=bulkStockCopy('en');
+ for(const root of document.querySelectorAll<HTMLDetailsElement>('[data-stock-batch]')){
+  const rows:StockHealthRow[]=JSON.parse(root.dataset.rows??'[]'),actor=root.dataset.actor??'';
+  const form=root.querySelector<HTMLFormElement>('[data-editor]')!,review=root.querySelector<HTMLElement>('[data-review]')!,changes=root.querySelector<HTMLElement>('[data-changes]')!,notice=root.querySelector<HTMLElement>('[data-notice]')!,apply=root.querySelector<HTMLButtonElement>('[data-apply]')!,cancel=root.querySelector<HTMLButtonElement>('[data-cancel]')!,refresh=root.querySelector<HTMLAnchorElement>('[data-refresh]')!;
+  let command:BulkStockCommand|null=null,task:AbortController|null=null,locked=false;
+  const discard=()=>{command=null;changes.replaceChildren();review.hidden=true;};
+  form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled=false;
+  form.addEventListener('submit',event=>{
+   event.preventDefault();if(locked||task||command)return;
+   try{
+    command=prepareBulkStock(rows,Object.fromEntries(Array.from(new FormData(form),([k,v])=>[k,String(v)])),actor);
+    for(const item of command.rows){
+     const r=rows.find(row=>row.id===item.stockId)!;
+     const li=document.createElement('li');li.textContent=r.title+' · '+r.sku+' · '+r.businessName+' · '+(r.location??'Default location')+': '+item.expectedOnHand+' → '+item.quantityOnHand+' (reserved '+item.expectedReserved+'; unreserved '+(item.quantityOnHand-item.expectedReserved)+')';changes.append(li);
+    }
+    form.hidden=true;review.hidden=false;notice.textContent='';apply.focus();
+   }catch{discard();notice.textContent=c.invalid;}
+  });
+  cancel.addEventListener('click',()=>{if(locked||task)return;discard();form.hidden=false;});
+  apply.addEventListener('click',async()=>{
+   if(!command||locked||task||document.visibilityState!=='visible')return;
+   const reviewed=command,controller=new AbortController();task=controller;locked=true;apply.disabled=true;cancel.disabled=true;
+   const timer=setTimeout(()=>controller.abort(),12000);
+   notice.textContent='Applying reviewed stock changes…';
+   try{await requestBulkStock(reviewed,{baseUrl:location.origin,signal:controller.signal});if(!controller.signal.aborted)notice.textContent=c.confirmed;else notice.textContent=c.uncertain;}
+   catch{notice.textContent=c.uncertain;}
+   finally{clearTimeout(timer);task=null;discard();form.reset();form.hidden=true;refresh.hidden=false;}
+  });
+  const hide=()=>{locked=true;task?.abort();discard();form.reset();form.hidden=true;refresh.hidden=false;notice.textContent=c.uncertain;};
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')hide();});
+  window.addEventListener('pagehide',hide);
+  window.addEventListener('pageshow',event=>{if(event.persisted)hide();});
+ }
+</script>

@@ -25,7 +25,7 @@ export function normalizeStockHealthPage(value,q,actor){
   last=r.id;return {id:r.id,businessId:r.businessId,variantId:r.variantId,title:r.title,sku:r.sku,businessName:r.businessName,location:r.location,onHand:r.onHand,reserved:r.reserved,unreserved:r.unreserved,threshold:r.threshold,status:r.status,updatedAt:r.updatedAt};
  });
  if(value.nextAfter!==null&&(rows.length!==25||value.nextAfter!==last))throw Error('Invalid stock cursor');
- return {state:value.state,actorId:actor,view:q.view,rows,nextAfter:value.nextAfter};
+ return {state:value.state,actorId:actor,view:q.view,rows,nextAfter:value.nextAfter,...(value.state==='available'&&value.batchEnabled===true?{batchEnabled:true}:{})};
 }
 export function stockThresholdInput(v){
  if(v==='')return null;
@@ -49,7 +49,7 @@ export function stockThresholdForm(body,actor){
  return stockThresholdCommand({stockId:p.get('stockId'),expectedThreshold:raw===''?null:Number(raw),expectedUpdatedAt:p.get('expectedUpdatedAt'),threshold:stockThresholdInput(p.get('threshold')),confirmed:true});
 }
 export const stockHealthErrorStatus=error=>['42501','P0002'].includes(error?.code)?403:['40001','40P01'].includes(error?.code)?409:error?.code==='22023'?400:503;
-export async function stockHealthResponse(request,auth,enabled,invoke){
+export async function stockHealthResponse(request,auth,enabled,invoke,batchEnabled=false){
  const reply=(status,data=null)=>Response.json({apiVersion:1,data},{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization','X-Content-Type-Options':'nosniff'}});
  if(!enabled)return reply(404);if(auth.state!=='authenticated')return reply(auth.state==='unavailable'?503:401);
  const actor=auth.user.id;if(request.headers.get('x-vetit-expected-user')!==actor)return reply(401);
@@ -58,7 +58,7 @@ export async function stockHealthResponse(request,auth,enabled,invoke){
   if(p.size)return reply(400);if(!isSameOriginMutation(request))return reply(403);if(request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()!=='application/json')return reply(415);
   const b=await readJsonBody(request,2048);if(!b.ok)return reply(b.status);c=stockThresholdCommand(b.value);
  }else return reply(405);}catch{return reply(400);}
- try{const {data,error}=await invoke(c?{kind:'write',command:c}:{kind:'read',query:q});if(error)return reply(stockHealthErrorStatus(error));return reply(200,c?normalizeStockThresholdReceipt(data,c,actor):normalizeStockHealthPage(data,q,actor));}catch{return reply(503);}
+ try{const {data,error}=await invoke(c?{kind:'write',command:c}:{kind:'read',query:q});if(error)return reply(stockHealthErrorStatus(error));return reply(200,c?normalizeStockThresholdReceipt(data,c,actor):normalizeStockHealthPage({...data,batchEnabled:batchEnabled===true},q,actor));}catch{return reply(503);}
 }
 export function createStockHealthClient({session,apiBaseUrl,testApiOrigin,fetchImpl=fetch}){
  const base=resolveMobileApiBase(apiBaseUrl,testApiOrigin);
