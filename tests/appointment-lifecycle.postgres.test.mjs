@@ -832,7 +832,8 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     assert.equal((await review(latest,charlie,winner)).state,'reviewed');
     assert.equal((await review(latest,charlie,winner)).state,'reviewed');
     assert.equal((await workspace()).candidateCurrent,true);
-    await sql(`update public.product_variants set seller_sku='RETURN-TEST-CHANGED' where id='${returnVariant}'`);
+    // Trusted fixture mutation in the disposable database uses the existing seller guard's authorised owner/save context.
+    await sql(`set request.jwt.claim.sub='${owner}';set vetit.seller_action='save';update public.product_variants set seller_sku='RETURN-TEST-CHANGED' where id='${returnVariant}'`);
     assert.equal((await workspace()).candidateCurrent,false);
     assert.equal((await review(latest,charlie,winner)).state,'conflict');
     assert.equal(await sql('select count(*) from vetit_return_policy.drafts'),'2');
@@ -840,7 +841,7 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     await assert.rejects(()=>sql("set role authenticated;select * from vetit_return_policy.drafts"),/permission denied/);
     await assert.rejects(()=>sql("set role vetit_return_policy_runtime;update vetit_return_policy.drafts set automation_enabled=false"),/permission denied/);
     await assert.rejects(()=>sql("set role anon;select public.vetit_return_policy_workspace(null)"),/permission denied/);
-    await sql(`update public.product_variants set seller_sku='RETURN-TEST' where id='${returnVariant}';update public.categories set slug='disposable-return-products' where id='${returnCategory}'`);
+    await sql(`set request.jwt.claim.sub='${owner}';set vetit.seller_action='save';update public.product_variants set seller_sku='RETURN-TEST' where id='${returnVariant}';update public.categories set slug='disposable-return-products' where id='${returnCategory}'`);
   });
   if(fullMarketplace) await t.test('shared favourites: own rows, public revalidation, legacy preservation and idempotent writes',async()=>{
     await sql(await readFile(new URL('../supabase/test-project/customer-favourites.proposal.sql',import.meta.url),'utf8'));
