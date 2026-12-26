@@ -1,6 +1,7 @@
 // Disposable Test transaction only. No web/API route; no payment provider mutation.
 import {randomUUID} from 'node:crypto';
 import {finalizePayableCheckout,preparePayableChargeRequest,PayableCheckoutError} from '../commerce/payable-checkout.server.js';
+import {acceptedPoliciesForOrder} from './return-policy-acceptance.server.js';
 import {normalizeAddressInput} from '../buyer/validation.js';
 
 const id=(v,prefix)=>typeof v==='string'&&new RegExp('^'+prefix+'_[A-Za-z0-9]{1,96}$').test(v);
@@ -96,6 +97,7 @@ export function createPaidTestOrder({pool,enabled=false,databaseMode,environment
      typeof x.title!=='string'||!x.title.trim()||typeof x.sellerSku!=='string'||!x.sellerSku.trim();
    }))return review('catalogue_changed');
    if(await now(client)>=checkout.expiresAtMs)return review('checkout_expired');
+   const acceptedPolicies=await acceptedPoliciesForOrder(client,binding,checkout,request.lines);
    const a=normalizeAddressInput(source.address);
    const addressSnapshot={id:a.id,revision:source.address.updatedAt,recipientName:a.recipientName,phone:a.phone,
     addressLine1:a.addressLine1,addressLine2:a.addressLine2,locality:a.locality,city:a.city,stateRegion:a.stateRegion,postalCode:a.postalCode,
@@ -113,7 +115,7 @@ export function createPaidTestOrder({pool,enabled=false,databaseMode,environment
      and quantity_reserved>=$4 and quantity_on_hand>=$4 returning id`,[l.inventoryId,l.sellerId,l.variantId,l.quantity]);
     await write(client,`insert into public.order_items(id,order_id,listing_id,business_id,product_variant_id,title_snapshot,seller_sku_snapshot,quantity,unit_price_minor,currency_code)
      values($1,$2,$3,$4,$5,$6,$7,$8,$9,'INR') returning id`,[itemId,orderId,l.listingId,l.sellerId,l.variantId,x.title,x.sellerSku,l.quantity,l.unitMinor]);
-    itemAllocations.push({itemId,sellerId:l.sellerId,quantity:l.quantity});
+    itemAllocations.push({itemId,sellerId:l.sellerId,quantity:l.quantity,inventoryId:l.inventoryId});
     await write(client,`insert into public.inventory_movements(id,inventory_level_id,product_variant_id,actor_profile_id,related_order_item_id,quantity_change,reason)
      values($1,$2,$3,$4,$5,$6,'synthetic_paid_test_order') returning id`,[randomUUID(),l.inventoryId,l.variantId,binding.buyer_id,itemId,-l.quantity]);
    }
@@ -134,6 +136,8 @@ export function createPaidTestOrder({pool,enabled=false,databaseMode,environment
     and released_at is null and consumed_order_id is null returning attempt`,[binding.hold_attempt,binding.buyer_id,orderId]);
    await write(client,`insert into vetit_payments.order_receipts(provider,environment,account_id,provider_order_id,order_id,hold_attempt,created_at_ms)
     values($1,$2,$3,$4,$5,$6,$7) returning order_id`,[...params,orderId,binding.hold_attempt,completedAt]);
+   if(acceptedPolicies)for(const line of itemAllocations)await write(client,`insert into vetit_payments.order_return_policy_links(order_item_id,order_id,hold_attempt,inventory_id,manifest_digest) values($1,$2,$3,$4,$5) returning order_item_id`,
+    [line.itemId,orderId,binding.hold_attempt,line.inventoryId,acceptedPolicies.manifestDigest]);
    if(await now(client)>=checkout.expiresAtMs)fail();
    return {state:'confirmed_test_order',orderId};
   });

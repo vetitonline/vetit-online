@@ -6,7 +6,7 @@ const count=n=>Number.isInteger(n)&&n>=0&&n<=25;
 const error=code=>Object.assign(Error('Payment expiry operation unavailable.'),{code});
 const attention=reason=>({state:'attention_required',reason});
 
-export function createTestPaymentExpiry({pool,enabled=false,environment,databaseMode,accountId,maxBatches=4,readLockedCheckout}={}){
+export function createTestPaymentExpiry({pool,enabled=false,environment,databaseMode,accountId,maxBatches=4,readLockedCheckout,returnPolicyAcceptance}={}){
  if(!enabled)return{prepareIntent:async()=>({state:'disabled'}),runCycle:async()=>({state:'disabled',released:0,queued:0})};
  if(environment!=='test'||databaseMode!=='disposable-test'||typeof accountId!=='string'||!/^acc_[A-Za-z0-9]{1,96}$/.test(accountId)||typeof pool?.connect!=='function'||
    !Number.isSafeInteger(maxBatches)||maxBatches<1||maxBatches>4)throw Error('Disposable local payment expiry configuration required.');
@@ -26,7 +26,7 @@ export function createTestPaymentExpiry({pool,enabled=false,environment,database
    if(begun&&!committed)try{await client.query('rollback');}catch{discard=true;}
    if(committing){discard=true;return{state:'uncertain',reason:'commit_not_confirmed'};}
    if(!begun)discard=true;
-   return attention(e?.code==='TARGET'?'not_disposable_loopback_database':e?.code==='RECEIPT'?'invalid_receipt':e?.code==='REVIEW'?'payable_review_unavailable':'transaction_unavailable');
+   return attention(e?.code==='TARGET'?'not_disposable_loopback_database':e?.code==='RECEIPT'?'invalid_receipt':e?.code==='REVIEW'?'payable_review_unavailable':e?.code==='POLICY'?'return_policy_review_unavailable':'transaction_unavailable');
   }finally{if(client)try{client.release(discard);}catch{/* Do not replace the outcome. */}}
  }
  // Transaction-bound reader must verify payable checkout before marking;
@@ -42,6 +42,9 @@ export function createTestPaymentExpiry({pool,enabled=false,environment,database
       r.marketCode!=='IN'||r.currency!=='INR'||typeof r.checkoutDigest!=='string'||!/^[a-f0-9]{64}$/.test(r.checkoutDigest)||
       ![r.subtotalMinor,r.deliveryMinor,r.taxMinor,r.totalMinor].every(n=>Number.isSafeInteger(n)&&n>=0)||
       r.subtotalMinor<=0||r.totalMinor!==r.subtotalMinor+r.deliveryMinor+r.taxMinor||!Number.isSafeInteger(r.expiresAtMs)||r.expiresAtMs<=0)throw error('REVIEW');
+   if(returnPolicyAcceptance!==undefined){
+    try{const d=await returnPolicyAcceptance.verifyCurrent(client,r);if(typeof d!=='string'||!/^[0-9a-f]{64}$/.test(d))throw Error();}catch{throw error('POLICY');}
+   }
    const {rows}=await client.query('select vetit_payments.prepare_checkout_intent($1,$2,$3,$4,$5,$6) as created',[holdAttempt,buyerId,r.checkoutDigest,r.totalMinor,r.expiresAtMs,accountId]);
    if(rows.length!==1||typeof rows[0]?.created!=='boolean')throw error('RECEIPT');
    return rows[0].created;

@@ -10,6 +10,7 @@ create table vetit_payments.checkout_bindings (
  hold_attempt text not null unique,
  buyer_id text not null,
  checkout_digest text not null check(length(checkout_digest)=64),
+ policy_acceptance_digest text check(policy_acceptance_digest is null or length(policy_acceptance_digest)=64),
  subtotal_minor bigint not null check(subtotal_minor between 1 and 9007199254740991),
  delivery_minor bigint not null check(delivery_minor between 0 and 9007199254740991),
  tax_minor bigint not null check(tax_minor between 0 and 9007199254740991),

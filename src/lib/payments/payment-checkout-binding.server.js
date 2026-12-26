@@ -22,7 +22,7 @@ function payable(checkout,attempt,buyer,now){
  return {hold_attempt:attempt,buyer_id:buyer,checkout_digest:checkout.checkoutDigest,subtotal_minor:checkout.subtotalMinor,
   delivery_minor:checkout.deliveryMinor,tax_minor:checkout.taxMinor,total_minor:checkout.totalMinor,hold_expires_ms:checkout.expiresAtMs};
 }
-export function createTestCheckoutBinding({pool,enabled=false,databaseMode,environment,accountId,readLockedCheckout,lookup}={}){
+export function createTestCheckoutBinding({pool,enabled=false,databaseMode,environment,accountId,readLockedCheckout,lookup,returnPolicyAcceptance}={}){
  if(enabled!==true||databaseMode!=='disposable-test'||environment!=='test'||!id(accountId,'acc')||
     typeof pool?.connect!=='function'||typeof readLockedCheckout!=='function'||typeof lookup?.payment!=='function')fail();
  const scope={provider:'razorpay',environment:'test',accountId},params=['razorpay','test',accountId];
@@ -50,7 +50,7 @@ export function createTestCheckoutBinding({pool,enabled=false,databaseMode,envir
    if(error instanceof PayableCheckoutError&&error.code!=='test_configuration_required')return {row:null};
    throw error;
   }
-  return {row:payable(snapshot,attempt,buyer,await now(client))};
+  return {row:payable(snapshot,attempt,buyer,await now(client)),snapshot};
  }
  async function binding(client,orderId){
   const {rows:[row]}=await client.query(`select * from vetit_payments.checkout_bindings where ${where} and provider_order_id=$4`,[...params,orderId]);return row;
@@ -66,13 +66,16 @@ export function createTestCheckoutBinding({pool,enabled=false,databaseMode,envir
   return tx(async client=>{
    const current=await checkout(client,holdAttempt,buyerId);
    if(!current.row||providerOrder.amountMinor!==current.row.total_minor)fail();
-   const r=current.row,t=await now(client);if(t>=r.hold_expires_ms)fail();
+   const r=current.row;
+   const acceptedDigest=returnPolicyAcceptance===undefined?null:await returnPolicyAcceptance.verifyCurrent(client,current.snapshot);
+   if(returnPolicyAcceptance!==undefined&&!digest(acceptedDigest))fail();
+   const t=await now(client);if(t>=r.hold_expires_ms)fail();
    const inserted=await client.query(`insert into vetit_payments.checkout_bindings
-    (provider,environment,account_id,provider_order_id,hold_attempt,buyer_id,checkout_digest,subtotal_minor,delivery_minor,tax_minor,total_minor,hold_expires_ms,bound_at_ms)
-    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) on conflict do nothing returning provider_order_id`,
-    [...params,providerOrder.id,r.hold_attempt,r.buyer_id,r.checkout_digest,r.subtotal_minor,r.delivery_minor,r.tax_minor,r.total_minor,r.hold_expires_ms,t]);
+    (provider,environment,account_id,provider_order_id,hold_attempt,buyer_id,checkout_digest,subtotal_minor,delivery_minor,tax_minor,total_minor,hold_expires_ms,bound_at_ms,policy_acceptance_digest)
+    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) on conflict do nothing returning provider_order_id`,
+    [...params,providerOrder.id,r.hold_attempt,r.buyer_id,r.checkout_digest,r.subtotal_minor,r.delivery_minor,r.tax_minor,r.total_minor,r.hold_expires_ms,t,acceptedDigest]);
    const stored=await binding(client,providerOrder.id);
-   if(!stored||!matching(stored,r)||await evidence(client,providerOrder.id))fail();
+   if(!stored||!matching(stored,r)||stored.policy_acceptance_digest!==acceptedDigest||await evidence(client,providerOrder.id))fail();
    return {state:inserted.rows.length?'bound':'already_bound',providerOrderId:providerOrder.id};
   });
  }

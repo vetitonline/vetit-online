@@ -1,6 +1,7 @@
 // Disposable Test-only product return receipt, inspection and stock accounting.
 // No customer endpoint, actual inspection, refund initiation or policy inference.
 import {randomUUID} from 'node:crypto';
+import {readPurchasedReturnPolicy} from './return-policy-acceptance.server.js';
 import {planRoutineReturnRefund} from './return-automation.server.js';
 const order=v=>typeof v==='string'&&/^order_[A-Za-z0-9]{1,96}$/.test(v);
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
@@ -89,6 +90,9 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
    if(!Number.isSafeInteger(deliveryMs)||!Number.isSafeInteger(shippingMs)||shippingMs>deliveryMs)return review('delivery_timing_review');
    const line={orderId:s.receipt.order_id,orderItemId:s.line.id,listingId:s.line.listing_id,variantId:s.line.product_variant_id,businessId:s.line.business_id,
     quantity:Number(s.line.quantity),unitPriceMinor:Number(s.line.unit_price_minor),purchasedAtMs:Number(s.receipt.created_at_ms)};
+   let policy;try{policy=await readPurchasedReturnPolicy(client,line,s.sku,s.b);}catch{return review('purchase_policy_unverified');}
+   if(!policy)return review('purchase_policy_unverified');
+   if(policy.classification!=='ordinary_nonregulated')return review('sensitive_or_unclassified');
    const checkedAt=await now(client);
    let e;try{e=await readLockedAutomationEvidence(client,{...line,requestId:x.requestId,providerOrderId:x.providerOrderId,nowMs:checkedAt});}catch{return review('automation_evidence_unavailable');}
    if(!e||e.claim?.requestId!==x.requestId||e.claim.deliveredAtMs!==deliveryMs)return review('automation_evidence_unavailable');
@@ -96,7 +100,7 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
    const reserved=sum(s.requests,'refund_minor')+sum(s.refunds.filter(r=>r.reason!=='return_approved'),'amount_minor');
    const remainingMinor=Number(s.c.amount_minor)-reserved;
    if(!Number.isSafeInteger(reserved)||!Number.isSafeInteger(remainingMinor))return review('refund_budget_unavailable');
-   return planRoutineReturnRefund({line,claim:e.claim,policy:e.policy,currentReview:e.currentReview,inspection:e.inspection,risk:e.risk,
+   return planRoutineReturnRefund({line,claim:e.claim,policy,currentReview:e.currentReview,inspection:e.inspection,risk:e.risk,
     payment:{scopeVerified:true,currencyCode:'INR',merchandiseOnlyVerified:e.merchandiseOnlyVerified===true,remainingMinor,remainingDeliveredQuantity},nowMs:checkedAt});
   });
  }

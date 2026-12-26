@@ -52,6 +52,9 @@ on:
       - 'src/pages/admin/return-policies.astro'
       - 'supabase/test-project/product-return-policies.proposal.sql'
       - 'tests/product-return-policy.test.mjs'
+      - 'tests/return-policy-acceptance.test.mjs'
+      - 'src/lib/payments/return-policy-acceptance.server.js'
+      - 'docs/offline/payment-return-policy-acceptance.sql'
       - 'src/lib/payments/return-automation.server.js'
       - 'src/lib/payments/test-product-return.server.js'
       - 'src/pages/products/[id].astro'
@@ -398,7 +401,7 @@ jobs:
       - name: Web order and checkout page script regression
         run: node --test tests/marketplace-pages.test.mjs
       - name: Item return intake web, API and native component contracts
-        run: node --test tests/customer-return-intake.test.mjs tests/return-policy-screening.test.mjs tests/product-return-policy.test.mjs
+        run: node --test tests/customer-return-intake.test.mjs tests/return-policy-screening.test.mjs tests/product-return-policy.test.mjs tests/return-policy-acceptance.test.mjs
       - name: Seller stock health and reviewed threshold contracts
         run: node --test tests/seller-stock-health.test.mjs tests/seller-bulk-stock.test.mjs
       - name: Private care reminder contracts and native components
