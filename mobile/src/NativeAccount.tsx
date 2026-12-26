@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, AppState, Pressable, StyleSheet, Text, View} from 'react-native';
 import {NativeSignIn} from './NativeSignIn';
 import {NativeLegalPreview} from './NativeLegalPreview';
+import {NativeAnimalReminders} from './NativeAnimalReminders';
 import {NativeAnimalProfiles} from './NativeAnimalProfiles';
 import {NativeVerifiedReviews} from './NativeVerifiedReviews';
 import type {ReviewEvidence} from '../../src/lib/buyer/verified-reviews.js';
@@ -38,6 +39,7 @@ const sections = [
   {id: 'seller', icon: '🏪', en: 'Seller workspace', hi: 'विक्रेता कार्यक्षेत्र'},
   {id: 'provider', icon: '🗓️', en: 'Provider schedule', hi: 'सेवा प्रदाता का समय'},
   {id: 'review', icon: '📋', en: 'Listing review', hi: 'लिस्टिंग समीक्षा'},
+  {id:'animal-reminders',icon:'♧',en:'Care reminders',hi:'देखभाल अनुस्मारक'},
   {id:'animals',icon:'♡',en:'My pets and livestock',hi:'मेरे पालतू जानवर और पशुधन'},
   {id:'my-reviews',icon:'★',en:'My reviews',hi:'मेरी समीक्षाएँ'},
   {id:'favourites',icon:'♡',en:'Favourites',hi:'पसंदीदा'},
@@ -61,11 +63,12 @@ function AccountRow({label, icon, onPress, id, disabled = false}: {
   </Pressable>;
 }
 
-export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin, webOrigin, language, openWeb, testBuildRevision, legalPreview=false,deletionIntake=false,supportIntake=false,orderNotifications=false,paymentNotifications=false,community=false,animals=false,reviews=false,favourites=false,favouriteTarget,onOpenFavourite}: {
+export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin, webOrigin, language, openWeb, testBuildRevision, legalPreview=false,deletionIntake=false,supportIntake=false,orderNotifications=false,paymentNotifications=false,community=false,animals=false,animalReminders=false,reviews=false,favourites=false,favouriteTarget,onOpenFavourite}: {
   screen: AccountScreen | null; onNavigate: (screen: AccountScreen | null) => void;
   native?: NativeModerationProps; moderation?: ModerationWorkspaceProps;
-  apiOrigin: string; webOrigin: string; language: 'en' | 'hi'; openWeb: (path: string) => void; testBuildRevision?: string|null; legalPreview?: boolean; deletionIntake?:boolean; supportIntake?:boolean; orderNotifications?:boolean; paymentNotifications?:boolean; community?:boolean; animals?:boolean; reviews?:boolean; favourites?:boolean; favouriteTarget?:FavouriteTarget|null; onOpenFavourite?:(target:FavouriteTarget)=>void;
+  apiOrigin: string; webOrigin: string; language: 'en' | 'hi'; openWeb: (path: string) => void; testBuildRevision?: string|null; legalPreview?: boolean; deletionIntake?:boolean; supportIntake?:boolean; orderNotifications?:boolean; paymentNotifications?:boolean; community?:boolean; animals?:boolean; animalReminders?:boolean; reviews?:boolean; favourites?:boolean; favouriteTarget?:FavouriteTarget|null; onOpenFavourite?:(target:FavouriteTarget)=>void;
 }) {
+  const [reminderProfile,setReminderProfile]=useState<string|null>(null);
   const [reviewEvidence,setReviewEvidence]=useState<ReviewEvidence|null>(null);
   const session = native?.session;
   const [verified, setVerified] = useState({session, identity: session?.snapshot() ?? null});
@@ -104,7 +107,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
   }, [identity?.userId, screen]);
 
   const canReview = Boolean(identity?.reviewerHint || moderation);
-  const visibleScreen = (screen === 'review' && !canReview) || (screen==='legal'&&!legalPreview) || (screen==='delete-account'&&!deletionIntake) || (screen==='community'&&!community) || (screen==='favourites'&&!favourites) || (screen==='my-reviews'&&!reviews) || (screen==='animals'&&!animals) || (screen==='support'&&!supportIntake) || (screen==='order-notifications'&&!orderNotifications) || (screen==='payment-notifications'&&!paymentNotifications) ? null : screen;
+  const visibleScreen = (screen === 'review' && !canReview) || (screen==='legal'&&!legalPreview) || (screen==='delete-account'&&!deletionIntake) || (screen==='community'&&!community) || (screen==='favourites'&&!favourites) || (screen==='my-reviews'&&!reviews) || (screen==='animals'&&!animals) || (screen==='animal-reminders'&&(!animalReminders||!animals)) || (screen==='support'&&!supportIntake) || (screen==='order-notifications'&&!orderNotifications) || (screen==='payment-notifications'&&!paymentNotifications) ? null : screen;
   const activeSection = sections.find(section => section.id === visibleScreen);
   const openRow = (label: string, path: string) => <AccountRow label={label} onPress={() => openWeb(path)} />;
   const signInRow = () => <AccountRow label={hi ? 'साइन इन करें' : 'Sign in'} icon="🔑" onPress={() => onNavigate('profile')} />;
@@ -128,8 +131,8 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
     {!activeSection && <>
       {!identity && signInRow()}
       <View style={styles.group}>
-        {sections.filter(section => (section.id !== 'review' || canReview) && (section.id !== 'legal' || legalPreview) && (section.id!=='delete-account'||deletionIntake) && (section.id!=='community'||community) && (section.id!=='favourites'||favourites) && (section.id!=='my-reviews'||reviews) && (section.id!=='animals'||animals) && (section.id!=='support'||supportIntake) && (section.id!=='order-notifications'||orderNotifications) && (section.id!=='payment-notifications'||paymentNotifications) && (section.id !== 'profile' || identity)).map(section =>
-          <AccountRow key={section.id} id={`account-${section.id}`} label={section[language]} icon={section.icon} onPress={() => {setReviewEvidence(null);onNavigate(section.id);}} />)}
+        {sections.filter(section => (section.id !== 'review' || canReview) && (section.id !== 'legal' || legalPreview) && (section.id!=='delete-account'||deletionIntake) && (section.id!=='community'||community) && (section.id!=='favourites'||favourites) && (section.id!=='my-reviews'||reviews) && (section.id!=='animals'||animals) && (section.id!=='animal-reminders'||animalReminders&&animals) && (section.id!=='support'||supportIntake) && (section.id!=='order-notifications'||orderNotifications) && (section.id!=='payment-notifications'||paymentNotifications) && (section.id !== 'profile' || identity)).map(section =>
+          <AccountRow key={section.id} id={`account-${section.id}`} label={section[language]} icon={section.icon} onPress={() => {setReviewEvidence(null);setReminderProfile(null);onNavigate(section.id);}} />)}
       </View>
       {testBuildRevision !== undefined && <Text testID="account-test-build" selectable style={styles.testBuild}>
         {typeof testBuildRevision==='string' && /^[a-f0-9]{40}$/.test(testBuildRevision)
@@ -177,7 +180,8 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
       {!nativeProps && openRow(hi?'सेवा प्रदाता पंजीकरण ऑनलाइन':'Set up service provider online','/seller/provider')}
       {openRow(hi ? 'सेवा प्रदाता का समय ऑनलाइन' : 'Open provider scheduling online', '/appointments#appointment-provider')}
     </>}
-    {visibleScreen==='animals'&&animals&&(nativeProps&&native?.requestId?<NativeAnimalProfiles key={identity?.userId} {...nativeProps} requestId={native.requestId}/>:native?signInRow():openRow('My pets and livestock','/animals'))}
+    {visibleScreen==='animal-reminders'&&animalReminders&&animals&&(nativeProps&&native?.requestId?<NativeAnimalReminders key={identity?.userId+':'+(reminderProfile??'all')} {...nativeProps} requestId={native.requestId} initialProfile={reminderProfile??undefined} onAnimals={()=>onNavigate('animals')}/>:native?signInRow():openRow('Care reminders','/animal-reminders'))}
+    {visibleScreen==='animals'&&animals&&(nativeProps&&native?.requestId?<NativeAnimalProfiles key={identity?.userId} {...nativeProps} requestId={native.requestId} onReminders={animalReminders?id=>{setReminderProfile(id);onNavigate('animal-reminders');}:undefined}/>:native?signInRow():openRow('My pets and livestock','/animals'))}
     {visibleScreen==='my-reviews'&&reviews&&(nativeProps?<NativeVerifiedReviews key={identity?.userId+':'+(reviewEvidence?.evidenceId??'mine')} {...nativeProps} initialEvidence={reviewEvidence??undefined}/>:native?signInRow():openRow('My reviews','/my-reviews'))}
     {visibleScreen==='favourites'&&favourites&&(nativeProps?<NativeFavourites key={identity?.userId+':'+(favouriteTarget?.targetId??'list')} {...nativeProps} initialTarget={favouriteTarget??undefined} onOpenTarget={onOpenFavourite}/>:native?signInRow():openRow('Favourites','/favourites'))}
     {visibleScreen==='community'&&community&&(nativeProps&&native?.requestId?<NativeCommunity key={identity?.userId} {...nativeProps} requestId={native.requestId}/>:native?signInRow():openRow('Vetit Community','/community'))}

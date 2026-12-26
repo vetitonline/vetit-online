@@ -177,3 +177,14 @@ for(const platform of ['ios','android'])test('animal profiles are opt-in and use
  f.press('My pets and livestock');assert.equal(f.find('NativeAnimalProfiles').props.session,f.props.native.session);assert.deepEqual(f.opened,[]);
  f.publish(null);f.ui.render();assert.equal(f.find('NativeAnimalProfiles'),undefined);f.ui.unmount();
 });
+
+for(const platform of ['ios','android'])test('care reminders require animal profiles and enter the verified native account from an animal',async()=>{
+ const f=mount(platform,{userId:'customer'});await f.settle();
+ f.props.animalReminders=true;f.props.native.requestId=()=> 'synthetic-request';f.ui.render();
+ assert.equal(f.row('Care reminders'),undefined);
+ f.props.animals=true;f.ui.render();f.press('My pets and livestock');
+ const target='d7200000-0000-4000-8000-000000000001';
+ f.find('NativeAnimalProfiles').props.onReminders(target);f.ui.render();
+ assert.equal(f.find('NativeAnimalReminders').props.session,f.props.native.session);assert.equal(f.find('NativeAnimalReminders').props.initialProfile,target);assert.deepEqual(f.opened,[]);
+ f.publish(null);f.ui.render();assert.equal(f.find('NativeAnimalReminders'),undefined);f.ui.unmount();
+});

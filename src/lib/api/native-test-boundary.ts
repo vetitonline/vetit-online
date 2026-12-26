@@ -19,6 +19,7 @@ const signedMethods = new Map<string,readonly string[]>([
   ['/api/account/deletion-request',['GET','POST']],
   ['/api/account/support',['GET','POST']],
   ['/api/account/animals',['GET','POST']],
+  ['/api/account/animal-reminders',['GET','POST']],
   ['/api/community',['GET','POST']],
   ['/api/account/support-history',['GET']],
   ['/api/account/support-notifications',['GET','POST']],
@@ -79,6 +80,7 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
   if(path==='/api/account/support-notifications'){try{if(method==='GET')parseSupportNotificationQuery(url.searchParams);else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid support notification request');}}
   if(path==='/api/account/support-history'){try{parseSupportHistoryQuery(url.searchParams);}catch{return reject(400,'Invalid support history request');}}
   if(path==='/api/community'){try{if(method==='GET'){if(communityQuery(url.searchParams).view==='admin')return reject(404,'Not found');}else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid community request');}}
+  if(path==='/api/account/animal-reminders'&&url.searchParams.size!==0)return reject(400,'Invalid animal reminder request');
   if(path==='/api/account/animals'&&url.searchParams.size!==0)return reject(400,'Invalid animal profile request');
   if(path==='/api/account/support'&&url.searchParams.size!==0)return reject(400,'Invalid support request');
   if(path==='/api/account/deletion-request'&&url.searchParams.size!==0)return reject(400,'Invalid privacy request');

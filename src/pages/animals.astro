@@ -4,6 +4,7 @@ import SiteHeader from '../components/SiteHeader.astro';
 import {randomUUID} from 'node:crypto';
 import {authenticateApiRequest} from '../lib/supabase/api-auth';
 import {callProposedCommerceRpc} from '../lib/supabase/proposed-commerce-rpc';
+import {remindersEnabled} from '../lib/buyer/animal-reminders.js';
 import {animalProfilesEnabled,animalProfileForm,normalizeAnimalProfiles,normalizeAnimalReceipt,animalErrorStatus,animalCopy,indiaCurrentMonth,type AnimalProfiles,type AnimalProfile} from '../lib/buyer/animal-profiles.js';
 import {orderId} from '../lib/buyer/order-contract.js';
 import {isSameOriginFormMutation} from '../lib/api/request-security.js';
@@ -13,6 +14,7 @@ Astro.response.headers.set('Cache-Control','private, no-store');
 Astro.response.headers.set('Vary','Cookie, Authorization');
 Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
 Astro.response.headers.set('Referrer-Policy','no-referrer');
+const remindersPilot=remindersEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_ANIMAL_REMINDERS,import.meta.env.VETIT_TEST_ANIMAL_PROFILES);
 const enabled=animalProfilesEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_ANIMAL_PROFILES);
 const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
 let data:AnimalProfiles|null=null,edit:AnimalProfile|null=null,create=false,message='';
@@ -58,6 +60,7 @@ const showEditor=data&&!message&&(create||edit)&&data.species.length>0&&(edit||d
  {data.profiles.map(p=><article class="seller-panel" style="overflow-wrap:anywhere"><h2>{p.name}</h2><p>{p.speciesLabel??'Animal type no longer listed'} · {p.profileKind==='group'?p.animalCount.toLocaleString('en-IN')+' animals':'Individual animal'} · {p.sex}</p>
  {p.breed&&<p>Breed: {p.breed}</p>}{p.birthMonth&&<p>Estimated birth month: {p.birthMonth}</p>}
  <a class="button button-secondary small-button" href={'/animals?edit='+p.id}>Edit profile</a>
+ {remindersPilot&&<a class="button button-secondary small-button" href={'/animal-reminders?profile='+p.id}>Care reminders</a>}
  <details><summary>Remove profile</summary><form method="post" action="/animals" class="seller-form">
  <input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="delete"/><input type="hidden" name="profileId" value={p.id}/><input type="hidden" name="revision" value={p.revision}/>
  <label><input type="checkbox" name="confirmed" value="yes" required/> Remove this private profile and its animal details.</label><button class="button button-secondary" type="submit">Confirm removal</button>

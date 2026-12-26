@@ -192,3 +192,13 @@ test('animal profiles allow only signed owner GET or POST without query scope',(
  assert.equal(status(path+'?ownerId='+id,'POST',bearer),400);
  assert.equal(status(path,'DELETE',bearer),404);
 });
+
+test('care reminders allow only signed GET or POST without query scope',()=>{
+ const path='/api/account/animal-reminders';
+ assert.equal(status(path,'GET',bearer),undefined);
+ assert.equal(status(path,'POST',bearer),undefined);
+ assert.equal(status(path,'GET',{}),401);
+ assert.equal(status(path+'?profileId='+id,'GET',bearer),400);
+ assert.equal(status(path+'?ownerId='+id,'POST',bearer),400);
+ assert.equal(status(path,'DELETE',bearer),404);
+});

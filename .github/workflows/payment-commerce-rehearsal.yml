@@ -6,6 +6,12 @@ on:
       - codex/development-readiness-2026-10-21
     paths:
       - '.github/workflows/payment-commerce-rehearsal.yml'
+      - 'src/lib/buyer/animal-reminders.*'
+      - 'src/pages/animal-reminders.astro'
+      - 'src/pages/api/account/animal-reminders.ts'
+      - 'mobile/src/NativeAnimalReminders.tsx'
+      - 'supabase/test-project/customer-animal-reminders.proposal.sql'
+      - 'tests/customer-animal-reminders.test.mjs'
       - 'src/lib/buyer/animal-profiles.*'
       - 'src/pages/animals.astro'
       - 'src/pages/api/account/animals.ts'
@@ -362,6 +368,8 @@ jobs:
         run: node --test tests/marketplace-pages.test.mjs
       - name: Item return intake web, API and native component contracts
         run: node --test tests/customer-return-intake.test.mjs
+      - name: Private care reminder contracts and native components
+        run: node --test tests/customer-animal-reminders.test.mjs
       - name: Private animal profile contracts and native components
         run: node --test tests/customer-animal-profiles.test.mjs
       - name: Verified experience review contracts and native components

@@ -5,7 +5,7 @@ import type {NativeModerationSession} from './moderation-session.js';
 type Draft={source:{action:'create';requestId:string}|{action:'update';profileId:string;revision:number};name:string;speciesId:string;kind:AnimalKind;count:string;sex:AnimalSex;breed:string;birthMonth:string};
 const blank=(requestId:string):Draft=>({source:{action:'create',requestId},name:'',speciesId:'',kind:'individual',count:'1',sex:'unknown',breed:'',birthMonth:''});
 const editing=(p:AnimalProfile):Draft=>({source:{action:'update',profileId:p.id,revision:p.revision},name:p.name,speciesId:p.speciesId,kind:p.profileKind,count:String(p.animalCount),sex:p.sex,breed:p.breed??'',birthMonth:p.birthMonth??''});
-export function NativeAnimalProfiles({session,apiBaseUrl,testApiOrigin,language,requestId}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language:'en'|'hi';requestId:()=>string}){
+export function NativeAnimalProfiles({session,apiBaseUrl,testApiOrigin,language,requestId,onReminders}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language:'en'|'hi';requestId:()=>string;onReminders?:(profileId:string)=>void}){
  const owner=session.snapshot()?.userId;
  const [page,setPage]=useState<AnimalProfiles|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const [draft,setDraft]=useState<Draft|null>(null),[removing,setRemoving]=useState<{id:string;revision:number}|null>(null);
@@ -63,6 +63,7 @@ export function NativeAnimalProfiles({session,apiBaseUrl,testApiOrigin,language,
    {visible.profiles.map(p=><View key={p.id} style={{borderWidth:1,borderColor:'#e0dce7',borderRadius:10,padding:12,gap:5}}>
     <Text style={{fontWeight:'700',fontSize:17}}>{p.name}</Text><Text>{p.speciesLabel??'Animal type no longer listed'} · {p.profileKind==='group'?p.animalCount+' animals':'Individual animal'} · {p.sex}</Text>
     {!!p.breed&&<Text>Breed: {p.breed}</Text>}{!!p.birthMonth&&<Text>Estimated birth month: {p.birthMonth}</Text>}
+    {onReminders&&button('Care reminders for '+p.name,()=>onReminders(p.id))}
     {button('Edit '+p.name,()=>{setDraft(editing(p));setRemoving(null);setChooseSpecies(false);setSearch('');setNotice('');},busy||!visible.species.length)}
     {button('Remove '+p.name,()=>{setRemoving({id:p.id,revision:p.revision});setDraft(null);setNotice('');})}
     {removing?.id===p.id&&<View style={{gap:4}}><Text>Remove this private profile and its animal details?</Text>

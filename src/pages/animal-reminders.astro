@@ -1,0 +1,88 @@
+---
+import '../../styles.css';
+import SiteHeader from '../components/SiteHeader.astro';
+import {randomUUID} from 'node:crypto';
+import {authenticateApiRequest} from '../lib/supabase/api-auth';
+import {callProposedCommerceRpc} from '../lib/supabase/proposed-commerce-rpc';
+import {remindersEnabled,reminderForm,normalizeReminders,normalizeReminderReceipt,reminderErrorStatus,reminderStatus,reminderCategories,reminderRepeats,reminderCopy,type Reminders,type AnimalReminder} from '../lib/buyer/animal-reminders.js';
+import {orderId} from '../lib/buyer/order-contract.js';
+import {isSameOriginFormMutation} from '../lib/api/request-security.js';
+import {readBoundedBody} from '../lib/api/read-bounded-body';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+const enabled=remindersEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_ANIMAL_REMINDERS,import.meta.env.VETIT_TEST_ANIMAL_PROFILES);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+let page:Reminders|null=null,edit:AnimalReminder|null=null,profileId:string|null=null,create=false,message='';
+if(!enabled){Astro.response.status=404;message='Care reminders are not available.';}
+else if(auth.state==='authenticated'){
+ try{
+  if(Astro.request.method==='POST'){
+   if(Astro.url.search||!isSameOriginFormMutation(Astro.request)||Astro.request.headers.get('content-type')?.split(';',1)[0]?.trim().toLowerCase()!=='application/x-www-form-urlencoded'){Astro.response.status=403;throw Error();}
+   let c;try{c=reminderForm(await readBoundedBody(Astro.request,4096),auth.user.id);}catch{Astro.response.status=400;throw Error();}
+   const result=await callProposedCommerceRpc(auth.supabase,'vetit_animal_reminder_command',{p_command:c});
+   if(result.error)throw Error();
+   const state=(result.data as {state?:string})?.state;
+   if(!state||!['saved','completed','rescheduled','removed'].includes(state)){Astro.response.status=reminderErrorStatus(state);throw Error();}
+   normalizeReminderReceipt(result.data,c,auth.user.id);return Astro.redirect('/animal-reminders',303);
+  }
+  if(Astro.request.method!=='GET')throw Error();
+  const p=Astro.url.searchParams;
+  if(p.size>1||p.size===1&&!p.has('profile')&&!p.has('edit')&&!p.has('new')||p.has('new')&&p.get('new')!=='1'){Astro.response.status=400;throw Error();}
+  let editId:string|null=null;
+  try{if(p.has('profile'))profileId=orderId(p.get('profile'));if(p.has('edit'))editId=orderId(p.get('edit'));}catch{Astro.response.status=400;throw Error();}
+  const result=await callProposedCommerceRpc(auth.supabase,'vetit_my_animal_reminders',{});
+  if(result.error)throw Error();
+  page=normalizeReminders(result.data,auth.user.id);
+  if(profileId&&!page.profiles.some(x=>x.id===profileId)){Astro.response.status=404;message='Animal profile not available.';}
+  if(editId){edit=page.reminders.find(x=>x.id===editId&&x.status==='open')??null;if(!edit){Astro.response.status=404;message='Reminder not available for editing.';}}
+  create=p.has('new')||!!profileId||!page.reminders.length&&!editId;
+ }catch{
+  if(Astro.response.status===200)Astro.response.status=503;
+  message=Astro.response.status===400?'Check the reminder date and fields. Choose a date today or in the future.':Astro.response.status===409?'Reminder changed. Refresh before editing.':Astro.response.status===429?'Reminder limit reached. Remove unused reminders or contact support.':'Reminder change or read could not be confirmed. Refresh before trying again.';
+ }
+}else if(auth.state==='unavailable'){Astro.response.status=503;message='Care reminders are temporarily unavailable.';}
+else if(Astro.request.method!=='GET'){Astro.response.status=401;message='Sign in before changing reminders.';}
+const actor=auth.state==='authenticated'?auth.user.id:'';
+const requestId=randomUUID();
+const rows=page?.reminders.filter(r=>!profileId||r.profileId===profileId)??[];
+const canCreate=!!page&&page.profiles.length>0&&page.reminders.length<page.limit&&page.reminders.filter(x=>x.status==='open').length<100;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Care reminders | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader/><main><section class="service-marketplace">
+<h1>Pet and livestock care reminders</h1><p>{reminderCopy} Do not enter medical records or medication doses.</p>
+{message?<p role="status">{message}</p>:auth.state!=='authenticated'?<p><a class="button button-secondary" href={'/login?next='+encodeURIComponent(Astro.url.pathname+Astro.url.search)}>Sign in to access reminders</a></p>:page&&<>
+ <p>Today (IST): {page.today} · {page.reminders.filter(r=>r.status==='open'&&r.dueOn<=page!.today).length} due or overdue</p>
+ <p><a href="/animal-reminders">All animals</a>{page.profiles.map(p=><> · <a aria-current={profileId===p.id?'page':undefined} href={'/animal-reminders?profile='+p.id}>{p.name}</a></>)}</p>
+ {!page.profiles.length&&<p><a href="/animals?new=1">Add an animal profile</a> before creating reminders.</p>}
+ {canCreate&&<a class="button button-secondary" href="/animal-reminders?new=1">Add care reminder</a>}
+ {!rows.length&&<p>No reminders for this selection.</p>}
+ {rows.map(r=><article class="seller-panel" style="overflow-wrap:anywhere"><h2>{r.label??reminderCategories[r.category]}</h2><p>{page!.profiles.find(p=>p.id===r.profileId)?.name} · {reminderCategories[r.category]}</p>
+ <p><strong>{reminderStatus(r,page!.today)}</strong> · {r.dueOn} · {reminderRepeats[r.repeat]}</p>
+ {r.lastCompletedAt&&<p>Last marked done: {new Date(r.lastCompletedAt).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})}</p>}
+ {r.status==='open'&&<><a class="button button-secondary small-button" href={'/animal-reminders?edit='+r.id}>Edit reminder</a><details><summary>Mark done</summary><form method="post" action="/animal-reminders" class="seller-form">
+ <input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="complete"/><input type="hidden" name="reminderId" value={r.id}/><input type="hidden" name="revision" value={r.revision}/>
+ <label><input type="checkbox" name="confirmed" value="yes" required/> {r.repeat==='none'?'Mark this reminder complete.':'Mark this occurrence done and schedule the next date after today and the current due date.'}</label><button class="button button-secondary" type="submit">Confirm done</button>
+ </form></details></>}
+ <details><summary>Remove reminder</summary><form method="post" action="/animal-reminders" class="seller-form">
+ <input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="remove"/><input type="hidden" name="reminderId" value={r.id}/><input type="hidden" name="revision" value={r.revision}/>
+ <label><input type="checkbox" name="confirmed" value="yes" required/> Remove this reminder and its details.</label><button class="button button-secondary" type="submit">Confirm removal</button>
+ </form></details>
+ </article>)}
+ {(edit||create&&canCreate)&&<form method="post" action="/animal-reminders" class="seller-form">
+ <h2>{edit?'Edit reminder':'Add care reminder'}</h2>
+ <input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value={edit?'update':'create'}/>
+ {edit?<><input type="hidden" name="reminderId" value={edit.id}/><input type="hidden" name="revision" value={edit.revision}/></>:<input type="hidden" name="requestId" value={requestId}/>}
+ <label>Animal profile<select name="profileId" required><option value="">Choose animal</option>{page.profiles.map(p=><option value={p.id} selected={p.id===(edit?.profileId??profileId)}>{p.name}</option>)}</select></label>
+ <label>Reminder type<select name="category" required>{Object.entries(reminderCategories).map(([value,label])=><option value={value} selected={value===(edit?.category??'routine_care')}>{label}</option>)}</select></label>
+ <label>Label (optional, no medical or personal details)<input name="label" maxlength="80" value={edit?.label??''}/></label>
+ <label>Chosen due date (IST)<input type="date" name="dueOn" min={edit&&edit.dueOn<page.today?edit.dueOn:page.today} max={edit&&edit.dueOn>page.maxDate?edit.dueOn:page.maxDate} required value={edit?.dueOn??page.today}/></label>
+ <label>Repeat<select name="repeat" required>{Object.entries(reminderRepeats).map(([value,label])=><option value={value} selected={value===(edit?.repeat??'none')}>{label}</option>)}</select></label>
+ <p>Repeating reminders move to their next date only after you mark the current occurrence done. Missed occurrences are skipped; monthly reminders keep the chosen day where possible.</p>
+ <button class="button button-primary" type="submit">Save reminder</button> <a href="/animal-reminders">Cancel</a>
+ </form>}
+</>}
+<p><a href="/animal-reminders">Refresh reminders</a> · <a href="/animals">My animals</a> · <a href="/account">Account</a></p>
+</section></main></div><script src="../../script.js"></script></body></html>

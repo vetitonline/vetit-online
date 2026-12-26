@@ -3,6 +3,8 @@ import type { Database } from './database.types';
 
 /** RPC contracts supplied by local, unapplied Test-only commerce proposals. */
 type ProposedCommerceRpcs = {
+  vetit_my_animal_reminders:{args:Record<string,never>;returns:unknown};
+  vetit_animal_reminder_command:{args:{p_command:import("../buyer/animal-reminders.js").ReminderCommand};returns:unknown};
   vetit_my_animal_profiles:{args:Record<string,never>;returns:unknown};
   vetit_animal_profile_command:{args:{p_command:import("../buyer/animal-profiles.js").AnimalCommand};returns:unknown};
   vetit_verified_review_public:{args:{p_query:import("../buyer/verified-reviews.js").PublicReviewQuery};returns:unknown};
