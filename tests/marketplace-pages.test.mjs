@@ -66,7 +66,8 @@ test('actual order detail renders untrusted titles and tracking as text only',as
   const detail={apiVersion:1,state:'available',order,items:[{id,listing_id:id,business_id:id,product_variant_id:null,title_snapshot:'<script>SYNTHETIC</script>',quantity:1,unit_price_minor:12550,currency_code:'INR'}],fulfilments:[{id,business_id:id,status:'shipped',carrier:'Synthetic carrier',tracking_reference:'javascript:synthetic',shipped_at:'2026-10-18T11:00:00Z',delivered_at:null}],truncated:true};
   const page=await mount('src/pages/orders.astro',orderDependencies(async()=>new Response(JSON.stringify(detail))),'?orderId='+id);
   const content=page.elements.get('orders-content');assert.equal(page.elements.get('orders-status').textContent,'');assert.match(content.textContent,/<script>SYNTHETIC<\/script>/);assert.match(content.textContent,/javascript:synthetic/);assert.match(content.textContent,/more records/);assert.match(content.textContent,/Parcel contents could not be verified|Parcel contents are unavailable|Parcel contents not available|contents.*unavailable/i);
-  const walk=node=>[node,...node.children.flatMap(walk)];assert.equal(walk(content).some(node=>node.tagName==='SCRIPT'||node.tagName==='A'),false);
+  const walk=node=>[node,...node.children.flatMap(walk)],nodes=walk(content);assert.equal(nodes.some(node=>node.tagName==='SCRIPT'),false);
+  const links=nodes.filter(node=>node.tagName==='A');assert.equal(links.length,1);assert.equal(links[0].href,'/products/'+id+'?buyAgain=standard');assert.equal(links[0].rel,'noreferrer');assert.equal(links[0].textContent,'Buy again');
 });
 
 test('actual order detail displays verified split parcel quantities with text-only product labels',async()=>{
@@ -81,7 +82,20 @@ test('actual order detail displays verified split parcel quantities with text-on
   assert.equal(nodes.filter(node=>node.tagName==='LI').length,1);
   assert.match(nodes.find(node=>node.tagName==='LI').textContent,/<img src=synthetic> · Quantity: 1/);
   assert.match(content.textContent,/Parcel contents unavailable/);
-  assert.equal(nodes.some(node=>node.tagName==='IMG'||node.tagName==='A'),false);
+  assert.equal(nodes.some(node=>node.tagName==='IMG'),false);
+  const links=nodes.filter(node=>node.tagName==='A');assert.equal(links.length,1);assert.equal(links[0].href,'/products/'+id+'?buyAgain=standard');assert.equal(links[0].rel,'noreferrer');assert.equal(links[0].textContent,'Buy again');
+});
+test('actual web buy-again link contains only the public listing and option and clears with private history',async()=>{
+ const listing='10000000-0000-4000-8000-000000000012',variant='10000000-0000-4000-8000-000000000013',item='10000000-0000-4000-8000-000000000014';
+ const line={id:item,listing_id:listing,business_id:id,product_variant_id:variant,title_snapshot:'Old price snapshot',quantity:1,unit_price_minor:12550,currency_code:'INR'};
+ let calls=0;const detail={apiVersion:1,state:'available',order,items:[line],fulfilments:[],truncated:false};
+ const page=await mount('src/pages/orders.astro',orderDependencies(async()=>{calls++;return Response.json(detail);}), '?orderId='+id);
+ const content=page.elements.get('orders-content'),walk=node=>[node,...node.children.flatMap(walk)],links=()=>walk(content).filter(n=>n.tagName==='A');
+ assert.equal(links().length,1);assert.equal(links()[0].href,'/products/'+listing+'?buyAgain='+variant);assert.equal(links()[0].rel,'noreferrer');assert.equal(calls,1);
+ page.elements.get('orders-language').value='hi';await page.elements.get('orders-language').emit('change');assert.equal(links()[0].textContent,'फिर से खरीदें');
+ page.document.hidden=true;page.events.visibilitychange();assert.equal(links().length,0);
+ const pending=await mount('src/pages/orders.astro',orderDependencies(async()=>Response.json({...detail,order:{...order,order_status:'pending'}})), '?orderId='+id);
+ assert.equal(walk(pending.elements.get('orders-content')).filter(n=>n.tagName==='A').length,0);
 });
 test('actual web order detail requires explicit cancellation confirmation and renders readback',async()=>{
  const detail={apiVersion:1,state:'available',order,items:[],fulfilments:[],truncated:false,cancellation:{state:'eligible',orderId:id}};
