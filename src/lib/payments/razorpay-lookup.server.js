@@ -59,6 +59,14 @@ export function createRazorpayTestLookup({enabled=false,environment,accountId,ke
    if(candidate.id!==verified.id||candidate.amountMinor!==verified.amountMinor)fail('order');
    return Object.freeze({state:'candidate',order:verified});
   },
+  // Appointment receipts cannot be used in product hold lookup/binding.
+  // A trusted orchestrator supplies the exact already-observed Test order.
+  async appointmentOrder(orderId,receipt){
+   if(!id(orderId,'order')||typeof receipt!=='string'||!/^va_[0-9a-f]{32}$/.test(receipt))fail('identifier');
+   const verified=projectOrder(await read('/orders/'+orderId),receipt);
+   if(verified.id!==orderId)fail('order');
+   return verified;
+  },
   async payment(paymentId){
    if(!id(paymentId,'pay'))fail('identifier');
    const p=await read('/payments/'+paymentId);

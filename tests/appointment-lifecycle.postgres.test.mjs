@@ -178,6 +178,89 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     await assert.rejects(()=>sql("set role vetit_appointment_finance_reader; select provider_payment_reference from public.payments;"));
     await assert.rejects(()=>sql("set role vetit_appointment_finance_reader; update public.payments set status='refunded';"));
   });
+  if(fullMarketplace) await t.test('signed appointment capture uses exact intent, independent evidence and atomic booking lock',async()=>{
+    const {createAppointmentCaptureRehearsal}=await import('../src/lib/payments/appointment-capture.server.js');
+    const {createHmac}=await import('node:crypto');
+    const {Pool}=await import('pg');
+    await sql(await readFile(new URL('../supabase/test-project/appointment-payment-capture.proposal.sql',import.meta.url),'utf8'));
+    const pool=new Pool({connectionString:connection,max:4});
+    const configuration={environment:'test',accountId:'acc_Rehearsal',secret:'disposable-synthetic-secret'};
+    const scope={provider:'razorpay',environment:'test',accountId:configuration.accountId};
+    const payments=new Map();
+    const lookup={
+      appointmentOrder:async(id,receipt)=>({...scope,id,receipt,status:'created',currency:'INR',amountMinor:25000,paidMinor:0,dueMinor:25000,attempts:0}),
+      payment:async id=>payments.get(id)
+    };
+    const adapter=createAppointmentCaptureRehearsal({enabled:true,databaseMode:'disposable-test',configuration,pool,lookup});
+    const dashboard=async actor=>JSON.parse(await sql(`set role authenticated; set request.jwt.claim.sub='${actor}'; select public.appointment_lifecycle_dashboard(null);`));
+    const delivery=(order,payment,amount,event)=>{
+      payments.set(payment,{...scope,id:payment,orderId:order,amountMinor:amount,currency:'INR',status:'captured',captured:true,amountRefundedMinor:0});
+      const rawBody=Buffer.from(JSON.stringify({entity:'event',account_id:scope.accountId,event:'payment.captured',created_at:1760000000,payload:{payment:{entity:{entity:'payment',id:payment,order_id:order,amount,currency:'INR',status:'captured',captured:true}}}}));
+      return {rawBody,signature:createHmac('sha256',configuration.secret).update(rawBody).digest('hex'),eventId:event};
+    };
+    async function booking(){
+      const s=await slot(), {bookingId}=await command(alice,{action:'book',slotId:s.id});
+      return {bookingId,customerId:alice,revision:1,slotId:s.id};
+    }
+    async function bind(b,order){
+      const prepared=await adapter.prepare(b);assert.equal(prepared.state,'prepared');
+      assert.equal((await adapter.bind({intentId:prepared.intentId,providerOrderId:order})).state,'bound');
+      return prepared;
+    }
+    try{
+      const b=await booking();
+      assert.equal((await adapter.prepare({...b,customerId:bob})).state,'review_required');
+      assert.equal((await adapter.prepare({...b,revision:2})).state,'review_required');
+      const results=await Promise.all([adapter.prepare(b),adapter.prepare(b)]);
+      assert.deepEqual(results.map(r=>r.state).sort(),['existing_intent','prepared']);
+      assert.equal(results[0].intentId,results[1].intentId);assert.match(results[0].receipt,/^va_[a-f0-9]{32}$/);
+      const args={intentId:results[0].intentId,providerOrderId:'order_AppointmentOne'};
+      assert.equal((await adapter.bind(args)).state,'bound');assert.equal((await adapter.bind(args)).state,'already_bound');
+      assert.equal((await adapter.bind({...args,providerOrderId:'order_Another'})).state,'review_required');
+      const captured=delivery(args.providerOrderId,'pay_AppointmentOne',25000,'evt_AppointmentOne');
+      const outcomes=await Promise.all([adapter.recordCapture(captured),adapter.recordCapture(captured)]);
+      assert.deepEqual(outcomes.map(r=>r.state).sort(),['already_recorded','capture_recorded']);
+      assert.equal((await adapter.recordCapture({...captured,eventId:'evt_ReplayDifferentId'})).state,'already_recorded');
+      assert.equal(await sql(`select count(*) from public.payments where booking_id='${b.bookingId}';`),'1');
+      assert.equal(await sql(`select status from public.bookings where id='${b.bookingId}';`),'requested');
+      assert.equal(await sql(`select count(*) from vetit_appointments.capture_observations where booking_id='${b.bookingId}';`),'1');
+      let own=(await dashboard(alice)).finance.find(x=>x.bookingId===b.bookingId);
+      assert.equal(own.paymentState,'captured');assert.equal(own.amountMinor,25000);assert.equal(own.reviewRequired,false);
+      assert.ok(!(await dashboard(bob)).finance.some(x=>x.bookingId===b.bookingId));
+      await command(alice,{action:'cancel',bookingId:b.bookingId});
+      assert.equal(await sql(`select refund_minor||':'||status from vetit_appointments.refund_requests where booking_id='${b.bookingId}';`),'25000:review_required');
+      assert.equal(await sql(`select status from public.payments where booking_id='${b.bookingId}';`),'captured');
+
+      const late=await booking();await bind(late,'order_AppointmentLate');
+      await command(alice,{action:'cancel',bookingId:late.bookingId});
+      assert.equal((await adapter.recordCapture(delivery('order_AppointmentLate','pay_AppointmentLate',25000,'evt_AppointmentLate'))).state,'capture_recorded');
+      own=(await dashboard(alice)).finance.find(x=>x.bookingId===late.bookingId);
+      assert.equal(own.paymentState,'captured');assert.equal(own.refund.requestedMinor,null);assert.equal(own.reviewRequired,true);
+      assert.equal(await sql(`select status from public.bookings where id='${late.bookingId}';`),'cancelled');
+      assert.equal(await sql(`select status from public.appointment_slots where id='${late.slotId}';`),'available');
+
+      const conflicting=await booking();await bind(conflicting,'order_AppointmentConflict');
+      const wrong=delivery('order_AppointmentConflict','pay_WrongAmount',24000,'evt_AppointmentConflict');
+      assert.equal((await adapter.recordCapture(wrong)).state,'review_required');
+      assert.equal(await sql(`select reason from vetit_appointments.capture_observations where booking_id='${conflicting.bookingId}';`),'amount_mismatch');
+      assert.equal(await sql(`select count(*) from public.payments where booking_id='${conflicting.bookingId}';`),'0');
+      own=(await dashboard(alice)).finance.find(x=>x.bookingId===conflicting.bookingId);
+      assert.equal(own.paymentState,'review_required');assert.equal(own.refund,null);assert.equal(own.amountMinor,null);
+      const page=JSON.parse(await sql(`set role authenticated; set request.jwt.claim.sub='${alice}'; set request.jwt.claims='{"app_metadata":{"vetit_admin":true}}'; select public.vetit_admin_appointment_finance_queue(null,null);`));
+      assert.equal(page.rows.find(x=>x.bookingId===conflicting.bookingId)?.paymentState,'review_required');
+      assert.ok(!JSON.stringify(page).includes('pay_WrongAmount'));
+      // Same unsigned event ID, different signed body cannot be acknowledged.
+      assert.equal((await adapter.recordCapture(delivery(args.providerOrderId,'pay_SecondCapture',25000,'evt_AppointmentOne'))).state,'event_conflict');
+      assert.equal((await adapter.recordCapture(delivery(args.providerOrderId,'pay_SecondCapture',25000,'evt_AppointmentSecond'))).state,'review_required');
+      assert.equal(await sql(`select count(*) from public.payments where booking_id='${b.bookingId}';`),'1');
+      assert.equal((await dashboard(alice)).finance.find(x=>x.bookingId===b.bookingId).paymentState,'review_required');
+      assert.equal((await adapter.recordCapture(delivery('order_Unknown','pay_Unknown',25000,'evt_Unknown'))).state,'unknown_binding');
+      for(const role of ['anon','authenticated','service_role'])await assert.rejects(()=>sql(`set role ${role}; select vetit_appointments.prepare_payment_intent('${b.bookingId}','${alice}',1,'acc_Rehearsal');`));
+      await assert.rejects(()=>sql('set role vetit_appointment_payment_worker; select * from vetit_appointments.capture_observations;'));
+      await assert.rejects(()=>sql("set role vetit_appointment_payment_worker; update public.payments set status='refunded';"));
+      await assert.rejects(()=>sql('set role vetit_appointment_finance_reader; select payment_id from vetit_appointments.capture_observations;'));
+    }finally{await pool.end();}
+  });
   await t.test('failed reschedule rolls back both allocations; successful move preserves identity and agreed price',async()=>{
     const original=await slot(), replacement=await slot(), busy=await slot();
     const {bookingId}=await command(alice,{action:'book',slotId:original.id}); await command(bob,{action:'book',slotId:busy.id});

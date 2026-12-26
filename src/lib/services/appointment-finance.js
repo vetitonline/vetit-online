@@ -54,7 +54,7 @@ export function normalizeAppointmentFinanceQueue(value,cursor={p_before_at:null,
  let previous=cursor.p_before_at===null?null:{at:timeKey(cursor.p_before_at),id:cursor.p_before_id};
  const rows=value.rows.map(row=>{
   const r=normalize(row),requestedAt=inboxTime(row.requestedAt),at=timeKey(requestedAt);
-  if(!r.refund||seen.has(r.bookingId)||previous&&(at>previous.at||at===previous.at&&r.bookingId>=previous.id))invalid();
+  if((!r.refund&&!r.reviewRequired)||seen.has(r.bookingId)||previous&&(at>previous.at||at===previous.at&&r.bookingId>=previous.id))invalid();
   seen.add(r.bookingId);previous={at,id:r.bookingId};return {...r,requestedAt};
  });
  return {rows,more:value.more};

@@ -31,8 +31,8 @@ const last=page?.rows.at(-1);
 <body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page">
  <a href="/admin">Administration</a><h1>Appointment payment review</h1>
  {problem?<p role="status">{problem}</p>:page&&<>
- <p>Review cancelled appointment payment records. This read-only queue cannot collect charges, approve refunds, or confirm bank settlement.</p>
- {page.rows.length===0?<p>No cancellation payment records found.</p>:page.rows.map(row=><article class="seller-panel"><h2>Booking {row.bookingId}</h2><p>Cancellation recorded: {new Date(row.requestedAt).toISOString()}</p>{appointmentFinanceLines(row).map(line=><p>{line}</p>)}</article>)}
+ <p>Review appointment payment discrepancies and cancellation records. This read-only queue cannot collect charges, approve refunds, or confirm bank settlement.</p>
+ {page.rows.length===0?<p>No appointment payment reviews found.</p>:page.rows.map(row=><article class="seller-panel"><h2>Booking {row.bookingId}</h2><p>Review recorded: {new Date(row.requestedAt).toISOString()}</p>{appointmentFinanceLines(row).map(line=><p>{line}</p>)}</article>)}
  {page.more&&last&&<a href={'/admin/appointment-finance?'+new URLSearchParams({beforeAt:last.requestedAt,beforeId:last.bookingId}).toString()}>Older records</a>}
  </>}
 </main></div></body></html>
