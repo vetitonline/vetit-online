@@ -1,4 +1,5 @@
 import {parseBearerAccessToken} from '../supabase/auth-token.js';
+import {parsePaymentNotificationQuery} from '../buyer/payment-notifications.js';
 import {parseOrderNotificationQuery} from '../buyer/order-notifications.js';
 import {parseSupportNotificationQuery} from '../support/notifications.js';
 import {parseSupportHistoryQuery} from '../support/history.js';
@@ -9,6 +10,7 @@ const signedMethods = new Map<string,readonly string[]>([
   ['/api/moderation-session',['GET']],
   ['/api/moderation',['GET','POST']],
   ['/api/buyer/orders',['GET']],
+  ['/api/buyer/payment-notifications',['GET','POST']],
   ['/api/buyer/order-notifications',['GET','POST']],
   ['/api/account/deletion-request',['GET','POST']],
   ['/api/account/support',['GET','POST']],
@@ -62,6 +64,7 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
   // guarded view. Legacy cart methods remain outside the device API.
   if(path==='/api/buyer/cart'&&(url.searchParams.size!==1||url.searchParams.get('view')!=='saved'))return reject(404,'Not found');
   if(['/api/seller/onboarding','/api/seller/provider-setup','/api/seller/provider-services'].includes(path)&&url.search)return reject(400,'Invalid seller onboarding request');
+  if(path==='/api/buyer/payment-notifications'){try{if(method==='GET')parsePaymentNotificationQuery(url.searchParams);else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid payment notification request');}}
   if(path==='/api/buyer/order-notifications'){try{if(method==='GET')parseOrderNotificationQuery(url.searchParams);else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid order notification request');}}
   if(path==='/api/account/support-notifications'){try{if(method==='GET')parseSupportNotificationQuery(url.searchParams);else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid support notification request');}}
   if(path==='/api/account/support-history'){try{parseSupportHistoryQuery(url.searchParams);}catch{return reject(400,'Invalid support history request');}}

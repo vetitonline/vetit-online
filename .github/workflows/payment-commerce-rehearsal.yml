@@ -167,6 +167,12 @@ on:
       - 'tests/account-deletion.test.mjs'
       - 'tests/customer-support.test.mjs'
       - 'tests/support-history.test.mjs'
+      - 'tests/payment-notifications.test.mjs'
+      - 'src/lib/buyer/payment-notifications.*'
+      - 'src/pages/api/buyer/payment-notifications.ts'
+      - 'mobile/src/NativePaymentNotifications.tsx'
+      - 'supabase/test-project/customer-payment-notifications.proposal.sql'
+      - 'docs/offline/payment-notification-auth-baseline.sql'
       - 'tests/order-notifications.test.mjs'
       - 'src/lib/notifications/**'
       - 'src/lib/buyer/order-notifications.*'
@@ -302,7 +308,7 @@ jobs:
       - name: Seller verification and reviewer regression
         run: node --test tests/native-seller-review.test.mjs tests/moderation-api.test.mjs tests/moderation-mobile.test.mjs tests/moderation-panel.test.mjs tests/moderation-session-workspace.test.mjs tests/native-moderation-session.test.mjs tests/native-moderation-queue.test.mjs tests/native-component-compatibility.test.mjs tests/secure-native-auth.test.mjs
       - name: Native order component regression
-        run: node --test tests/native-buyer-orders.test.mjs tests/native-catalogue-assistant.test.mjs tests/native-language-preference.test.mjs tests/native-appointment-notifications.test.mjs tests/native-customer-appointments.test.mjs tests/native-service-booking.test.mjs tests/native-account.test.mjs tests/native-provider-profile.test.mjs tests/legal-preview.test.mjs tests/account-deletion.test.mjs tests/customer-support.test.mjs tests/support-history.test.mjs tests/support-notifications.test.mjs tests/order-notifications.test.mjs
+        run: node --test tests/native-buyer-orders.test.mjs tests/native-catalogue-assistant.test.mjs tests/native-language-preference.test.mjs tests/native-appointment-notifications.test.mjs tests/native-customer-appointments.test.mjs tests/native-service-booking.test.mjs tests/native-account.test.mjs tests/native-provider-profile.test.mjs tests/legal-preview.test.mjs tests/account-deletion.test.mjs tests/customer-support.test.mjs tests/support-history.test.mjs tests/support-notifications.test.mjs tests/order-notifications.test.mjs tests/payment-notifications.test.mjs
       - name: Web order and checkout page script regression
         run: node --test tests/marketplace-pages.test.mjs
       - name: Fresh loopback PostgreSQL inbox and combined rehearsals

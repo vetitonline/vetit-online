@@ -40,4 +40,6 @@ Recheck the current requirements and their application at release; these referen
 
 The default-off Test order notification inbox projects recorded order and parcel ledger events, not payment/refund conclusions. Its minimal event references and immutable read markers require approved retention and deletion handling; email, SMS, push, lock-screen content and external providers remain disabled.
 
+The independent default-off Test payment/refund notification inbox exposes only order-linked, reconciled capture receipts and processed bound refund amounts (INR). It excludes pending or unconfirmed/recovery-only events and provider identifiers, and does not claim funds reached a bank. Before production, approve ledger and read-marker retention/deletion, orderless recovery communication, customer-facing refund wording and settlement/support procedures; no external channels or live bank/payment actions are enabled.
+
 Track completion in [marketplace functionality coverage](marketplace-functionality-coverage.md) and [launch readiness](launch-readiness.md). No sensitive input is required from the owner for this development-only checkpoint.

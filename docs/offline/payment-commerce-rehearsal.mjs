@@ -20,10 +20,10 @@ import {preparePayableChargeRequest} from '../../src/lib/commerce/payable-checko
 import {readReview,readCatalogue,createLockedCheckout} from './payment-commerce-readers.mjs';
 
 const names=['payment-commerce-baseline.sql','authoritative-inventory.sql','authoritative-reservations.sql','payment-event-inbox.sql',
- 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-aware-expiry.sql','payment-order-observation.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-recovery-capture.sql','payment-recovery-resolution.sql'];
+ 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-aware-expiry.sql','payment-order-observation.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-recovery-capture.sql','payment-recovery-resolution.sql','payment-notification-auth-baseline.sql','../../supabase/test-project/customer-payment-notifications.proposal.sql'];
 const sql=names.map(name=>readFileSync(new URL(name,import.meta.url),'utf8'));
 for(const [i,name] of names.entries()){
- if(name.startsWith('payment-'))assert.ok(sql[i].indexOf("current_database() <> 'vetit_payment_inbox_scratch'")>=0);
+ if(name.startsWith('payment-')||name.endsWith('customer-payment-notifications.proposal.sql'))assert.ok(sql[i].indexOf("current_database() <> 'vetit_payment_inbox_scratch'")>=0);
  assert.ok(!/^\s*\\/m.test(sql[i]),'Unexpanded psql directive');
  assert.ok(!/\b(?:drop\s+(?:schema|table|database)|truncate\s+table)\b/i.test(sql[i]),'Destructive fixture not permitted');
 }
@@ -64,6 +64,23 @@ async function run(){
   await inbox.finish(claim,result);return {result,digest:claim.event.bodyDigest};
  }
  const category=randomUUID(),actor=randomUUID();
+ async function as(role,uid,fn,commit=false){
+  assert.ok(['anon','authenticated','vetit_payment_notifier'].includes(role));
+  const c=await pool.connect();
+  try{await c.query('begin');await c.query('set local role '+role);await c.query("select set_config('request.jwt.claim.sub',$1,true)",[uid??'']);const result=await fn(c);await c.query(commit?'commit':'rollback');return result;}
+  catch(e){await c.query('rollback');throw e;}finally{c.release();}
+ }
+ const noticeRpc=(uid,name,args=[],role='authenticated',commit=false)=>as(role,uid,async c=>(await c.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') result',args)).rows[0].result,commit);
+ const notices=(uid,args=[])=>noticeRpc(uid,'vetit_my_payment_notifications',args);
+ const notice=(uid,source,orderId,referenceId)=>noticeRpc(uid,'vetit_my_payment_notification',[source,orderId,referenceId]);
+ const mark=(uid,source,orderId,referenceId)=>noticeRpc(uid,'vetit_mark_payment_notification_read',[source,orderId,referenceId],'authenticated',true);
+ const missing={state:'not_found'};
+ const assertNotice= (r,source,orderId,referenceId,status,amountMinor)=>{
+  assert.deepEqual(Object.keys(r).sort(),['amountMinor','createdAt','currency','orderId','readAt','referenceId','source','status']);
+  assert.deepEqual({...r,createdAt:undefined,readAt:undefined},{source,orderId,referenceId,status,amountMinor,currency:'INR',createdAt:undefined,readAt:undefined});
+  assert.ok(Number.isFinite(Date.parse(r.createdAt)));
+ };
+
  async function seed(suffix,mode='capture',expirySeconds=null){
   const buyerId=randomUUID(),addressId=randomUUID(),holdAttempt=randomUUID(),sellerId=randomUUID(),listingId=randomUUID(),variantId=randomUUID(),sku=randomUUID();
   const providerOrderId='order_'+suffix,paymentId='pay_'+suffix,revision='2026-12-22T10:00:00.123456Z';
@@ -106,10 +123,13 @@ async function run(){
  }
  async function recordRefund(s,requestId,reason,amount,suffix){
   assert.equal((await refundLedger.reserve({providerOrderId:s.providerOrderId,requestId,reason,amountMinor:amount})).state,'reserved');
+  assert.ok(!(await notices(s.buyerId)).rows.some(r=>r.source==='refund'&&r.referenceId===requestId));
   const id='rfnd_'+suffix;refunds.set(id,{...scope,id,paymentId:s.paymentId,currency:'INR',amountMinor:amount,status:'processed'});
   assert.equal((await refundLedger.bindProviderRefund({requestId,providerRefundId:id})).state,'bound');
+  assert.ok(!(await notices(s.buyerId)).rows.some(r=>r.source==='refund'&&r.referenceId===requestId));
   const e=await deliver('refund.processed',{refund:{entity:{entity:'refund',id,payment_id:s.paymentId,amount,currency:'INR',status:'processed'}}},'evt_refund_'+suffix);
   assert.equal(e.result.decision,'refund_candidate');
+  assert.ok(!(await notices(s.buyerId)).rows.some(r=>r.source==='refund'&&r.referenceId===requestId));
   const p=payments.get(s.paymentId);p.amountRefundedMinor+=amount;if(p.amountRefundedMinor===p.amountMinor)p.status='refunded';
   return refundLedger.recordRefund(e.digest);
  }
@@ -126,6 +146,7 @@ async function run(){
   await q("insert into public.markets values('IN','INR','active')");
   await q("insert into public.categories values($1,'product','active')",[category]);await q('insert into public.profiles values($1)',[actor]);
   const a=await seed('Cancel');
+  assert.deepEqual((await notices(a.buyerId)).rows,[]); // capture without a confirmed order
   // Prove two independent pooled sessions wait for the capture row, then converge.
   locker=await pool.connect();await locker.query('begin');
   await locker.query('select * from vetit_payments.capture_evidence where provider_order_id=$1 for update',[a.providerOrderId]);
@@ -141,11 +162,25 @@ async function run(){
   const results=await both;waiting=[];
   assert.deepEqual(results.map(x=>x.state).sort(),['already_confirmed','confirmed_test_order']);assert.equal(results[0].orderId,results[1].orderId);
   const orderId=results[0].orderId;
+  const captureNotices=(await notices(a.buyerId)).rows;assert.equal(captureNotices.length,1);assertNotice(captureNotices[0],'payment',orderId,orderId,'capture_recorded',105000);
   assert.equal((await row('select count(*)::int n from public.fulfilment_items fi join public.fulfilments f on f.id=fi.fulfilment_id where f.order_id=$1',[orderId])).n,1);
   assert.deepEqual(await stock(a.sku),{quantity_on_hand:8,quantity_reserved:0});
   const requestId=randomUUID(),cancelKey={providerOrderId:a.providerOrderId,requestId};
   assert.equal((await cancellation.freeze({...cancelKey,actorId:actor})).state,'cancelled_awaiting_refund');
   assert.equal((await recordRefund(a,requestId,'customer_cancellation',105000,'Cancel')).state,'full_refund_recorded');
+  const full=(await notices(a.buyerId)).rows;
+  assert.equal(full.length,2);
+  const fullRefund=full.find(r=>r.source==='refund');assertNotice(fullRefund,'refund',orderId,requestId,'refund_processed',105000);
+  assertNotice(full.find(r=>r.source==='payment'),'payment',orderId,orderId,'capture_recorded',105000);
+  assert.equal(fullRefund.readAt,null);
+  const cursor=full[0],behind=await notices(a.buyerId,[cursor.createdAt,cursor.source,cursor.orderId,cursor.referenceId]);
+  assert.deepEqual(behind.rows,full.slice(1));
+  const prior=await row("select (select count(*)::int from vetit_payments.refund_requests) refund_count,(select count(*)::int from public.payments) payment_count,(select count(*)::int from public.inventory_movements) stock_count");
+  const [firstMark,secondMark]=await Promise.all([mark(a.buyerId,'refund',orderId,requestId),mark(a.buyerId,'refund',orderId,requestId)]);
+  assert.equal(firstMark.state,'read');assert.ok(firstMark.item.readAt);assert.deepEqual(firstMark,secondMark);assert.deepEqual((await notice(a.buyerId,'refund',orderId,requestId)).item,firstMark.item);
+  assert.equal((await notice(a.buyerId,'payment',orderId,orderId)).item.readAt,null);
+  assert.deepEqual(await mark(a.buyerId,'refund',orderId,requestId),firstMark);
+  assert.deepEqual(await row("select (select count(*)::int from vetit_payments.refund_requests) refund_count,(select count(*)::int from public.payments) payment_count,(select count(*)::int from public.inventory_movements) stock_count"),prior);
   assert.equal((await cancellation.restore(cancelKey)).state,'cancelled_refunded_stock_restored');
   assert.equal((await cancellation.restore(cancelKey)).state,'already_restored');assert.deepEqual(await stock(a.sku),{quantity_on_hand:10,quantity_reserved:0});
   const b=await seed('Return'),placed=await order.confirm(b.providerOrderId);
@@ -157,6 +192,17 @@ async function run(){
   assert.equal((await returns.approve({...key,actorId:actor,quantity:1,refundMinor:50000})).state,'return_approved');
   assert.equal((await returns.inspect({...key,actorId:actor,inspectionId:randomUUID(),receivedQuantity:1,disposition:'restock',policyRevision:'synthetic-v1'})).state,'return_inspected');
   assert.equal((await recordRefund(b,key.requestId,'return_approved',50000,'Return')).state,'partial_refund_recorded');
+  const partialNotices=(await notices(b.buyerId)).rows;assert.equal(partialNotices.length,2);
+  assertNotice(partialNotices.find(r=>r.source==='refund'),'refund',placed.orderId,key.requestId,'refund_processed',50000);
+  for(const [uid,source,oid,ref] of [[a.buyerId,'refund',placed.orderId,key.requestId],[b.buyerId,'payment',orderId,orderId],[a.buyerId,'refund',orderId,key.requestId],[actor,'payment',orderId,orderId]]){
+   assert.deepEqual(await notice(uid,source,oid,ref),missing);assert.deepEqual(await mark(uid,source,oid,ref),missing);
+  }
+  assert.deepEqual((await notices(actor)).rows,[]);assert.equal((await notices(null)).state,'restricted');
+  assert.equal((await notices(a.buyerId,[full[0].createdAt,null,orderId,requestId])).state,'invalid_request');
+  await assert.rejects(noticeRpc(a.buyerId,'vetit_my_payment_notifications',[],'anon'),e=>e.code==='42501');
+  for(const [role,sql] of [['authenticated','select * from vetit_payments.capture_evidence'],['authenticated','select * from vetit_payment_notification.reads'],['vetit_payment_notifier','select delivery_address_snapshot from public.orders'],['vetit_payment_notifier','select body_digest from vetit_payments.capture_evidence'],['vetit_payment_notifier','select provider_refund_id from vetit_payments.refund_requests'],['vetit_payment_notifier','select * from vetit_payments.events'],['vetit_payment_notifier','select * from public.payments'],['vetit_payment_notifier','delete from vetit_payment_notification.reads'],['vetit_payment_notifier',"update vetit_payments.refund_requests set state='pending'"]])await assert.rejects(as(role,a.buyerId,c=>c.query(sql)),e=>e.code==='42501');
+  await assert.rejects(as('vetit_payment_notifier',a.buyerId,c=>c.query("insert into vetit_payment_notification.reads(order_id,source,reference_id) values($1,'refund',$2)",[placed.orderId,key.requestId])),e=>e.code==='42501');
+  assert.deepEqual(await row("select rolcanlogin,rolbypassrls,rolsuper,rolcreaterole,pg_has_role('authenticated','vetit_payment_notifier','MEMBER') member from pg_roles where rolname='vetit_payment_notifier'"),{rolcanlogin:false,rolbypassrls:false,rolsuper:false,rolcreaterole:false,member:false});
   assert.equal((await returns.complete(key)).state,'returned_stock_restored');assert.equal((await returns.complete(key)).state,'already_completed');
   assert.deepEqual(await stock(b.sku),{quantity_on_hand:9,quantity_reserved:0});
   // Protected states use real intent/binding and capture adapters. Shorten
@@ -297,6 +343,8 @@ async function run(){
   await q('update public.inventory_levels set quantity_reserved=3 where id=$1',[bound.sku]);
   assert.equal((await resolution.resolve(recoveryRefundId)).reason,'stock_not_eligible');
   assert.deepEqual(await stock(bound.sku),{quantity_on_hand:10,quantity_reserved:3});
+  assert.deepEqual((await notices(intent.buyerId)).rows,[]); // orderless recovery stays out of order-linked inbox
+  console.log('Verified payment/refund inbox: actual paid-order/refund adapters, capture-only and pending/foreign/recovery exclusion, partial amount, exact cursor, immutable concurrent reads and least privilege passed.');
   await q('update public.inventory_levels set quantity_reserved=5 where id=$1',[bound.sku]);
   // Fail the actual release after receipt insertion; both must roll back.
   await q(`create function vetit_stock.rehearsal_fail_release() returns trigger language plpgsql as $$ begin
@@ -309,6 +357,8 @@ async function run(){
   const releaseResults=await Promise.all([resolution.resolve(recoveryRefundId),resolution.resolve(recoveryRefundId)]);
   assert.deepEqual(releaseResults.map(r=>r.state).sort(),['already_released','released']);
   assert.deepEqual(await stock(bound.sku),{quantity_on_hand:10,quantity_reserved:3});
+  assert.deepEqual((await notices(intent.buyerId)).rows,[]); // orderless recovery stays out of order-linked inbox
+  console.log('Verified payment/refund inbox: actual paid-order/refund adapters, capture-only and pending/foreign/recovery exclusion, partial amount, exact cursor, immutable concurrent reads and least privilege passed.');
   assert.equal((await row('select count(*)::int n from vetit_payments.recovery_resolutions')).n,1);
   assert.equal((await row('select released_at from vetit_stock.authoritative_holds where attempt=$1',[unrelatedAttempt])).released_at,null);
   await assert.rejects(q('update vetit_stock.authoritative_holds set released_at=null where attempt=$1',[bound.holdAttempt]),/Payment recovery required/);
@@ -358,6 +408,8 @@ async function run(){
   assert.equal((await row('select count(*)::int n from public.payments where provider_payment_reference=$1',[intent.paymentId])).n,0);
   await assert.rejects(q('update vetit_stock.authoritative_holds set released_at=null where attempt=$1',[intent.holdAttempt]),/Payment recovery required/);
   assert.deepEqual(await stock(bound.sku),{quantity_on_hand:10,quantity_reserved:3});
+  assert.deepEqual((await notices(intent.buyerId)).rows,[]); // orderless recovery stays out of order-linked inbox
+  console.log('Verified payment/refund inbox: actual paid-order/refund adapters, capture-only and pending/foreign/recovery exclusion, partial amount, exact cursor, immutable concurrent reads and least privilege passed.');
   console.log('Combined PostgreSQL synthetic capture/order lock race, cancellation, refund, inspected return, payment-aware expiry, late-capture recovery, unconfirmed capture full refund, and protected stock release passed.');
  }finally{
   if(locker){try{await locker.query('rollback');}finally{locker.release(true);}}

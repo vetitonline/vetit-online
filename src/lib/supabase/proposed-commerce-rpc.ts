@@ -37,7 +37,10 @@ type ProposedCommerceRpcs = {
     args: import('../seller/inventory-actions.js').InventoryRpcArgs;
     returns: import('../seller/inventory-actions.js').InventoryReceipt;
   };
-  vetit_my_order_notifications: { args:{p_before_at:string|null;p_before_source:import('../buyer/order-notifications.js').OrderNotificationSource|null;p_before_id:string|null}; returns:unknown };
+  vetit_my_payment_notifications: { args:{p_before_at:string|null;p_before_source:import('../buyer/payment-notifications.js').PaymentNotificationSource|null;p_before_order:string|null;p_before_id:string|null}; returns:unknown };
+ vetit_my_payment_notification: { args:{p_source:import('../buyer/payment-notifications.js').PaymentNotificationSource;p_order_id:string;p_reference_id:string}; returns:unknown };
+ vetit_mark_payment_notification_read: { args:{p_source:import('../buyer/payment-notifications.js').PaymentNotificationSource;p_order_id:string;p_reference_id:string}; returns:unknown };
+ vetit_my_order_notifications: { args:{p_before_at:string|null;p_before_source:import('../buyer/order-notifications.js').OrderNotificationSource|null;p_before_id:string|null}; returns:unknown };
   vetit_my_order_notification: { args:{p_source:import('../buyer/order-notifications.js').OrderNotificationSource;p_reference_id:string}; returns:unknown };
   vetit_mark_order_notification_read: { args:{p_source:import('../buyer/order-notifications.js').OrderNotificationSource;p_reference_id:string}; returns:unknown };
   vetit_my_support_notifications: { args:{p_before_at:string|null;p_before_case_id:string|null;p_before_version:number|null}; returns:unknown };

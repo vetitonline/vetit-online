@@ -153,3 +153,10 @@ for(const platform of ['ios','android'])test('order notifications are opt-in and
  assert.equal(f.find('NativeOrderNotifications').props.key,'customer');assert.deepEqual(f.opened,[]);
  f.publish(null);f.ui.render();assert.equal(f.find('NativeOrderNotifications'),undefined);f.ui.unmount();
 });
+for(const platform of ['ios','android'])test('payment notifications are opt-in and use verified native account on '+platform,async()=>{
+ const f=mount(platform,{userId:'customer'});await f.settle();
+ assert.equal(f.row('Payment and refund notifications'),undefined);f.props.screen='payment-notifications';f.ui.render();assert.equal(f.find('NativePaymentNotifications'),undefined);
+ f.props.screen=null;f.props.paymentNotifications=true;f.ui.render();f.press('Payment and refund notifications');
+ assert.equal(f.find('NativePaymentNotifications').props.key,'customer');assert.deepEqual(f.opened,[]);
+ f.publish(null);f.ui.render();assert.equal(f.find('NativePaymentNotifications'),undefined);f.ui.unmount();
+});
