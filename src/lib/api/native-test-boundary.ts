@@ -1,4 +1,5 @@
 import {parseBearerAccessToken} from '../supabase/auth-token.js';
+import {parseSupportHistoryQuery} from '../support/history.js';
 import {serviceLocationPostStatus} from './public-service-request.js';
 
 const publicReads = new Set(['/api/catalog', '/api/catalog/window', '/api/services', '/api/services/slots']);
@@ -8,6 +9,7 @@ const signedMethods = new Map<string,readonly string[]>([
   ['/api/buyer/orders',['GET']],
   ['/api/account/deletion-request',['GET','POST']],
   ['/api/account/support',['GET','POST']],
+  ['/api/account/support-history',['GET']],
   ['/api/buyer/order-cancellation',['GET','POST']],
   ['/api/buyer/addresses',['GET','POST','PATCH']],
   ['/api/buyer/cart',['GET','POST']],
@@ -56,6 +58,7 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
   // guarded view. Legacy cart methods remain outside the device API.
   if(path==='/api/buyer/cart'&&(url.searchParams.size!==1||url.searchParams.get('view')!=='saved'))return reject(404,'Not found');
   if(['/api/seller/onboarding','/api/seller/provider-setup','/api/seller/provider-services'].includes(path)&&url.search)return reject(400,'Invalid seller onboarding request');
+  if(path==='/api/account/support-history'){try{parseSupportHistoryQuery(url.searchParams);}catch{return reject(400,'Invalid support history request');}}
   if(path==='/api/account/support'&&url.searchParams.size!==0)return reject(400,'Invalid support request');
   if(path==='/api/account/deletion-request'&&url.searchParams.size!==0)return reject(400,'Invalid privacy request');
   if(path==='/api/buyer/order-cancellation'){

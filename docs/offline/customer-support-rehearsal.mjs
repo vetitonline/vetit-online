@@ -152,6 +152,42 @@ async function run(){
   assert.equal((await row('select count(*)::int n from auth.users')).n,25);
   assert.equal((await row('select state from public.synthetic_transactions where id=$1',[transaction])).state,'paid');
   assert.deepEqual(await row("select rolcanlogin,rolbypassrls,rolsuper,pg_has_role('authenticated','vetit_support_writer','MEMBER') member from pg_roles where rolname='vetit_support_writer'"),{rolcanlogin:false,rolbypassrls:false,rolsuper:false,member:false});
-  console.log('Support intake: concurrent idempotency, owner isolation, verified administrator queue, bounded submission/pagination, immutable concurrent staff/customer transitions, reopened active queue, follow-up quota and owner-only status, and no Auth/commerce access passed.');
+  // Explicitly synthetic historical fixtures in this disposable database only.
+  // Same timestamp intentionally exercises the UUID keyset tie-breaker.
+  for(let i=0;i<24;i++)await q("insert into vetit_support_intake.cases(account_id,client_request_id,topic,message,created_at) values($1,$2,'other',$3,'2020-01-01T00:00:00Z')",[a,randomUUID(),note]);
+  const listCases=(uid,admin=false,at=null,id=null)=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_my_support_case_page($1,$2) r',[at,id])).rows[0].r);
+  const thread=(uid,admin,caseId,before=null,staffView=false)=>as('authenticated',uid,admin,async c=>(await c.query(staffView?'select public.vetit_admin_support_case_thread($1,$2) r':'select public.vetit_my_support_case_thread($1,$2) r',[caseId,before])).rows[0].r);
+  const firstPage=await listCases(a);assert.equal(firstPage.state,'available');assert.equal(firstPage.accountId,a);assert.equal(firstPage.rows.length,20);assert.equal(firstPage.more,true);
+  const cursor=firstPage.rows.at(-1),olderCases=await listCases(a,false,cursor.createdAt,cursor.caseId);
+  assert.equal(olderCases.rows.length,9);assert.equal(olderCases.more,false);
+  assert.equal(new Set([...firstPage.rows,...olderCases.rows].map(x=>x.caseId)).size,29);
+  assert.doesNotMatch(JSON.stringify(firstPage),/message|clientRequestId|actorId/);
+  assert.equal((await listCases(b)).rows.length,1);
+  assert.deepEqual(await listCases(staff,true),{state:'available',accountId:staff,rows:[],more:false});
+  assert.deepEqual(await listCases(a,false,cursor.createdAt,null),{state:'invalid_request'});
+  const oldId=olderCases.rows.at(-1).caseId;
+  assert.deepEqual(await thread(a,false,oldId),{state:'available',accountId:a,caseId:oldId,topic:'other',createdAt:olderCases.rows.at(-1).createdAt,caseVersion:0,caseStatus:'received',initialMessage:note,events:[],more:false});
+  // Build a long, valid immutable conversation as the disposable fixture
+  // owner; quota tests above use real authenticated RPC calls.
+  let previous=null,prevStatus=null;
+  for(let generation=1;generation<=23;generation++){
+   const status=generation%2===1?'acknowledged':'customer_replied';
+   const added=await row('insert into vetit_support_intake.case_events(case_id,generation,previous_event_id,previous_status,status,actor_id,message) values($1,$2,$3,$4,$5,$6,$7) returning event_id',[oldId,generation,previous,prevStatus,status,generation%2===1?staff:a,'Synthetic conversation '+generation]);
+   previous=added.event_id;prevStatus=status;
+  }
+  const conversation=await thread(a,false,oldId);assert.equal(conversation.caseVersion,23);assert.equal(conversation.caseStatus,'acknowledged');assert.equal(conversation.events.length,20);assert.equal(conversation.events[0].version,23);assert.equal(conversation.events.at(-1).version,4);assert.equal(conversation.more,true);
+  assert.equal(conversation.initialMessage,note);assert.equal(conversation.events[0].message,'Synthetic conversation 23');
+  const olderThread=await thread(a,false,oldId,4);assert.deepEqual(olderThread.events.map(x=>x.version),[3,2,1]);assert.equal(olderThread.more,false);
+  assert.doesNotMatch(JSON.stringify(conversation),new RegExp(staff+'|'+previous+'|actorId|eventId|clientRequestId'));
+  assert.deepEqual(await thread(b,false,oldId),{state:'not_found'});
+  assert.deepEqual(await thread(staff,true,oldId),{state:'not_found'});
+  assert.deepEqual(await thread(a,false,oldId,null,true),{state:'restricted'});
+  assert.deepEqual(await thread(staff,true,oldId,null,true),conversation);
+  assert.deepEqual(await thread(a,false,oldId,1),{state:'invalid_request'});
+  assert.deepEqual(await thread(a,false,oldId,24),{state:'invalid_request'});
+  await assert.rejects(as('anon',a,false,c=>c.query('select public.vetit_my_support_case_page()')),e=>e.code==='42501');
+  await assert.rejects(as('authenticated',a,false,c=>c.query('select vetit_support_intake.read_case_thread($1,null,true)',[oldId])),e=>e.code==='42501');
+  assert.equal((await row('select state from public.synthetic_transactions where id=$1',[transaction])).state,'paid');
+  console.log('Support intake: concurrent idempotency, owner isolation, verified administrator queue, bounded submission/pagination, immutable concurrent staff/customer transitions, reopened active queue, follow-up quota, owner-only status, older case pagination and complete private conversation, and no Auth/commerce access passed.');
  }finally{await pool.end();}
 }

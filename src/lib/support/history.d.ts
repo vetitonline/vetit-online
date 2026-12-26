@@ -1,0 +1,14 @@
+import type {SupportCaseStatus,SupportTopic} from './intake.js';
+export type HistoryQuery={kind:'list';beforeAt:string|null;beforeId:string|null}|{kind:'case';caseId:string;beforeVersion:number|null};
+export type CaseSummary={caseId:string;topic:SupportTopic;createdAt:string;caseVersion:number;caseStatus:SupportCaseStatus};
+export type SupportHistoryPage={kind:'list';state:'available';accountId:string;rows:CaseSummary[];more:boolean};
+export type SupportThread={kind:'case';state:'available';accountId:string;initialMessage:string;events:{version:number;status:Exclude<SupportCaseStatus,'received'>;message:string;createdAt:string}[];more:boolean}&CaseSummary;
+export type SupportHistoryState={phase:'idle'|'loading'|'unavailable'}|{phase:'ready';page:SupportHistoryPage|SupportThread};
+export function parseSupportHistoryQuery(params:URLSearchParams):HistoryQuery;
+export function supportHistoryParams(query:HistoryQuery):URLSearchParams;
+export function normalizeSupportHistoryPage(v:unknown,actor:string,query:Extract<HistoryQuery,{kind:'list'}>):SupportHistoryPage;
+export function normalizeSupportThread(v:unknown,query:Extract<HistoryQuery,{kind:'case'}>,actor?:string):SupportThread;
+export function supportHistoryResponse(request:Request,auth:{state:'authenticated';user:{id:string}}|{state:'unavailable'|'unauthenticated'},enabled:boolean,invoke:(query:HistoryQuery)=>Promise<{data:unknown;error:unknown}>):Promise<Response>;
+export function requestSupportHistory(options:{baseUrl:string;expectedUserId:string;accessToken?:string;query:HistoryQuery;signal?:AbortSignal;fetchImpl?:typeof fetch}):Promise<SupportHistoryPage|SupportThread>;
+export function createSupportHistoryWorkspace(options:{baseUrl:string;getIdentity:(signal:AbortSignal)=>Promise<{userId:string;accessToken?:string}>;render:(state:SupportHistoryState)=>void;request?:typeof requestSupportHistory;timeoutMs?:number}):{list():Promise<void>;open(caseId:string):Promise<void>;older():Promise<void>;newest():Promise<void>;clear():void;dispose():void};
+export function supportEventAuthor(status:string,language:string,staff?:boolean):string;

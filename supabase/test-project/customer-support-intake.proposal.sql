@@ -220,8 +220,71 @@ alter function public.vetit_staff_update_support_case(uuid,uuid,text,text) owner
 revoke create on schema public from vetit_support_staff;
 revoke all on function public.vetit_staff_update_support_case(uuid,uuid,text,text) from public,anon,authenticated;
 grant execute on function public.vetit_staff_update_support_case(uuid,uuid,text,text) to authenticated;
+-- Bounded, private history separate from the write/intake path. Case pages
+-- expose only summary fields; full plain-text conversation requires exact case scope.
+create function public.vetit_my_support_case_page(p_before_at timestamptz default null,p_before_id uuid default null) returns jsonb
+language plpgsql stable security definer set search_path='' set row_security=on as $$
+declare result jsonb; more boolean;
+begin
+ if auth.uid() is null then return jsonb_build_object('state','restricted'); end if;
+ if (p_before_at is null)<>(p_before_id is null) then return jsonb_build_object('state','invalid_request'); end if;
+ with page as (
+  select c.case_id,c.topic,c.created_at from vetit_support_intake.cases c
+  where c.account_id=auth.uid() and (p_before_at is null or (c.created_at,c.case_id)<(p_before_at,p_before_id))
+  order by c.created_at desc,c.case_id desc limit 21
+ ), numbered as (select *,row_number() over(order by created_at desc,case_id desc) n from page)
+ select coalesce(jsonb_agg(jsonb_build_object('caseId',c.case_id,'topic',c.topic,'createdAt',c.created_at,
+   'caseVersion',coalesce(e.generation,0),'caseStatus',coalesce(e.status,'received'))
+   order by c.created_at desc,c.case_id desc) filter(where c.n<=20),'[]'::jsonb),count(*)>20 into result,more
+ from numbered c left join lateral (
+  select generation,status from vetit_support_intake.case_events where case_id=c.case_id order by generation desc limit 1
+ ) e on true;
+ return jsonb_build_object('state','available','accountId',auth.uid(),'rows',result,'more',more);
+end $$;
+-- Private invoker helper is only executable by the narrow reader/writer role.
+-- Public wrappers choose their respective fixed audience; no caller-supplied
+-- boolean can elevate a customer into the administrator view.
+create function vetit_support_intake.read_case_thread(p_case_id uuid,p_before_version integer,p_staff boolean) returns jsonb
+language plpgsql stable security invoker set search_path='' set row_security=on as $$
+declare c record; latest integer; current_status text; result jsonb; more boolean;
+begin
+ if auth.uid() is null or (p_staff and not coalesce(auth.jwt()->'app_metadata'->>'vetit_admin'='true',false)) then
+  return jsonb_build_object('state','restricted');
+ end if;
+ if p_case_id is null or (p_before_version is not null and p_before_version<=1) then return jsonb_build_object('state','invalid_request'); end if;
+ select x.case_id,x.account_id,x.topic,x.message,x.created_at into c from vetit_support_intake.cases x
+ where x.case_id=p_case_id and (p_staff or x.account_id=auth.uid());
+ if not found then return jsonb_build_object('state','not_found'); end if;
+ select generation,status into latest,current_status from vetit_support_intake.case_events e where e.case_id=p_case_id order by generation desc limit 1;
+ if not found then latest:=0;current_status:='received';end if;
+ if p_before_version is not null and p_before_version>latest then return jsonb_build_object('state','invalid_request'); end if;
+ with page as (
+  select generation,status,message,created_at from vetit_support_intake.case_events e
+  where e.case_id=p_case_id and (p_before_version is null or generation<p_before_version)
+  order by generation desc limit 21
+ ), numbered as (select *,row_number() over(order by generation desc) n from page)
+ select coalesce(jsonb_agg(jsonb_build_object('version',generation,'status',status,'message',message,'createdAt',created_at)
+  order by generation desc) filter(where n<=20),'[]'::jsonb),count(*)>20 into result,more from numbered;
+ return jsonb_build_object('state','available','accountId',c.account_id,'caseId',c.case_id,'topic',c.topic,'createdAt',c.created_at,
+  'caseVersion',latest,'caseStatus',current_status,'initialMessage',c.message,'events',result,'more',more);
+end $$;
+revoke all on function vetit_support_intake.read_case_thread(uuid,integer,boolean) from public,anon,authenticated;
+grant execute on function vetit_support_intake.read_case_thread(uuid,integer,boolean) to vetit_support_writer;
+create function public.vetit_my_support_case_thread(p_case_id uuid,p_before_version integer default null) returns jsonb
+language sql stable security definer set search_path='' set row_security=on as $$
+ select vetit_support_intake.read_case_thread(p_case_id,p_before_version,false)
+$$;
+create function public.vetit_admin_support_case_thread(p_case_id uuid,p_before_version integer default null) returns jsonb
+language sql stable security definer set search_path='' set row_security=on as $$
+ select vetit_support_intake.read_case_thread(p_case_id,p_before_version,true)
+$$;
 grant create on schema public to vetit_support_writer;
 alter function public.vetit_my_support_cases() owner to vetit_support_writer;
+alter function public.vetit_my_support_case_page(timestamptz,uuid) owner to vetit_support_writer;
+alter function public.vetit_my_support_case_thread(uuid,integer) owner to vetit_support_writer;
+alter function public.vetit_admin_support_case_thread(uuid,integer) owner to vetit_support_writer;
+revoke all on function public.vetit_my_support_case_page(timestamptz,uuid),public.vetit_my_support_case_thread(uuid,integer),public.vetit_admin_support_case_thread(uuid,integer) from public,anon,authenticated;
+grant execute on function public.vetit_my_support_case_page(timestamptz,uuid),public.vetit_my_support_case_thread(uuid,integer),public.vetit_admin_support_case_thread(uuid,integer) to authenticated;
 alter function public.vetit_submit_support_case(uuid,text,text) owner to vetit_support_writer;
 alter function public.vetit_admin_support_queue(timestamptz,uuid,text) owner to vetit_support_writer;
 revoke create on schema public from vetit_support_writer;

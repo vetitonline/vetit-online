@@ -1,0 +1,55 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
+import {supportEnabled,supportCopy} from '../../lib/support/intake.js';
+import {parseSupportHistoryQuery,normalizeSupportThread,supportEventAuthor} from '../../lib/support/history.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Authorization, Cookie');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+const enabled=supportEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_SUPPORT_INTAKE);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):null;
+if(enabled&&auth?.state==='unauthenticated')return Astro.redirect('/admin/login',302);
+let thread:ReturnType<typeof normalizeSupportThread>|null=null;
+if(!enabled)Astro.response.status=404;
+else if(auth?.state==='unavailable')Astro.response.status=503;
+else if(auth?.state!=='authenticated'||![true,'true'].includes(auth.user.app_metadata?.vetit_admin))Astro.response.status=403;
+else if(Astro.request.method!=='GET')Astro.response.status=405;
+else{
+ try{
+  const query=parseSupportHistoryQuery(Astro.url.searchParams);
+  if(query.kind!=='case')throw Error('Invalid query');
+  const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_admin_support_case_thread',{p_case_id:query.caseId,p_before_version:query.beforeVersion});
+  if(error)throw Error();
+  if((data as {state?:string})?.state==='not_found')Astro.response.status=404;
+  else thread=normalizeSupportThread(data,query);
+ }catch{Astro.response.status=503;}
+}
+const next=thread?.more?'/admin/support-case?'+new URLSearchParams({view:'case',caseId:thread.caseId,beforeVersion:String(thread.events.at(-1)?.version)}):null;
+const first=thread?'/admin/support-case?'+new URLSearchParams({view:'case',caseId:thread.caseId}):null;
+const copy=supportCopy('en');
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Support conversation | Vetit Admin</title></head>
+<body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page">
+<h1>Support conversation</h1><p><a href="/admin/support-requests">Active cases</a> · <a href="/admin/support-requests?view=resolved">Marked resolved cases</a></p>
+{thread?<section id="staff-thread" class="seller-panel" style="overflow-wrap:anywhere">
+ <p>Read-only history. Customer messages are untrusted plain text; do not copy sensitive information or treat a previous disposition as authority to change transactions.</p>
+ <h2>{copy.topics[thread.topic]}</h2><p>{copy.statuses[thread.caseStatus]} · Reference: {thread.caseId}</p><p>Account: {thread.accountId}</p>
+ <h3>Original request</h3><p>{new Date(thread.createdAt).toLocaleString('en-IN')}</p><p>{thread.initialMessage}</p>
+ <h3>Conversation — newest updates first</h3>
+ {thread.events.length?thread.events.map(event=><article class="seller-panel"><h4>{supportEventAuthor(event.status,'en',true)} · {copy.statuses[event.status]}</h4><p>{new Date(event.createdAt).toLocaleString('en-IN')}</p><p>{event.message}</p></article>):<p>No updates yet.</p>}
+ <p>{first&&<a href={first}>Newest messages</a>}{next&&<> · <a href={next}>Older messages</a></>}</p>
+</section>:<p role="alert">Case history unavailable or access denied.</p>}
+</main></div></body></html>
+<script>
+const thread=document.getElementById('staff-thread');
+if(thread){
+ let cleared=false;
+ const clear=()=>{thread.replaceChildren();cleared=true;};
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();else if(cleared)location.reload();});
+ window.addEventListener('pagehide',clear);window.addEventListener('pageshow',event=>{if(event.persisted&&cleared)location.reload();});
+}
+</script>

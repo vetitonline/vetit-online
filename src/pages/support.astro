@@ -18,6 +18,7 @@ const copy=supportCopy('en');
 {enabled?<><h1>{copy.title}</h1><p>{copy.notice}</p><p>A request records an issue for review only. It does not cancel purchases, change appointments, provide veterinary advice or trigger refunds. Staff updates appear in your recent requests. Choose an eligible existing case to reply or reopen it. A marked resolution records a staff decision, not proof of a refund or other transaction.</p>
 {auth?.state==='authenticated'?<section id="support-workspace">
  <p id="support-status" role="status" aria-live="polite">{copy.loading}</p>
+ <p><a href="/support/history">View all support cases and conversations</a></p>
  <ul id="support-history" aria-label="Recent requests"></ul>
  <form id="support-form" hidden>
   <label for="support-topic">New topic or existing case</label><select id="support-topic" required><option value="">Choose a topic</option>{SUPPORT_TOPICS.map(t=><option value={t}>{copy.topics[t]}</option>)}</select>

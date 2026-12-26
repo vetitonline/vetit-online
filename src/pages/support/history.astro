@@ -1,0 +1,64 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {supportEnabled} from '../../lib/support/intake.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+const enabled=supportEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_SUPPORT_INTAKE);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):null;
+if(!enabled)Astro.response.status=404;
+else if(auth?.state==='unavailable')Astro.response.status=503;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Support history | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader/><main class="support-history">
+{enabled?<><h1>Support case history</h1><p><a href="/support">Back to support requests</a></p>
+{auth?.state==='authenticated'?<section id="history-workspace">
+ <p id="history-status" role="status" aria-live="polite">Checking support history…</p>
+ <div id="history-content"></div>
+ <div class="history-actions"><button type="button" id="history-list" class="button button-secondary">All cases</button><button type="button" id="history-newest" class="button button-secondary" hidden>Newest messages</button><button type="button" id="history-older" class="button button-secondary" hidden>Older records</button></div>
+</section>:auth?.state==='unavailable'?<p role="alert">Account verification is unavailable.</p>:<p><a href="/login?next=%2Fsupport%2Fhistory" class="button button-primary">Sign in to view your case history</a></p>}
+</>:<><h1>Page not available</h1><p>This feature is not enabled in this environment.</p></>}
+</main></div></body></html>
+<style>.support-history{max-width:46rem;margin:2rem auto;padding:0 1rem 2rem;line-height:1.6;overflow-wrap:anywhere}.history-actions{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem}.support-history [hidden]{display:none!important}.support-history :focus-visible{outline:2px solid #6339a8;outline-offset:3px}</style>
+<script>
+import {supportCopy} from '../../lib/support/intake.js';
+import {createSupportHistoryWorkspace,supportEventAuthor,type SupportHistoryState} from '../../lib/support/history.js';
+const workspace=document.getElementById('history-workspace');
+if(workspace){
+ const status=document.getElementById('history-status')!,content=document.getElementById('history-content')!,list=document.getElementById('history-list') as HTMLButtonElement,newest=document.getElementById('history-newest') as HTMLButtonElement,older=document.getElementById('history-older') as HTMLButtonElement;
+ const copy=supportCopy('en');
+ const add=(tag:string,value:string,parent:HTMLElement=content)=>{const node=document.createElement(tag);node.textContent=value;parent.append(node);return node;};
+ const date=(v:string)=>new Date(v).toLocaleString('en-IN');
+ const render=(state:SupportHistoryState)=>{
+  content.replaceChildren();older.hidden=true;newest.hidden=true;list.disabled=state.phase==='loading';
+  status.textContent=state.phase==='loading'?'Checking support history…':state.phase==='unavailable'?'History unavailable. Select All cases to try again.':'';
+  if(state.phase!=='ready')return;
+  const page=state.page;older.hidden=!page.more;
+  if(page.kind==='list'){
+   status.textContent=page.rows.length?'Support cases — newest first':'No cases on this page.';
+   for(const row of page.rows){const card=document.createElement('section');card.className='seller-panel';content.append(card);add('h2',copy.topics[row.topic],card);add('p',copy.statuses[row.caseStatus]+' · '+date(row.createdAt),card);add('p',row.caseId,card);
+    const button=add('button','View case conversation',card) as HTMLButtonElement;button.type='button';button.className='button button-secondary';button.setAttribute('aria-label','View conversation for '+row.caseId);button.addEventListener('click',()=>void host.open(row.caseId));
+   }
+  }else{
+   status.textContent='Case conversation — newest updates first';newest.hidden=false;
+   older.textContent='Older messages';add('h2',copy.topics[page.topic]);add('p',copy.statuses[page.caseStatus]+' · '+page.caseId);add('h3','Original request');add('p',date(page.createdAt));add('p',page.initialMessage);
+   add('h3','Conversation');
+   if(!page.events.length)add('p','No updates yet.');
+   for(const event of page.events){const card=document.createElement('section');card.className='seller-panel';content.append(card);add('h4',supportEventAuthor(event.status,'en')+' · '+copy.statuses[event.status],card);add('p',date(event.createdAt),card);add('p',event.message,card);}
+  }
+  if(page.kind==='list')older.textContent='Older cases';
+ };
+ const host=createSupportHistoryWorkspace({baseUrl:location.origin,render,getIdentity:async signal=>{
+  const response=await fetch('/api/moderation-session',{credentials:'same-origin',redirect:'error',cache:'no-store',signal});
+  if(!response.ok||response.redirected)throw Error('Session unavailable');
+  const body=await response.json();if(body?.apiVersion!==1||body.state!=='available'||typeof body.userId!=='string')throw Error('Session unavailable');return{userId:body.userId};
+ }});
+ list.addEventListener('click',()=>void host.list());newest.addEventListener('click',()=>void host.newest());older.addEventListener('click',()=>void host.older());
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)host.clear();else void host.list();});window.addEventListener('pagehide',()=>host.clear());
+ window.addEventListener('pageshow',event=>{if(event.persisted&&!document.hidden)void host.list();});if(!document.hidden)void host.list();
+}
+</script>
