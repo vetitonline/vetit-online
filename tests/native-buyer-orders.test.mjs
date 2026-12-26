@@ -58,3 +58,12 @@ for(const OS of ['ios','android'])test('buy again opens only the prior public pr
  const action=ui.button('Buy again');assert.ok(action);action.props.onPress();assert.deepEqual(opens,[{listingId:other,variantId:id}]);
  s.change(other);action.props.onPress();assert.equal(opens.length,1);ui.render();assert.equal(ui.button('Buy again'),undefined);ui.unmount();
 });
+
+test('native order detail offers both individual and complete-order review, and omits whole order for truncated history',async()=>{
+ const s=session(),line={id,listing_id:other,product_variant_id:id,title_snapshot:'Old product',quantity:4,unit_price_minor:2500,currency_code:'INR'};
+ let truncated=false;const read=async input=>input.orderId?{order,items:[line],fulfilments:[],truncated}:history;
+ const ui=mountNativeComponent('NativeBuyerOrders.tsx','NativeBuyerOrders',{...options,session:s,language:'en',onBuyAgain:()=>{},onAddWholeOrder:()=>true},{'./buyer-orders.js':{createNativeBuyerOrders:input=>createNativeBuyerOrders({...input,read})}});
+ await drainNativeTasks();ui.render();ui.button('View order').props.onPress();await drainNativeTasks();ui.render();
+ assert.ok(ui.button('Buy again'));const panel=ui.nodes().find(n=>n.type==='NativeRepeatBasket');assert.ok(panel);assert.deepEqual(panel.props.lines,[{listingId:other,variantId:id,quantity:4}]);assert.equal(panel.props.actorId,id);
+ truncated=true;ui.button('Refresh').props.onPress();await drainNativeTasks();ui.render();assert.equal(ui.nodes().find(n=>n.type==='NativeRepeatBasket'),undefined);assert.ok(ui.button('Buy again'));ui.unmount();
+});

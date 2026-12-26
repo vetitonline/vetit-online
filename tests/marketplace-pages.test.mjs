@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import {createRepeatBasketReview} from '../src/lib/buyer/order-repeat-basket.js';
 import {createWebBuyerOrders} from '../src/lib/buyer/order-workspace.js';
 import {requestBuyerOrders} from '../src/lib/buyer/orders-client.js';
 import {createReturnIntake} from '../src/lib/buyer/return-intake.js';
@@ -32,8 +33,8 @@ async function mount(file,dependencies,query='',saved='[]') {
   const events={};
   const document={documentElement:{lang:'en'},hidden:false,getElementById:id=>elements.get(id),createElement:tag=>new Element(tag),addEventListener(name,callback){events[name]=callback;}};const url=new URL('http://localhost:4321/'+file.split('/').at(-1).replace('.astro','')+query);
   const location={href:url.href,origin:url.origin,pathname:url.pathname,search:url.search};
-  const dispatched=[];
-  const window={setTimeout,clearTimeout,dispatchEvent(event){dispatched.push(event);return true;},addEventListener(name,callback){events[name]=callback;}};
+  const dispatched=[];let cartStorage=saved;const storage={getItem(){return cartStorage;},setItem(_key,value){cartStorage=value;}};
+  const window={localStorage:storage,setTimeout,clearTimeout,dispatchEvent(event){dispatched.push(event);return true;},addEventListener(name,callback){events[name]=callback;}};
   // Resolve the actual script imports instead of stripping them. A newly
   // added renderer helper must run here just as it does in the browser;
   // replace only the explicitly injected network/session dependencies.
@@ -48,10 +49,10 @@ async function mount(file,dependencies,query='',saved='[]') {
     modules.set(specifier,Object.fromEntries(Object.entries(module).map(([name,value])=>[name,Object.hasOwn(dependencies,name)?dependencies[name]:value])));
   }
   const code=ts.transpileModule(script,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
-  vm.runInNewContext(code,{require:specifier=>{assert.ok(modules.has(specifier),'Unresolved page script import: '+specifier);return modules.get(specifier);},exports:{},document,window,location,history:{replaceState(_state,_title,url){location.href=url.href;location.search=url.search;}},localStorage:{getItem(){return saved;}},URL,URLSearchParams,AbortController,CustomEvent,Intl,Date,console},{filename:file});
+  vm.runInNewContext(code,{require:specifier=>{assert.ok(modules.has(specifier),'Unresolved page script import: '+specifier);return modules.get(specifier);},exports:{},document,window,location,history:{replaceState(_state,_title,url){location.href=url.href;location.search=url.search;}},localStorage:storage,URL,URLSearchParams,AbortController,CustomEvent,Intl,Date,console},{filename:file});
   const flush=async()=>{await new Promise(setImmediate);await new Promise(setImmediate);};
   await flush();
-  return {elements,document,events,flush,dispatched};
+  return {elements,document,events,flush,dispatched,storage};
 }
 function orderDependencies(fetchImpl,savedLanguage='en'){return{createWebBuyerOrders:options=>createWebBuyerOrders({...options,getIdentity:async()=>({userId:id}),read:input=>requestBuyerOrders({...input,baseUrl:'http://localhost:4321',fetchImpl})}),workspaceCopy,orderStatusLabel,formatWorkspaceMoney,recordedPaymentCopy,languagePreference,readBrowserLanguage:()=>readBrowserLanguage({getItem:()=>savedLanguage})};}
 test('actual order-page script renders list, switches language without refetch and builds safe detail links',async()=>{
@@ -96,6 +97,21 @@ test('actual web buy-again link contains only the public listing and option and 
  page.document.hidden=true;page.events.visibilitychange();assert.equal(links().length,0);
  const pending=await mount('src/pages/orders.astro',orderDependencies(async()=>Response.json({...detail,order:{...order,order_status:'pending'}})), '?orderId='+id);
  assert.equal(walk(pending.elements.get('orders-content')).filter(n=>n.tagName==='A').length,0);
+});
+test('actual whole-order web review quotes all previous quantities, adds once after confirmation and preserves the cart',async()=>{
+ const listing='10000000-0000-4000-8000-000000000012',variant='10000000-0000-4000-8000-000000000013',item='10000000-0000-4000-8000-000000000014';
+ const line={id:item,listing_id:listing,business_id:id,product_variant_id:variant,title_snapshot:'Old price snapshot',quantity:2,unit_price_minor:12550,currency_code:'INR'};
+ const detail={apiVersion:1,state:'available',order,items:[line],fulfilments:[],truncated:false};
+ const original=[{id:listing,variantId:variant,title:'Original product',quantity:1,pricePaise:10}];let quotes=0;
+ const dependencies={...orderDependencies(async()=>Response.json(detail)),createRepeatBasketReview:options=>createRepeatBasketReview({...options,getIdentity:async()=>({userId:id}),request:async(input,auth)=>{quotes++;assert.equal(auth.expectedUserId,id);assert.deepEqual(input,[{listingId:listing,variantId:variant,quantity:2}]);return {apiVersion:1,state:'quote_only',marketCode:'IN',currencyCode:'INR',checkoutEnabled:false,deliveryMinor:null,feesMinor:null,totalMinor:null,subtotalMinor:600,lines:[{...input[0],title:'Fresh current product',category:'Food',sellerName:'Shop',variantLabel:'Current option',unitAmountMinor:300,lineAmountMinor:600,currencyCode:'INR',stockAvailability:'available'}]};}})};
+ const page=await mount('src/pages/orders.astro',dependencies,'?orderId='+id,JSON.stringify(original));
+ const content=page.elements.get('orders-content'),walk=node=>[node,...node.children.flatMap(walk)],button=label=>walk(content).find(n=>n.tagName==='BUTTON'&&n.textContent===label);
+ assert.ok(button('Review whole order'));assert.equal(button('Add whole order to cart'),undefined);assert.equal(quotes,0);
+ await button('Review whole order').emit('click');await page.flush();assert.equal(quotes,1);assert.match(content.textContent,/Fresh current product/);assert.deepEqual(JSON.parse(page.storage.getItem()),original);
+ const confirm=button('Add whole order to cart');assert.ok(confirm);await confirm.emit('click');await page.flush();assert.match(content.textContent,/All reviewed items were added/);
+ const rows=JSON.parse(page.storage.getItem());assert.equal(rows.length,1);assert.equal(rows[0].quantity,3);assert.equal(rows[0].pricePaise,300);
+ await confirm.emit('click');await page.flush();assert.deepEqual(JSON.parse(page.storage.getItem()),rows);
+ page.document.hidden=true;page.events.visibilitychange();assert.doesNotMatch(content.textContent,/Fresh current product/);
 });
 test('actual web order detail requires explicit cancellation confirmation and renders readback',async()=>{
  const detail={apiVersion:1,state:'available',order,items:[],fulfilments:[],truncated:false,cancellation:{state:'eligible',orderId:id}};

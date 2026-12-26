@@ -77,6 +77,7 @@ export function createWebBuyerOrders({getIdentity,read=requestBuyerOrders,render
   workspace=make();
   return{
     load:options=>disposed?Promise.resolve():workspace.load(options),
+    owner:()=>disposed?null:principal,
     clear(){if(disposed)return;epoch++;principal=null;workspace.dispose();workspace=make();render(blank());},
     dispose(){disposed=true;epoch++;principal=null;workspace.dispose();}
   };

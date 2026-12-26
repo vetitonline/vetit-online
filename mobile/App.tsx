@@ -9,6 +9,8 @@ import type {ModerationWorkspaceProps} from './src/ModerationWorkspace';
 import type {NativeModerationProps} from './src/NativeModeration';
 import {NativeLanguagePreference} from './src/NativeLanguagePreference';
 import {useDeviceLanguage} from './src/use-device-language';
+import {mergeNativeRepeatBasket} from '../src/lib/buyer/order-repeat-basket.js';
+import type {CheckoutQuoteResponse} from '../src/lib/commerce/checkout-quote.js';
 import {repeatOption,repeatCopy,repeatOptionMessage,type RepeatTarget} from '../src/lib/buyer/order-repeat.js';
 import {nativeRemindersEnabled} from '../src/lib/buyer/animal-reminders.js';
 import {nativeAnimalProfilesEnabled} from '../src/lib/buyer/animal-profiles.js';
@@ -190,6 +192,8 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const [bookingService,setBookingService]=useState<string|null>(null);
   const [availability, setAvailability] = useState<Record<string, AvailabilityState>>({});
   const [cart, setCart] = useState<CartLine[]>([]);
+  const currentCart=useRef(cart);currentCart.current=cart;
+  const addWholeOrder=(quote:CheckoutQuoteResponse)=>{const next=mergeNativeRepeatBasket(currentCart.current,quote);if(!next)return false;currentCart.current=next;setCart(next);setCartMessage('');return true;};
   const [catalog, setCatalog] = useState<LoadState>({ loading: true, data: null, error: null });
   const [detail, setDetail] = useState<LoadState & {key?:string}>({ loading: false, data: null, error: null });
   const [webHandoff,setWebHandoff]=useState<{path:string;failed:boolean;secureRequired?:boolean}|null>(null);
@@ -529,7 +533,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
       {detailKey ? detail.key!==detailKey||detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} buyAgain={buyAgain} language={language} onBack={() => setDetailKey(null)} onAdd={variantId => addToCart(selectedProduct,variantId)} onCategory={() => browseProductCategory(selectedProduct)} onFavourite={FAVOURITES?()=>{setFavouriteTarget({kind:'product',targetId:selectedProduct.id});setDetailKey(null);setAccountScreen('favourites');setTab('account');}:undefined} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
         : tab === 'home' ? renderHome() : tab === 'shop' ? renderShop() : tab === 'cart' ? renderCart() : tab === 'services' ? renderServices()
         : <NativeAccount screen={accountScreen} onNavigate={next => { setWebHandoff(null); setFavouriteTarget(null); setAccountScreen(next); }}
-          native={nativeModeration} moderation={moderation} apiOrigin={API_BASE_URL} webOrigin={WEB_BASE_URL} testBuildRevision={TEST_BUILD_REVISION} legalPreview={LEGAL_PREVIEW} deletionIntake={DELETION_INTAKE} supportIntake={SUPPORT_INTAKE} community={COMMUNITY} animals={ANIMALS} animalReminders={ANIMAL_REMINDERS} reviews={REVIEWS} favourites={FAVOURITES} favouriteTarget={favouriteTarget} onBuyAgain={target=>{setFavouriteTarget(null);setAccountScreen(null);setProviderDetail(null);setTab('shop');setBuyAgain(target);setRawDetailKey(target.listingId);setDetail({key:target.listingId,loading:true,data:null,error:null});}} onOpenFavourite={target=>{setFavouriteTarget(null);setAccountScreen(null);if(target.kind==='product'){setProviderDetail(null);setTab('shop');setDetailKey(target.targetId);}else{setDetailKey(null);setTab('services');setProviderDetail(target.targetId);}}} orderNotifications={ORDER_NOTIFICATIONS} paymentNotifications={PAYMENT_NOTIFICATIONS}
+          native={nativeModeration} moderation={moderation} apiOrigin={API_BASE_URL} webOrigin={WEB_BASE_URL} testBuildRevision={TEST_BUILD_REVISION} legalPreview={LEGAL_PREVIEW} deletionIntake={DELETION_INTAKE} supportIntake={SUPPORT_INTAKE} community={COMMUNITY} animals={ANIMALS} animalReminders={ANIMAL_REMINDERS} reviews={REVIEWS} favourites={FAVOURITES} favouriteTarget={favouriteTarget} onAddWholeOrder={addWholeOrder} onBuyAgain={target=>{setFavouriteTarget(null);setAccountScreen(null);setProviderDetail(null);setTab('shop');setBuyAgain(target);setRawDetailKey(target.listingId);setDetail({key:target.listingId,loading:true,data:null,error:null});}} onOpenFavourite={target=>{setFavouriteTarget(null);setAccountScreen(null);if(target.kind==='product'){setProviderDetail(null);setTab('shop');setDetailKey(target.targetId);}else{setDetailKey(null);setTab('services');setProviderDetail(target.targetId);}}} orderNotifications={ORDER_NOTIFICATIONS} paymentNotifications={PAYMENT_NOTIFICATIONS}
           language={language} openWeb={path => void openWeb(path)} />}
     </ScrollView>
     <SafeAreaView edges={['bottom']} style={styles.tabBar}>{tabs.map((item) => <Pressable key={item.id} testID={`tab-${item.id}`} onPress={() => { setDetailKey(null); if(item.id==='account'){setAccountScreen(null);setFavouriteTarget(null);} setTab(item.id); }} style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: tab === item.id }}>

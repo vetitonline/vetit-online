@@ -19,6 +19,9 @@ const reviewPilot=reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.
   <button class="button button-primary" id="orders-more" type="button" hidden>Load more</button>
 </main></div>
 <script>
+  import {wholeOrderLines,createRepeatBasketReview,repeatBasketCopy,repeatBasketAllowed,addBrowserRepeatBasket} from '../lib/buyer/order-repeat-basket.js';
+  import {requestCheckoutQuote} from '../lib/commerce/quote-client.js';
+  import {stockReviewLabel} from '../lib/commerce/stock-review.js';
   import {repeatTarget,repeatHref,repeatCopy} from '../lib/buyer/order-repeat.js';
   import {reviewEvidenceHref} from '../lib/buyer/verified-reviews.js';
   import {returnCopy,returnReasons,returnReceiptMessage,createReturnIntake,type ReturnReason} from '../lib/buyer/return-intake.js';
@@ -39,6 +42,7 @@ const reviewPilot=reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.
   const id = new URLSearchParams(location.search).get('orderId') || undefined;
   let snapshot: OrderWorkspaceState;
   let returnHosts:ReturnType<typeof createReturnIntake>[]=[];
+  let repeatHost:ReturnType<typeof createRepeatBasketReview>|undefined;
   let cancellationHost:ReturnType<typeof createCancellationIntake>|undefined;
   const getIdentity=async(signal?:AbortSignal)=>{
     const response=await fetch('/api/moderation-session',{credentials:'same-origin',redirect:'error',cache:'no-store',signal});
@@ -50,6 +54,7 @@ const reviewPilot=reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.
   const money = (amount: number, currency: string) => formatWorkspaceMoney(amount, currency, language.value);
   function paragraph(parent: HTMLElement, value: string, tag = 'p') { const node = document.createElement(tag); node.textContent = value; parent.append(node); return node; }
   function render(state: OrderWorkspaceState) {
+    repeatHost?.dispose();repeatHost=undefined;
     cancellationHost?.dispose();cancellationHost=undefined;returnHosts.forEach(host=>host.dispose());returnHosts=[];
     snapshot = state;
     const copy = workspaceCopy(language.value);
@@ -80,6 +85,23 @@ const reviewPilot=reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.
     paragraph(content,copy.items,'h2');
     if (!items.length) paragraph(content,copy.noItems);
     items.forEach(item => { const card = paragraph(content,'','article'); card.className = 'seller-panel'; paragraph(card,item.title_snapshot,'h3'); paragraph(card,`${copy.qty}: ${item.quantity} × ${money(item.unit_price_minor,item.currency_code)} = ${money(item.quantity * item.unit_price_minor,item.currency_code)}`); const target=repeatTarget(order,item);if(target){const again=document.createElement('a');again.href=repeatHref(target)!;again.rel='noreferrer';again.textContent=repeatCopy(language.value).action;again.className='button button-secondary small-button';card.append(again);} if(content.dataset?.reviewPilot==='true'&&fulfilments.some(f=>f.status==='delivered'&&f.contents?.items.some(line=>line.orderItemId===item.id))){const review=document.createElement('a');review.href=reviewEvidenceHref('product',item.id);review.textContent='Check review eligibility';card.append(review);} });
+    const repeatLines=wholeOrderLines(state.detail),owner=workspace.owner();
+    if(repeatLines&&owner){
+      const c=repeatBasketCopy(language.value),panel=paragraph(content,'','section');panel.className='seller-panel';
+      paragraph(panel,c.heading,'h2');paragraph(panel,c.intro);
+      const review=document.createElement('button');review.type='button';review.className='button button-secondary';review.textContent=c.review;panel.append(review);
+      const result=paragraph(panel,'','div');result.setAttribute('aria-live','polite');
+      const host=createRepeatBasketReview({lines:repeatLines,actorId:owner,getIdentity,request:(lines,options)=>requestCheckoutQuote(lines,{...options,baseUrl:location.origin}),commit:quote=>addBrowserRepeatBasket(window.localStorage,quote),render:value=>{
+        result.replaceChildren();review.disabled=['loading','confirming','added'].includes(value.phase);
+        if(value.phase==='idle')return;
+        if(value.phase==='ready'){
+          for(const line of value.quote.lines){const row=paragraph(result,'','article');paragraph(row,line.title+(line.variantLabel?' · '+line.variantLabel:''),'h3');paragraph(row,line.quantity+' × '+money(line.unitAmountMinor,'INR')+' = '+money(line.lineAmountMinor,'INR'));paragraph(row,stockReviewLabel(line.stockAvailability,language.value));}
+          paragraph(result,c.subtotal+': '+money(value.quote.subtotalMinor,'INR'));
+          if(repeatBasketAllowed(value.quote)){const confirm=document.createElement('button');confirm.type='button';confirm.className='button button-primary';confirm.textContent=c.confirm;result.append(confirm);confirm.addEventListener('click',()=>void host.confirm());}
+          else paragraph(result,c.insufficient);
+        }else{paragraph(result,c[value.phase]);if(value.phase==='added'||value.phase==='cart_conflict'){const link=document.createElement('a');link.href='/cart';link.textContent=c.viewCart;result.append(link);}}
+      }});repeatHost=host;review.addEventListener('click',()=>void host.review());
+    }else if(items.some(item=>repeatTarget(order,item)))paragraph(content,repeatBasketCopy(language.value).unavailable);
     paragraph(content,copy.tracking,'h2');
     if (!fulfilments.length) paragraph(content,copy.noTracking);
     fulfilments.forEach(item => { const card = paragraph(content,'','article'); card.className = 'seller-panel'; paragraph(card,orderStatusLabel(item.status,language.value),'h3');
