@@ -66,7 +66,13 @@ export function normalizeAppointmentFinanceQueue(value,cursor={p_before_at:null,
   if((!r.refund&&!r.reviewRequired)||seen.has(r.bookingId)||previous&&(at>previous.at||at===previous.at&&r.bookingId>=previous.id))invalid();
   seen.add(r.bookingId);previous={at,id:r.bookingId};return {...r,requestedAt};
  });
- return {rows,more:value.more};
+ let inbox;
+ if(value.inbox!==undefined){
+  const v=value.inbox;
+  if(!v||!['awaiting','reviewRequired','exhausted','unlinked'].every(k=>minor(v[k]))||!Number.isSafeInteger(v.reviewRequired+v.exhausted)||v.unlinked>v.reviewRequired+v.exhausted)invalid();
+  inbox={awaiting:v.awaiting,reviewRequired:v.reviewRequired,exhausted:v.exhausted,unlinked:v.unlinked};
+ }
+ return {rows,more:value.more,...(inbox?{inbox}:{})};
 }
 const copy={
  en:{unavailable:'Payment review unavailable.',not_recorded:'No appointment payment record is available.',review_required:'Payment records require reconciliation.',pending:'Pending',authorized:'Authorized',captured:'Captured',failed:'Failed',refunded:'Refund recorded',cancelled:'Cancelled',record:'Recorded payment',review:'Cancellation payment action requires review.',proposed:'Proposed refund',providerProcessed:'Provider-reported refund processed',retained:'Proposed retained amount',void:'Authorization void requires review.',none:'No payment action requested.',disclaimer:'Recorded status only. This screen does not confirm a bank payment or refund.'},

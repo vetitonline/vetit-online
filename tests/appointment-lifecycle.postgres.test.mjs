@@ -362,6 +362,114 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
       await assert.rejects(()=>sql('set role vetit_appointment_finance_reader; select provider_refund_id from vetit_appointments.refund_observations;'));
     }finally{await pool.end();}
   });
+  if(fullMarketplace) await t.test('appointment event inbox commits signed intake, atomic evidence and notices, lease recovery and unknown-order review',async()=>{
+    const {createAppointmentCaptureRehearsal}=await import('../src/lib/payments/appointment-capture.server.js');
+    const {createAppointmentRefundRehearsal}=await import('../src/lib/payments/appointment-refund.server.js');
+    const {createAppointmentPaymentInbox}=await import('../src/lib/payments/appointment-payment-inbox.server.js');
+    const {projectAppointmentFinance,normalizeAppointmentFinanceQueue}=await import('../src/lib/services/appointment-finance.js');
+    const {createHmac}=await import('node:crypto'),{Pool}=await import('pg');
+    await sql(await readFile(new URL('../supabase/test-project/appointment-payment-inbox.proposal.sql',import.meta.url),'utf8'));
+    const pool=new Pool({connectionString:connection,max:5});
+    const configuration={environment:'test',accountId:'acc_InboxRehearsal',secret:'synthetic-inbox-rehearsal-secret'},scope={provider:'razorpay',environment:'test',accountId:configuration.accountId};
+    const payments=new Map(),refunds=new Map(),orders=new Map();let failPayment=false;
+    const lookup={
+     appointmentOrder:async(id,receipt)=>({...scope,id,receipt,status:'created',currency:'INR',amountMinor:25000,paidMinor:0,dueMinor:25000,attempts:0}),
+     payment:async id=>{if(failPayment)throw Error('synthetic temporary outage');return payments.get(id);},
+     refund:async(payment,id)=>refunds.get(id),appointmentOrderCandidate:async id=>orders.get(id)??null
+    };
+    const capture=createAppointmentCaptureRehearsal({enabled:true,databaseMode:'disposable-test',configuration,pool,lookup});
+    const refund=createAppointmentRefundRehearsal({enabled:true,databaseMode:'disposable-test',configuration,reviewerPool:pool,workerPool:pool,lookup});
+    const inbox=createAppointmentPaymentInbox({enabled:true,databaseMode:'disposable-test',configuration,intakePool:pool,workerPool:pool,lookup});
+    function signed(event,entity,eventId){
+      const rawBody=Buffer.from(JSON.stringify({entity:'event',account_id:scope.accountId,event,created_at:1760000002,payload:{[entity.entity]:{entity}}}));
+      return {rawBody,signature:createHmac('sha256',configuration.secret).update(rawBody).digest('hex'),eventId};
+    }
+    async function setup(name,bound=true){
+      const s=await slot(),b=await command(alice,{action:'book',slotId:s.id});
+      const orderId='order_Inbox'+name,paymentId='pay_Inbox'+name;
+      const prepared=await capture.prepare({bookingId:b.bookingId,customerId:alice,revision:1});assert.equal(prepared.state,'prepared');
+      if(bound)assert.equal((await capture.bind({intentId:prepared.intentId,providerOrderId:orderId})).state,'bound');
+      payments.set(paymentId,{...scope,id:paymentId,orderId,currency:'INR',amountMinor:25000,amountRefundedMinor:0,status:'captured',captured:true});
+      orders.set(orderId,{...scope,id:orderId,receipt:prepared.receipt,currency:'INR',amountMinor:25000,paidMinor:25000,dueMinor:0,attempts:1,status:'paid'});
+      const delivery=signed('payment.captured',{entity:'payment',id:paymentId,order_id:orderId,status:'captured',captured:true,amount:25000,currency:'INR',email:'private@example.invalid'},'evt_Inbox'+name);
+      return {bookingId:b.bookingId,slotId:s.id,orderId,paymentId,intentId:prepared.intentId,delivery};
+    }
+    async function view(b){
+      const raw=JSON.parse(await sql(`set role authenticated; set request.jwt.claim.sub='${alice}'; select public.appointment_lifecycle_dashboard(null);`));
+      return projectAppointmentFinance(raw,raw.bookings.find(x=>x.id===b.bookingId));
+    }
+    async function notices(b,event){
+      return sql(`select count(*) from vetit_appointments.notifications where recipient_profile_id='${alice}' and event_type='${event}' and payload->>'bookingId'='${b.bookingId}';`);
+    }
+    try{
+      const paid=await setup('Paid');
+      const both=await Promise.all([inbox.accept(paid.delivery),inbox.accept(paid.delivery)]);
+      assert.deepEqual(both.map(x=>x.state).sort(),['duplicate','stored']);
+      assert.equal((await inbox.accept({...paid.delivery,eventId:'evt_InboxAlias'})).state,'duplicate');
+      const aliasConflict=signed('payment.captured',{entity:'payment',id:'pay_Conflicting',order_id:paid.orderId,status:'captured',captured:true,amount:25000,currency:'INR'},'evt_InboxAlias');
+      await assert.rejects(()=>inbox.accept(aliasConflict));
+      assert.equal(await sql(`select count(*) from vetit_appointments.payment_inbox where account_id='${scope.accountId}';`),'1');
+      assert.equal(await sql(`select count(*) from vetit_appointments.payment_inbox_deliveries where account_id='${scope.accountId}';`),'2');
+      assert.equal(await sql(`select count(*) from public.payments where booking_id='${paid.bookingId}';`),'0');
+      const work=await Promise.all([inbox.runOne(),inbox.runOne()]);
+      assert.deepEqual(work.map(x=>x.state).sort(),['idle','processed']);
+      assert.equal(await sql(`select count(*) from public.payments where booking_id='${paid.bookingId}';`),'1');
+      assert.equal(await notices(paid,'payment_recorded'),'1');
+      assert.equal(await sql(`select count(*) from vetit_appointments.notification_outbox o join vetit_appointments.notifications n on n.id=o.notification_id where n.event_type='payment_recorded' and n.payload->>'bookingId'='${paid.bookingId}' and o.status<>'disabled';`),'0');
+      assert.equal(await sql(`select status from public.bookings where id='${paid.bookingId}';`),'requested');
+      assert.equal((await inbox.accept(paid.delivery)).state,'duplicate');assert.equal((await inbox.runOne()).state,'idle');
+
+      await command(alice,{action:'cancel',bookingId:paid.bookingId});
+      const reservation=await refund.reserve({bookingId:paid.bookingId,revision:2,reviewerId:owner,amountMinor:25000});assert.equal(reservation.state,'reserved');
+      const refundId='rfnd_InboxPaid';refunds.set(refundId,{...scope,id:refundId,paymentId:paid.paymentId,currency:'INR',amountMinor:25000,status:'pending'});
+      assert.equal((await refund.bind({intentId:reservation.intentId,paymentId:paid.paymentId,providerRefundId:refundId})).state,'bound');
+      refunds.set(refundId,{...refunds.get(refundId),status:'processed'});payments.set(paid.paymentId,{...payments.get(paid.paymentId),amountRefundedMinor:25000,status:'refunded'});
+      const refundEvent=signed('refund.processed',{entity:'refund',id:refundId,payment_id:paid.paymentId,status:'processed',amount:25000,currency:'INR'},'evt_InboxRefund');
+      assert.equal((await inbox.accept(refundEvent)).state,'stored');assert.deepEqual(await inbox.runOne(),{state:'processed',outcome:'refund_recorded'});
+      assert.equal((await view(paid)).providerRefund.amountMinor,25000);assert.equal(await notices(paid,'refund_processed_recorded'),'1');
+      assert.equal(await sql(`select status from public.appointment_slots where id='${paid.slotId}';`),'available');
+      assert.equal((await inbox.accept(refundEvent)).state,'duplicate');assert.equal((await inbox.runOne()).state,'idle');
+
+      const unbound=await setup('Unbound',false);
+      await inbox.accept(unbound.delivery);assert.deepEqual(await inbox.runOne(),{state:'review_required',outcome:'unbound_intent'});
+      assert.equal((await view(unbound)).paymentState,'review_required');
+      assert.equal(await sql(`select count(*) from public.payments where booking_id='${unbound.bookingId}';`),'0');
+      assert.equal(await sql(`select count(*) from vetit_appointments.payment_bindings where intent_id='${unbound.intentId}';`),'0');
+      assert.equal(await notices(unbound,'payment_recorded'),'0');
+
+      const otherOrder='order_UnmatchedInbox',otherPay='pay_UnmatchedInbox';
+      payments.set(otherPay,{...scope,id:otherPay,orderId:otherOrder,currency:'INR',amountMinor:25000,amountRefundedMinor:0,status:'captured',captured:true});
+      const unmatched=signed('payment.captured',{entity:'payment',id:otherPay,order_id:otherOrder,status:'captured',captured:true,amount:25000,currency:'INR'},'evt_UnmatchedInbox');
+      await inbox.accept(unmatched);assert.deepEqual(await inbox.runOne(),{state:'review_required',outcome:'unknown_binding'});
+      assert.equal(await sql(`select (booking_id is null)::text from vetit_appointments.payment_inbox where first_event_id='evt_UnmatchedInbox';`),'true');
+
+      const transient=await setup('Transient');await inbox.accept(transient.delivery);
+      failPayment=true;assert.deepEqual(await inbox.runOne(),{state:'pending'});failPayment=false;
+      assert.equal(await sql(`select attempts||':'||work_state from vetit_appointments.payment_inbox where first_event_id='evt_InboxTransient';`),'1:pending');
+      await sql("update vetit_appointments.payment_inbox set available_at=clock_timestamp()-interval '1 second' where first_event_id='evt_InboxTransient';");
+      assert.deepEqual(await inbox.runOne(),{state:'processed',outcome:'capture_recorded'});assert.equal(await notices(transient,'payment_recorded'),'1');
+
+      // Expired final lease and stale token must never apply an event.
+      const abandoned=await setup('Abandoned');await inbox.accept(abandoned.delivery);
+      const lease=JSON.parse(await sql(`set role vetit_appointment_inbox_worker; select vetit_appointments.claim_payment_event('${scope.accountId}');`));
+      await sql(`update vetit_appointments.payment_inbox set attempts=8,lease_until=clock_timestamp()-interval '1 second' where body_digest='${lease.event.bodyDigest}';`);
+      await assert.rejects(()=>sql(`set role vetit_appointment_inbox_worker; select vetit_appointments.finish_payment_event('${scope.accountId}','${lease.event.bodyDigest}','${lease.token}',${lease.attempt},null,null,null);`));
+      assert.equal((await inbox.runOne()).state,'idle');
+      assert.equal(await sql(`select work_state||':'||outcome from vetit_appointments.payment_inbox where first_event_id='evt_InboxAbandoned';`),'exhausted:retry_exhausted');
+      assert.equal(await sql(`select count(*) from public.payments where booking_id='${abandoned.bookingId}';`),'0');
+      assert.equal((await view(abandoned)).paymentState,'review_required');
+
+      const raw=JSON.parse(await sql(`set role authenticated; set request.jwt.claim.sub='${alice}'; set request.jwt.claims='{"app_metadata":{"vetit_admin":true}}'; select public.vetit_admin_appointment_finance_queue(null,null);`));
+      const page=normalizeAppointmentFinanceQueue(raw);
+      assert.deepEqual(page.inbox,{awaiting:0,reviewRequired:2,exhausted:1,unlinked:1});
+      assert.equal(page.rows.find(x=>x.bookingId===unbound.bookingId)?.paymentState,'review_required');
+      assert.ok(!JSON.stringify(raw).includes('pay_UnmatchedInbox'));assert.ok(!JSON.stringify(raw).includes('private@example.invalid'));
+      for(const role of ['anon','authenticated','service_role','vetit_appointment_inbox_intake'])await assert.rejects(()=>sql(`set role ${role}; select vetit_appointments.claim_payment_event('${scope.accountId}');`));
+      await assert.rejects(()=>sql("set role vetit_appointment_inbox_worker; select vetit_appointments.store_payment_event('{}');"));
+      await assert.rejects(()=>sql('set role vetit_appointment_inbox_worker; select * from vetit_appointments.payment_inbox;'));
+      await assert.rejects(()=>sql('set role vetit_appointment_finance_reader; select payment_id from vetit_appointments.payment_inbox;'));
+    }finally{await pool.end();}
+  });
   await t.test('failed reschedule rolls back both allocations; successful move preserves identity and agreed price',async()=>{
     const original=await slot(), replacement=await slot(), busy=await slot();
     const {bookingId}=await command(alice,{action:'book',slotId:original.id}); await command(bob,{action:'book',slotId:busy.id});

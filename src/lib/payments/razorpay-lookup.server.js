@@ -61,6 +61,15 @@ export function createRazorpayTestLookup({enabled=false,environment,accountId,ke
   },
   // Appointment receipts cannot be used in product hold lookup/binding.
   // A trusted orchestrator supplies the exact already-observed Test order.
+  async appointmentOrderCandidate(orderId){
+   if(!id(orderId,'order'))fail('identifier');
+   const row=await read('/orders/'+orderId);
+   if(row?.entity!=='order'||row.id!==orderId)fail('order');
+   // A product receipt (or missing appointment receipt) is not an appointment
+   // binding. Never reconstruct an intent from unrelated provider metadata.
+   if(typeof row.receipt!=='string'||!/^va_[0-9a-f]{32}$/.test(row.receipt))return null;
+   return projectOrder(row,row.receipt);
+  },
   async appointmentOrder(orderId,receipt){
    if(!id(orderId,'order')||typeof receipt!=='string'||!/^va_[0-9a-f]{32}$/.test(receipt))fail('identifier');
    const verified=projectOrder(await read('/orders/'+orderId),receipt);
