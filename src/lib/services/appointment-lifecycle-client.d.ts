@@ -13,6 +13,7 @@ export type AppointmentDashboard = {
   policies: Array<{ service_listing_id: string; policy: AppointmentPolicy }>;
   payments: Array<{ booking_id: string; status: string; amount_minor: number; currency_code: string }>;
   refunds: Array<{ booking_id: string; status: string; refund_minor: number; proposed_retained_minor: number; charge_status: string; action: string }>;
+  finance?: unknown[];
   truncated: boolean;
 };
 type Options = { baseUrl?: string; businessId?: string; accessToken?: string; expectedUserId?: string; signal?: AbortSignal; fetchImpl?: typeof fetch };

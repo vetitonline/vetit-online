@@ -94,6 +94,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   .appointment-workspace [hidden] { display:none!important; }
 </style>
 <script>
+  import {projectAppointmentFinance,appointmentFinanceLines} from "../lib/services/appointment-finance.js";
   import { getAppointmentDashboard, getAppointmentPolicy, sendAppointmentCommand } from '../lib/services/appointment-lifecycle-client.js';
   import type { AppointmentDashboard, Booking } from '../lib/services/appointment-lifecycle-client.js';
   import { INITIAL_APPOINTMENT_POLICY, previewAppointmentCancellation, previewAppointmentReschedule, formatAppointmentAmount } from '../lib/services/appointment-lifecycle.js';
@@ -227,14 +228,14 @@ const returnPath = Astro.url.pathname + Astro.url.search;
     if(selectedBusiness&&data.actorId){try{providerRecords=projectProviderBookings(data,data.actorId,selectedBusiness);}catch{/* no provider actions on inconsistent scope */}}
     const bookings = el('bookings'); bookings.replaceChildren(); if (!data.bookings.length) text(bookings,'No booking history found.');
     data.bookings.forEach(b => { const c = card(bookings); text(c,`${date(b.requested_start)} – ${date(b.requested_end)} · ${b.status}`); text(c,`Booking ${b.id} · Agreed price ${formatAppointmentAmount(b.price_minor,b.currency_code)}`);
-      data.payments.filter(p => p.booking_id === b.id).forEach(p => text(c,`Payment: ${p.status} · ${formatAppointmentAmount(p.amount_minor,p.currency_code)}`));
-      data.refunds.filter(r => r.booking_id === b.id).forEach(r => text(c,`Payment action: ${r.action} · ${r.status} · Requested refund ${formatAppointmentAmount(r.refund_minor,b.currency_code)}. Proposed retained amount ${formatAppointmentAmount(r.proposed_retained_minor,b.currency_code)} · ${r.charge_status}; no cancellation charge collected.`));
+      const finance=projectAppointmentFinance(data,b);
+      appointmentFinanceLines(finance).forEach(line=>text(c,line));
       if (['requested','confirmed'].includes(b.status)) {
         if (selectedBusiness) { const row=providerRecords?.bookings.find(x=>x.id===b.id);if(row){for(const action of providerBookingActions(row))providerButton(c,{confirm:'Review confirmation',complete:'Review completion',cancel:'Review provider cancellation'}[action],action,b.id);} }
         else if (b.lifecycle_policy_snapshot) {
-          const capturedMinor = data.payments.filter(p => p.booking_id === b.id && p.status === 'captured').reduce((sum,p) => sum + p.amount_minor,0);
+          const capturedMinor = finance.paymentState==='captured'&&!finance.reviewRequired?finance.amountMinor??0:0;
           const preview = previewAppointmentCancellation({ policy:b.lifecycle_policy_snapshot, startsAt:b.requested_start, capturedMinor });
-          text(c,`Cancellation refund estimate: ${formatAppointmentAmount(preview.refundMinor,b.currency_code)}. The server checks final eligibility.`);
+          if(capturedMinor>0)text(c,`Cancellation refund estimate: ${formatAppointmentAmount(preview.refundMinor,b.currency_code)}. The server checks final eligibility.`);
           if(preview.allowed&&customerOfferRecords){try{prepareCustomerExitReview(customerOfferRecords,'cancel',b.id);exitButton(c,'Review cancellation','cancel',b.id);}catch{/* action unavailable */}}
           if (data.actorId&&b.appointment_slot_id&&previewAppointmentReschedule({ policy:b.lifecycle_policy_snapshot, startsAt:b.requested_start })) { const move = document.createElement('button'); move.type = 'button'; move.textContent = 'Find replacement times'; move.addEventListener('click',() => replacements(b)); c.append(move); }
         } else text(c,'This earlier booking has no structured policy. Contact the provider for changes.');

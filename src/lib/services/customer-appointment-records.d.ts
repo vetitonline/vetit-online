@@ -1,7 +1,7 @@
 import type {AppointmentPolicy} from './appointment-lifecycle.js';
 type Window={id:string;status:string;startsAt:string;endsAt:string};
 type Money={priceMinor:number;currency:string};
-export type CustomerBooking=Window & Money & {serviceId:string;slotId:string|null;revision:number;policy:AppointmentPolicy|null};
+export type CustomerBooking=Window & Money & {serviceId:string;slotId:string|null;revision:number;policy:AppointmentPolicy|null;finance?:import("./appointment-finance.js").AppointmentFinanceSummary};
 export type CustomerWaitlist=Window & {serviceId:string};
 export type CustomerOffer=Window & Money & {entryId:string;slotId:string;bookingId:string|null;expiresAt:string;policy:AppointmentPolicy};
 export type CustomerAppointmentData={bookings:CustomerBooking[];waitlist:CustomerWaitlist[];offers:CustomerOffer[];truncated:boolean};

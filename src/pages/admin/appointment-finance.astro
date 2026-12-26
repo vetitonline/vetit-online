@@ -1,0 +1,38 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
+import {appointmentFinanceEnabled,isAppointmentFinanceAdmin,appointmentFinanceCursor,normalizeAppointmentFinanceQueue,appointmentFinanceLines,type AppointmentFinanceQueue} from '../../lib/services/appointment-finance.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=appointmentFinanceEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_APPOINTMENT_FINANCE_REVIEW);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+let page:AppointmentFinanceQueue|null=null,problem='';
+if(!enabled){Astro.response.status=404;problem='Appointment payment review is not enabled.';}
+else if(Astro.request.method!=='GET'){Astro.response.status=405;problem='Method not allowed.';}
+else if(auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
+else if(auth.state==='unavailable'){Astro.response.status=503;problem='Administration is unavailable.';}
+else if(!isAppointmentFinanceAdmin(auth)){Astro.response.status=403;problem='Admin access required.';}
+else if(auth.state==='authenticated'){
+ try{
+  const cursor=appointmentFinanceCursor(Astro.url.searchParams);
+  const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_admin_appointment_finance_queue',cursor);
+  if(error)throw Error();
+  page=normalizeAppointmentFinanceQueue(data,cursor);
+ }catch{Astro.response.status=503;problem='Appointment payment review is unavailable. No payment action was taken.';}
+}
+const last=page?.rows.at(-1);
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Appointment payment review | Vetit Admin</title></head>
+<body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page">
+ <a href="/admin">Administration</a><h1>Appointment payment review</h1>
+ {problem?<p role="status">{problem}</p>:page&&<>
+ <p>Review cancelled appointment payment records. This read-only queue cannot collect charges, approve refunds, or confirm bank settlement.</p>
+ {page.rows.length===0?<p>No cancellation payment records found.</p>:page.rows.map(row=><article class="seller-panel"><h2>Booking {row.bookingId}</h2><p>Cancellation recorded: {new Date(row.requestedAt).toISOString()}</p>{appointmentFinanceLines(row).map(line=><p>{line}</p>)}</article>)}
+ {page.more&&last&&<a href={'/admin/appointment-finance?'+new URLSearchParams({beforeAt:last.requestedAt,beforeId:last.bookingId}).toString()}>Older records</a>}
+ </>}
+</main></div></body></html>

@@ -1,3 +1,4 @@
+import {projectAppointmentFinance} from './appointment-finance.js';
 import {appointmentId,normalizeAppointmentPolicy,previewAppointmentCancellation} from './appointment-lifecycle.js';
 import {parseAppointmentTimestamp,sameAppointmentInstant} from './appointment-slots.js';
 
@@ -16,7 +17,7 @@ export function projectCustomerAppointments(data,owner){
   // Historical bookings may not have lifecycle terms; they are visible but cannot be changed here.
   let policy=null;
   try{if(row.lifecycle_policy_snapshot)policy=normalizeAppointmentPolicy(row.lifecycle_policy_snapshot);}catch{/* read-only historical booking */}
-  return {id:bookingId,serviceId:id(row.service_listing_id),slotId:row.appointment_slot_id===null?null:id(row.appointment_slot_id),status:status(row.status),revision:row.lifecycle_revision,policy,...interval(row.requested_start,row.requested_end),...amount(row)};
+  return {id:bookingId,serviceId:id(row.service_listing_id),slotId:row.appointment_slot_id===null?null:id(row.appointment_slot_id),status:status(row.status),revision:row.lifecycle_revision,policy,finance:projectAppointmentFinance(data,row),...interval(row.requested_start,row.requested_end),...amount(row)};
  }));
  const waitlist=unique(list(data.waitlist).map(row=>({id:actor(row,owner),status:status(row.status),serviceId:id(row.service_listing_id),...interval(row.starts_at,row.ends_at)})));
  const offers=unique(list(data.offers).map(row=>{

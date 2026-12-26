@@ -52,7 +52,7 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
   assert.equal(await sql("select count(*) from information_schema.tables where table_schema in ('public','auth','vetit_appointments');"),'0','Refusing a nonempty database.');
   await sql(`create schema auth; create table auth.users(id uuid primary key, raw_user_meta_data jsonb default '{}', phone text);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
-    create function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;
+    create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb) $$;
     grant usage on schema auth to anon,authenticated,service_role;
     grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
   if (fullMarketplace) {
@@ -98,6 +98,7 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     }
   }
   if(!fullMarketplace) await sql(fixtures);
+  if(fullMarketplace) await sql(await readFile(new URL('../supabase/test-project/appointment-finance-review.proposal.sql',import.meta.url),'utf8'));
   if(fullMarketplace) await t.test('legacy terms remain unchanged, customers fail closed and provider cancellation preserves history',async()=>{
     const bookingId='60000000-0000-4000-8000-000000000001';
     assert.equal(await sql(`select cancellation_policy_snapshot || ':' || (lifecycle_policy_snapshot is null)::text from public.bookings where id='${bookingId}';`),'Legacy terms require provider review:true');
@@ -134,6 +135,48 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     assert.equal(await sql(`select status from public.payments where booking_id='${bookingId}';`),'captured');
     assert.equal(await sql(`select count(*) from vetit_appointments.events where booking_id='${bookingId}' and event_type='cancelled';`),'1');
     const replacement=await command(bob,{action:'book',slotId:s.id}); assert.notEqual(replacement.bookingId,bookingId);
+  });
+  if(fullMarketplace) await t.test('appointment finance rejects ambiguous records, preserves cancellation and restricts staff review',async()=>{
+    const dashboard=async actor=>JSON.parse(await sql(`set role authenticated; set request.jwt.claim.sub='${actor}'; select public.appointment_lifecycle_dashboard(null);`));
+    const queue=async (claims,args='null,null')=>JSON.parse(await sql(`set role authenticated; set request.jwt.claim.sub='${alice}'; set request.jwt.claims='${JSON.stringify(claims)}'; select public.vetit_admin_appointment_finance_queue(${args});`));
+    const created=[];
+    for(const records of [
+      [[alice,25000,'INR'],[alice,25000,'INR']],
+      [[bob,25000,'INR']],
+      [[alice,25000,'USD']],
+      [[alice,30000,'INR']],
+    ]){
+      const s=await slot(), {bookingId}=await command(alice,{action:'book',slotId:s.id});created.push(bookingId);
+      for(const [who,amount,currency] of records)await sql(`insert into public.payments(booking_id,customer_profile_id,provider,status,amount_minor,currency_code) values ('${bookingId}','${who}','disposable','captured',${amount},'${currency}');`);
+      await command(alice,{action:'cancel',bookingId});
+      assert.equal(await sql(`select status from public.appointment_slots where id='${s.id}';`),'available');
+      assert.equal(await sql(`select action||':'||status||':'||refund_minor from vetit_appointments.refund_requests where booking_id='${bookingId}';`),'review:review_required:0');
+      assert.equal(await sql(`select count(*) from public.payments where booking_id='${bookingId}' and status='captured';`),String(records.length));
+      const own=await dashboard(alice),finance=own.finance.find(r=>r.bookingId===bookingId);
+      assert.equal(finance.paymentState,'review_required');assert.equal(finance.amountMinor,null);assert.equal(finance.refund.requestedMinor,null);assert.equal(finance.reviewRequired,true);
+      assert.ok(!own.payments.some(r=>r.booking_id===bookingId));
+      assert.ok(!(await dashboard(bob)).finance.some(r=>r.bookingId===bookingId));
+    }
+    // Late-arriving capture cannot turn an earlier no-payment cancellation into settled funds.
+    const lateSlot=await slot(), {bookingId:late}=await command(alice,{action:'book',slotId:lateSlot.id});
+    await command(alice,{action:'cancel',bookingId:late});
+    await sql(`insert into public.payments(booking_id,customer_profile_id,provider,status,amount_minor,currency_code) values ('${late}','${alice}','disposable','captured',25000,'INR');`);
+    const lateRecord=(await dashboard(alice)).finance.find(r=>r.bookingId===late);
+    assert.equal(lateRecord.refund.action,'review');assert.equal(lateRecord.refund.requestedMinor,null);assert.equal(lateRecord.reviewRequired,true);
+    const scope={app_metadata:{vetit_admin:true}};
+    assert.equal((await queue({})).state,'restricted');
+    assert.equal((await queue({user_metadata:{vetit_admin:true}})).state,'restricted');
+    const page=await queue(scope);assert.equal(page.state,'available');
+    for(const id of created)assert.equal(page.rows.find(r=>r.bookingId===id)?.paymentState,'review_required');
+    const paid=page.rows.find(r=>r.paymentState==='captured'&&r.refund.action==='refund');
+    assert.equal(paid.refund.requestedMinor,25000);assert.equal(paid.refund.status,'review_required');
+    assert.ok(!JSON.stringify(page).includes('customer_profile_id'));assert.ok(!JSON.stringify(page).includes('provider_payment_reference'));
+    const last=page.rows.at(-1);
+    assert.equal((await queue(scope,`'${last.requestedAt}','${last.bookingId}'`)).rows.length,0);
+    assert.equal((await queue(scope,`null,'${last.bookingId}'`)).state,'invalid_request');
+    await assert.rejects(()=>sql("set role anon; select public.vetit_admin_appointment_finance_queue(null,null);"));
+    await assert.rejects(()=>sql("set role vetit_appointment_finance_reader; select provider_payment_reference from public.payments;"));
+    await assert.rejects(()=>sql("set role vetit_appointment_finance_reader; update public.payments set status='refunded';"));
   });
   await t.test('failed reschedule rolls back both allocations; successful move preserves identity and agreed price',async()=>{
     const original=await slot(), replacement=await slot(), busy=await slot();

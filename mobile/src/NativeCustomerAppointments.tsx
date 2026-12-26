@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {AppState,Pressable,Text,TextInput,View} from 'react-native';
 import type {NativeModerationSession} from './moderation-session.js';
 import type {AppointmentPolicy} from '../../src/lib/services/appointment-lifecycle.js';
+import {appointmentFinanceLines} from '../../src/lib/services/appointment-finance.js';
 import {formatWorkspaceMoney} from '../../src/lib/marketplace/workspace-copy.js';
 import {indiaSlotDate,parseAppointmentSlotQuery} from '../../src/lib/services/appointment-slots.js';
 import {createCustomerAppointments,customerAppointmentActions,type CustomerAppointmentState,type CustomerAction} from './customer-appointments.js';
@@ -44,6 +45,7 @@ export function NativeCustomerAppointments({session,apiBaseUrl,testApiOrigin,lan
    {data.bookings.map(b=><View key={b.id} style={{gap:4}}>
     <Text>{c.reference}: {b.id}</Text><Text>{status(b.status)} · {formatWorkspaceMoney(b.priceMinor,b.currency,language)}</Text>
     <Text>{time(b.startsAt)} – {time(b.endsAt)} · IST</Text>
+    {appointmentFinanceLines(b.finance,language).map((line,i)=><Text key={i}>{line}</Text>)}
     {!b.policy&&['requested','confirmed'].includes(b.status)&&<Text>{c.historical}</Text>}
     {customerAppointmentActions('bookings',b,Date.now(),data).map(kind=><View key={kind}>{action(kind,b.id)}</View>)}
    </View>)}
