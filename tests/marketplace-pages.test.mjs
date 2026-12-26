@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import {createWebBuyerOrders} from '../src/lib/buyer/order-workspace.js';
 import {requestBuyerOrders} from '../src/lib/buyer/orders-client.js';
+import {createReturnIntake} from '../src/lib/buyer/return-intake.js';
 import {createCancellationIntake} from '../src/lib/buyer/cancellation-intake.js';
 import {workspaceCopy,orderStatusLabel,formatWorkspaceMoney,recordedPaymentCopy} from '../src/lib/marketplace/workspace-copy.js';
 import {requestCheckoutQuote,QuoteClientError} from '../src/lib/commerce/quote-client.js';
@@ -95,6 +96,23 @@ test('actual web order detail requires explicit cancellation confirmation and re
  checkbox.checked=true;await checkbox.emit('change');assert.equal(button.disabled,false);
  await button.emit('click');await page.flush();assert.equal(calls.length,2);assert.equal(calls[0].reason,'changed_mind');assert.equal(calls[1].reason,undefined);assert.equal(button.disabled,true);
  assert.match(content.textContent,/Request received. Awaiting review./);assert.match(content.textContent,/Your order is not cancelled/);
+ page.document.hidden=true;page.events.visibilitychange();assert.doesNotMatch(content.textContent,/Request received/);
+});
+test('actual web order return form validates delivered quantity and receives exact readback',async()=>{
+ const item='10000000-0000-4000-8000-000000000023',requestId='10000000-0000-4000-8000-000000000024';
+ const line={id:item,listing_id:id,business_id:id,product_variant_id:id,title_snapshot:'Synthetic bedding',quantity:3,unit_price_minor:100,currency_code:'INR'};
+ const receipt={requestId,orderId:id,orderItemId:item,quantity:2,reason:'damaged',requestedAt:'2026-12-26T10:00:00Z'};
+ const returns=request=>({state:'available',orderId:id,rows:[{orderItemId:item,recordedDeliveredQuantity:2,request}]});
+ const detail={apiVersion:1,state:'available',order,items:[line],fulfilments:[],truncated:false,returns:returns(null)};
+ const calls=[];
+ const page=await mount('src/pages/orders.astro',{...orderDependencies(async()=>Response.json(detail)),createReturnIntake:options=>createReturnIntake({...options,getIdentity:async()=>({userId:id}),request:async p=>{calls.push(p);return p.command?receipt:returns(receipt);}})},'?orderId='+id);
+ const content=page.elements.get('orders-content'),walk=node=>[node,...node.children.flatMap(walk)],nodes=walk(content);
+ const quantity=nodes.find(n=>n.type==='number'),select=nodes.find(n=>n.tagName==='SELECT'),checkbox=nodes.find(n=>n.type==='checkbox'),button=nodes.find(n=>n.tagName==='BUTTON'&&n.textContent==='Send return request');
+ assert.ok(quantity&&select&&checkbox&&button);assert.equal(button.disabled,true);
+ quantity.value='3';await quantity.emit('input');select.value='damaged';await select.emit('change');checkbox.checked=true;await checkbox.emit('change');assert.equal(button.disabled,true);
+ quantity.value='2';await quantity.emit('input');checkbox.checked=true;await checkbox.emit('change');assert.equal(button.disabled,false);
+ await button.emit('click');await page.flush();assert.equal(calls.length,2);assert.equal(calls[0].command.quantity,2);assert.equal(calls[0].command.orderItemId,item);assert.equal(calls[1].command,undefined);
+ assert.match(content.textContent,/Request received. Awaiting review/);assert.match(content.textContent,new RegExp(requestId));assert.match(content.textContent,/not return or refund approval/);
  page.document.hidden=true;page.events.visibilitychange();assert.doesNotMatch(content.textContent,/Request received/);
 });
 test('actual web order status displays staff review without claiming approval or enabling a new request',async()=>{

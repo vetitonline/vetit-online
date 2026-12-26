@@ -6,6 +6,12 @@ on:
       - codex/development-readiness-2026-10-21
     paths:
       - '.github/workflows/payment-commerce-rehearsal.yml'
+      - 'src/lib/buyer/return-intake.*'
+      - 'src/pages/api/buyer/item-return.ts'
+      - 'src/pages/admin/return-requests.astro'
+      - 'mobile/src/NativeReturnIntake.tsx'
+      - 'supabase/test-project/customer-item-return-intake.proposal.sql'
+      - 'tests/customer-return-intake.test.mjs'
       - 'src/lib/community/**'
       - 'src/pages/community.astro'
       - 'src/pages/api/community.ts'
@@ -332,6 +338,8 @@ jobs:
         run: node --test tests/native-buyer-orders.test.mjs tests/native-catalogue-assistant.test.mjs tests/native-language-preference.test.mjs tests/native-appointment-notifications.test.mjs tests/native-customer-appointments.test.mjs tests/native-service-booking.test.mjs tests/native-account.test.mjs tests/native-provider-profile.test.mjs tests/legal-preview.test.mjs tests/account-deletion.test.mjs tests/customer-support.test.mjs tests/support-history.test.mjs tests/support-notifications.test.mjs tests/order-notifications.test.mjs tests/payment-notifications.test.mjs tests/commercial-pricing-drafts.test.mjs
       - name: Web order and checkout page script regression
         run: node --test tests/marketplace-pages.test.mjs
+      - name: Item return intake web, API and native component contracts
+        run: node --test tests/customer-return-intake.test.mjs
       - name: Moderated community pilot contracts and native components
         run: node --test tests/community-pilot.test.mjs
       - name: Fresh loopback PostgreSQL inbox and combined rehearsals

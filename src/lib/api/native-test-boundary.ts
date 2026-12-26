@@ -3,6 +3,7 @@ import {parsePaymentNotificationQuery} from '../buyer/payment-notifications.js';
 import {parseOrderNotificationQuery} from '../buyer/order-notifications.js';
 import {parseSupportNotificationQuery} from '../support/notifications.js';
 import {parseSupportHistoryQuery} from '../support/history.js';
+import {returnQuery} from '../buyer/return-intake.js';
 import {communityQuery} from '../community/community.js';
 import {serviceLocationPostStatus} from './public-service-request.js';
 
@@ -19,6 +20,7 @@ const signedMethods = new Map<string,readonly string[]>([
   ['/api/account/support-history',['GET']],
   ['/api/account/support-notifications',['GET','POST']],
   ['/api/buyer/order-cancellation',['GET','POST']],
+  ['/api/buyer/item-return',['GET','POST']],
   ['/api/buyer/addresses',['GET','POST','PATCH']],
   ['/api/buyer/cart',['GET','POST']],
   ['/api/appointments',['GET','POST']],
@@ -73,6 +75,7 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
   if(path==='/api/community'){try{if(method==='GET'){if(communityQuery(url.searchParams).view==='admin')return reject(404,'Not found');}else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid community request');}}
   if(path==='/api/account/support'&&url.searchParams.size!==0)return reject(400,'Invalid support request');
   if(path==='/api/account/deletion-request'&&url.searchParams.size!==0)return reject(400,'Invalid privacy request');
+  if(path==='/api/buyer/item-return'){try{if(method==='GET')returnQuery(url.searchParams);else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid return request');}}
   if(path==='/api/buyer/order-cancellation'){
     const id=url.searchParams.get('orderId');
     if(method==='GET'?(url.searchParams.size!==1||id===null||!uuid.test(id)):url.searchParams.size!==0)return reject(400,'Invalid cancellation request');

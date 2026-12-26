@@ -17,6 +17,7 @@ import SiteHeader from '../components/SiteHeader.astro';
   <button class="button button-primary" id="orders-more" type="button" hidden>Load more</button>
 </main></div>
 <script>
+  import {returnCopy,returnReasons,returnReceiptMessage,createReturnIntake,type ReturnReason} from '../lib/buyer/return-intake.js';
   import {cancellationCopy,cancellationRequestMessage,cancellationReasons,createCancellationIntake,type CancellationReason} from '../lib/buyer/cancellation-intake.js';
   import {buyerParcelLines} from '../lib/buyer/order-parcels.js';
   import { createWebBuyerOrders } from '../lib/buyer/order-workspace.js';
@@ -33,6 +34,7 @@ import SiteHeader from '../components/SiteHeader.astro';
   language.addEventListener('change',()=>{languageNote.hidden=true;});
   const id = new URLSearchParams(location.search).get('orderId') || undefined;
   let snapshot: OrderWorkspaceState;
+  let returnHosts:ReturnType<typeof createReturnIntake>[]=[];
   let cancellationHost:ReturnType<typeof createCancellationIntake>|undefined;
   const getIdentity=async(signal?:AbortSignal)=>{
     const response=await fetch('/api/moderation-session',{credentials:'same-origin',redirect:'error',cache:'no-store',signal});
@@ -44,7 +46,7 @@ import SiteHeader from '../components/SiteHeader.astro';
   const money = (amount: number, currency: string) => formatWorkspaceMoney(amount, currency, language.value);
   function paragraph(parent: HTMLElement, value: string, tag = 'p') { const node = document.createElement(tag); node.textContent = value; parent.append(node); return node; }
   function render(state: OrderWorkspaceState) {
-    cancellationHost?.dispose();cancellationHost=undefined;
+    cancellationHost?.dispose();cancellationHost=undefined;returnHosts.forEach(host=>host.dispose());returnHosts=[];
     snapshot = state;
     const copy = workspaceCopy(language.value);
     document.documentElement.lang = language.value;
@@ -87,6 +89,36 @@ import SiteHeader from '../components/SiteHeader.astro';
       else paragraph(card,item.contents?.state==='unallocated'?copy.parcelUnallocated:copy.parcelUnavailable);
     });
     if(truncated) paragraph(content,copy.partial);
+    const returns=state.detail.returns;
+    if(returns){
+      const c=returnCopy(language.value),section=paragraph(content,'','section');section.className='seller-panel';
+      paragraph(section,c.title,'h2');paragraph(section,c.intro);
+      if(returns.state==='unavailable')paragraph(section,c.unavailable);
+      else{
+        const rows=returns.rows.filter(row=>row.request||row.recordedDeliveredQuantity>0);
+        if(!rows.length)paragraph(section,c.unavailable);
+        rows.forEach(row=>{
+          const card=paragraph(section,'','article');card.className='seller-panel';
+          paragraph(card,items.find(item=>item.id===row.orderItemId)?.title_snapshot??row.orderItemId,'h3');
+          if(row.request){paragraph(card,returnReceiptMessage(row.request,language.value));paragraph(card,c.quantity+': '+row.request.quantity+' · '+c.reasons[row.request.reason]);paragraph(card,row.request.requestId);return;}
+          paragraph(card,c.delivered+': '+row.recordedDeliveredQuantity);
+          const quantityLabel=paragraph(card,c.quantity,'label'),quantity=document.createElement('input');quantity.type='number';quantity.min='1';quantity.max=String(row.recordedDeliveredQuantity);quantity.step='1';quantity.value='1';quantity.setAttribute('aria-label',c.quantity);quantityLabel.append(quantity);
+          const label=paragraph(card,c.choose,'label'),select=document.createElement('select');select.setAttribute('aria-label',c.choose);
+          const empty=document.createElement('option');empty.value='';empty.textContent=c.choose;select.append(empty);
+          for(const v of returnReasons){const option=document.createElement('option');option.value=v;option.textContent=c.reasons[v];select.append(option);}label.append(select);
+          const confirmation=paragraph(card,c.confirm,'label'),checkbox=document.createElement('input');checkbox.type='checkbox';confirmation.append(checkbox);
+          const button=document.createElement('button');button.type='button';button.className='button button-secondary';button.textContent=c.submit;button.disabled=true;card.append(button);
+          const feedback=paragraph(card,'');feedback.setAttribute('role','status');
+          const valid=()=>/^[1-9]\d{0,2}$/.test(quantity.value)&&Number(quantity.value)<=row.recordedDeliveredQuantity&&returnReasons.includes(select.value as ReturnReason)&&checkbox.checked;
+          const reset=()=>{checkbox.checked=false;button.disabled=true;};quantity.addEventListener('input',reset);select.addEventListener('change',reset);checkbox.addEventListener('change',()=>{button.disabled=!valid();});
+          const host=createReturnIntake({orderId:order.id,orderItemId:row.orderItemId,baseUrl:location.origin,getIdentity,render:result=>{
+            button.disabled=true;quantity.disabled=true;select.disabled=true;checkbox.disabled=true;
+            feedback.textContent=result.phase==='requested'?returnReceiptMessage(result.value,language.value)+' · '+result.value.requestId:result.phase==='submitting'?c.submitting:c.uncertain;
+          }});returnHosts.push(host);
+          button.addEventListener('click',()=>{if(valid())void host.submit(Number(quantity.value),select.value as ReturnReason);});
+        });
+      }
+    }
     const cancellation=state.detail.cancellation;
     if(cancellation){
       const c=cancellationCopy(language.value),panel=paragraph(content,'','section');panel.className='seller-panel';
@@ -116,7 +148,7 @@ import SiteHeader from '../components/SiteHeader.astro';
   get('refresh').addEventListener('click',()=>void workspace.load({orderId:id}));
   get('retry').addEventListener('click', () => void workspace.load({orderId:id, more: !id && Boolean(snapshot.nextCursor)}));
   get('more').addEventListener('click', () => void workspace.load({more:true}));
-  language.addEventListener('change', () => { const url = new URL(location.href); url.searchParams.set('lang',language.value); history.replaceState(null,'',url); if(snapshot.detail?.cancellation)void workspace.load({orderId:snapshot.detail.order.id});else render(snapshot); });
+  language.addEventListener('change', () => { const url = new URL(location.href); url.searchParams.set('lang',language.value); history.replaceState(null,'',url); if(snapshot.detail?.cancellation||snapshot.detail?.returns)void workspace.load({orderId:snapshot.detail.order.id});else render(snapshot); });
   // Clear private data before backgrounding or entering the back/forward cache.
   window.addEventListener('pagehide', () => workspace.clear());
   window.addEventListener('pageshow', event => { if(event.persisted&&!document.hidden)void workspace.load({orderId:id}); });

@@ -39,3 +39,13 @@ test('native order detail shows recorded payment separately from order state and
  assert.match(ui.text(),/Recorded payment status/);assert.match(ui.text(),/Authorised/);assert.match(ui.text(),/not a live payment check/);assert.ok(!ui.text().includes('Captured'));
  ui.appState('background');assert.ok(!ui.text().includes('Authorised'));ui.unmount();
 });
+
+for(const OS of ['ios','android'])test('native order detail exposes a return form only for recorded delivered items or an existing request on '+OS,async()=>{
+ const s=session(),item='10000000-0000-4000-8000-000000000011',pending='10000000-0000-4000-8000-000000000012';
+ const line={id:item,title_snapshot:'Bedding',quantity:3,unit_price_minor:100,currency_code:'INR'},otherLine={...line,id:pending,title_snapshot:'Not delivered'};
+ const read=async input=>input.orderId?{order,items:[line,otherLine],fulfilments:[],truncated:false,returns:{state:'available',orderId:id,rows:[{orderItemId:item,recordedDeliveredQuantity:2,request:null},{orderItemId:pending,recordedDeliveredQuantity:0,request:null}]}}:history;
+ const ui=mountNativeComponent('NativeBuyerOrders.tsx','NativeBuyerOrders',{...options,session:s,language:'en'},{'./buyer-orders.js':{createNativeBuyerOrders:input=>createNativeBuyerOrders({...input,read})}},{Platform:{OS}});
+ await drainNativeTasks();ui.render();ui.button('View order').props.onPress();await drainNativeTasks();ui.render();
+ const forms=ui.nodes().filter(n=>n.type==='NativeReturnIntake');assert.equal(forms.length,1);assert.equal(forms[0].props.row.orderItemId,item);assert.equal(forms[0].props.title,'Bedding');assert.equal(forms[0].props.orderId,id);
+ s.change(other);ui.render();assert.equal(ui.nodes().filter(n=>n.type==='NativeReturnIntake').length,0);ui.unmount();
+});

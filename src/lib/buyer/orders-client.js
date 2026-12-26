@@ -1,4 +1,5 @@
 import {BuyerOrderError,orderId,normalizeOrderHistoryQuery,normalizeOrderSummary,normalizeOrderItem,normalizeRecordedPaymentStatus} from './order-contract.js';
+import {normalizeReturnIntakes} from './return-intake.js';
 import {normalizeCancellation} from './cancellation-intake.js';
 import {normalizeBuyerParcels} from './order-parcels.js';
 export {BuyerOrderError} from './order-contract.js';
@@ -19,7 +20,8 @@ export async function requestBuyerOrders({baseUrl,orderId:detail,limit,cursor,ac
       const order=normalizeOrderSummary(body.order);if(order.id!==orderId(detail)||!Array.isArray(body.items)||!Array.isArray(body.fulfilments)||body.items.length>100||body.fulfilments.length>100||typeof body.truncated!=='boolean')throw Error();
       const items=body.items.map(row=>normalizeOrderItem(row,order.currency_code));
       const fulfilments=normalizeBuyerParcels(items,body.fulfilments);
-      return{apiVersion:1,state:'available',order,...(body.payment===undefined?{}:{payment:normalizeRecordedPaymentStatus(body.payment,order.id)}),...(body.cancellation===undefined?{}:{cancellation:normalizeCancellation(body.cancellation,order.id)}),items,fulfilments,truncated:body.truncated};
+      let returns;if(body.returns!==undefined){try{returns=normalizeReturnIntakes(body.returns,order.id,items);}catch{returns={state:'unavailable'};}}
+      return{apiVersion:1,state:'available',order,...(returns?{returns}:{}),...(body.payment===undefined?{}:{payment:normalizeRecordedPaymentStatus(body.payment,order.id)}),...(body.cancellation===undefined?{}:{cancellation:normalizeCancellation(body.cancellation,order.id)}),items,fulfilments,truncated:body.truncated};
     }
     if(!Array.isArray(body.orders)||body.orders.length>(limit??20)||!(body.nextCursor===null||typeof body.nextCursor==='string'))throw Error();
     if(body.nextCursor!==null)normalizeOrderHistoryQuery(new URLSearchParams({cursor:body.nextCursor}));

@@ -38,6 +38,12 @@ const fixtures = `
   insert into public.listing_markets(listing_id,market_code,availability_status,compliance_status) values ('${service}','IN','available','approved');
   insert into public.listing_prices(listing_id,market_code,currency_code,amount_minor) values ('${service}','IN','INR',25000);
 `;
+const returnCategory='d1000000-0000-4000-8000-000000000001',returnProduct='d1000000-0000-4000-8000-000000000002',returnVariant='d1000000-0000-4000-8000-000000000003';
+const returnCatalogueFixture=`
+ insert into public.categories(id,name,slug,kind) values ('${returnCategory}','Disposable return products','disposable-return-products','product');
+ insert into public.listings(id,business_id,category_id,kind,title,slug,moderation_status) values ('${returnProduct}','${business}','${returnCategory}','product','Disposable return product','disposable-return-product','draft');
+ insert into public.product_variants(id,listing_id,seller_sku) values ('${returnVariant}','${returnProduct}','RETURN-TEST');
+`;
 const expiryService='40000000-0000-4000-8000-000000000002';
 const expiryFixtures=`
   insert into public.listings(id,business_id,category_id,kind,title,slug,moderation_status) values ('${expiryService}','${business}','${category}','service','Expiry fixture','expiry-fixture','published');
@@ -89,7 +95,7 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     await sql(source);
     if(fullMarketplace && file.endsWith('vetit_marketplace_baseline.sql')) {
       // Fixtures precede seller write guards; do not weaken those guards for tests.
-      await sql(fixtures+expiryFixtures+`
+      await sql(fixtures+expiryFixtures+returnCatalogueFixture+`
         insert into public.appointment_slots(id,service_listing_id,starts_at,ends_at,status) values
         ('50000000-0000-4000-8000-000000000001','${service}',now()+interval '40 days',now()+interval '40 days 30 minutes','booked');
         insert into public.bookings(id,customer_profile_id,provider_business_id,service_listing_id,appointment_slot_id,requested_start,requested_end,price_minor,currency_code,cancellation_policy_snapshot)
@@ -592,6 +598,68 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     assert.equal((await read(bob,'mine')).rows[0].status,'withdrawn');
     for(let i=3;i<=6;i++)assert.equal((await cmd(alice,{...post,clientRequestId:'90000000-0000-4000-8000-00000000000'+i})).state,'submitted');
     assert.equal((await cmd(alice,{...post,clientRequestId:'90000000-0000-4000-8000-000000000007'})).state,'quota');
+  });
+  if(fullMarketplace) await t.test('item return intake: exact delivered allocation, race, private staff triage and no commerce mutation',async()=>{
+    await sql(await readFile(new URL('../supabase/test-project/customer-item-return-intake.proposal.sql',import.meta.url),'utf8'));
+    const order='d2000000-0000-4000-8000-000000000001',foreign='d2000000-0000-4000-8000-000000000002';
+    const item='d3000000-0000-4000-8000-000000000001',bad='d3000000-0000-4000-8000-000000000002',foreignItem='d3000000-0000-4000-8000-000000000003';
+    const delivered='d4000000-0000-4000-8000-000000000001',packed='d4000000-0000-4000-8000-000000000002',foreignParcel='d4000000-0000-4000-8000-000000000003';
+    await sql(`
+      insert into public.orders(id,customer_profile_id,market_code,order_status,currency_code,subtotal_minor,total_minor,delivery_address_snapshot) values
+       ('${order}','${alice}','IN','processing','INR',4000,4000,'{"address":"PRIVATE_RETURN_ADDRESS"}'),
+       ('${foreign}','${bob}','IN','fulfilled','INR',1000,1000,'{"address":"PRIVATE_FOREIGN_ADDRESS"}');
+      insert into public.order_items(id,order_id,listing_id,business_id,product_variant_id,title_snapshot,quantity,unit_price_minor,currency_code) values
+       ('${item}','${order}','${returnProduct}','${business}','${returnVariant}','Bedding',3,1000,'INR'),
+       ('${bad}','${order}','${returnProduct}','${business}','${returnVariant}','Another item',1,1000,'INR'),
+       ('${foreignItem}','${foreign}','${returnProduct}','${business}','${returnVariant}','Foreign item',1,1000,'INR');
+      insert into public.fulfilments(id,order_id,business_id,status,shipped_at,delivered_at) values
+       ('${delivered}','${order}','${business}','delivered',now()-interval '2 days',now()-interval '1 day'),
+       ('${packed}','${order}','${business}','packed',null,null),
+       ('${foreignParcel}','${foreign}','${business}','delivered',now()-interval '2 days',now()-interval '1 day');
+      insert into public.fulfilment_items(fulfilment_id,order_item_id,quantity_shipped) values
+       ('${delivered}','${item}',2),('${packed}','${item}',1),('${foreignParcel}','${bad}',1),('${foreignParcel}','${foreignItem}',1);
+    `);
+    const rpc=async(actor,fn,args,claims={})=>JSON.parse(await sql(`set role authenticated; set request.jwt.claim.sub='${actor}';set request.jwt.claims='${JSON.stringify(claims)}';select public.${fn}(${args});`));
+    const administrator={app_metadata:{vetit_admin:true}},fake={user_metadata:{vetit_admin:true}};
+    const read=(actor,id=order,claims={})=>rpc(actor,'vetit_buyer_return_intakes',"'"+id+"'",claims);
+    const send=(actor,id=order,line=item,quantity=2,reason='damaged')=>rpc(actor,'vetit_request_item_return',`'${id}','${line}',${quantity},'${reason}'`);
+    const queue=(actor,claims={})=>rpc(actor,'vetit_return_intake_queue','',claims);
+    const review=(actor,request,disposition='refer_for_return_validation',claims=administrator,line=item)=>rpc(actor,'vetit_review_item_return',`'${order}','${line}','${request}','${disposition}'`,claims);
+    const before=await read(alice);assert.deepEqual(before.rows.map(r=>r.recordedDeliveredQuantity),[2,0]);
+    assert.equal((await read(bob)).state,'not_found');assert.equal((await read(alice,foreign)).state,'not_found');
+    assert.equal((await read(alice,order,{is_anonymous:true})).state,'not_found');
+    assert.equal((await read(owner,order,administrator)).state,'not_found');
+    assert.equal((await send(alice,order,item,3)).state,'not_available');
+    assert.equal((await send(alice,order,bad,1)).state,'not_available');
+    assert.equal((await send(alice,foreign,foreignItem,1)).state,'not_found');
+    assert.equal((await send(bob)).state,'not_found');
+    assert.equal((await send(alice,order,item,0)).state,'invalid_request');
+    const [first,retry]=await Promise.all([send(alice),send(alice)]);assert.equal(first.state,'requested');assert.deepEqual(first,retry);
+    assert.equal((await send(alice,order,item,1)).state,'conflict');
+    assert.equal((await send(alice,order,item,2,'other')).state,'conflict');
+    assert.equal((await read(alice)).rows[0].request.requestId,first.requestId);
+    assert.equal((await queue(alice)).state,'restricted');assert.equal((await queue(owner,fake)).state,'restricted');
+    const staffQueue=await queue(owner,administrator);assert.equal(staffQueue.rows.length,1);assert.equal(staffQueue.rows[0].recordedDeliveredQuantity,2);
+    assert.doesNotMatch(JSON.stringify(staffQueue),/PRIVATE_RETURN_ADDRESS|customer_profile_id|reviewer_profile_id/);
+    assert.equal((await review(alice,first.requestId)).state,'not_found');
+    assert.equal((await review(bob,first.requestId,'refer_for_return_validation',fake)).state,'restricted');
+    assert.equal((await review(owner,first.requestId,'refer_for_return_validation',administrator,bad)).state,'not_found');
+    assert.equal((await review(owner,first.requestId,'approve_refund')).state,'invalid_request');
+    const [reviewed,reviewRetry]=await Promise.all([review(owner,first.requestId),review(owner,first.requestId)]);
+    assert.equal(reviewed.state,'reviewed');assert.deepEqual(reviewed,reviewRetry);assert.equal((await read(alice)).rows[0].request.review.disposition,'refer_for_return_validation');
+    assert.equal((await review(owner,first.requestId,'support_review')).state,'conflict');
+    assert.equal(await sql(`select order_status from public.orders where id='${order}'`),'processing');
+    assert.equal(await sql(`select status from public.fulfilments where id='${delivered}'`),'delivered');
+    assert.equal(await sql(`select count(*) from public.payments where order_id='${order}'`),'0');
+    assert.equal(await sql(`select count(*) from public.inventory_movements where related_order_item_id='${item}'`),'0');
+    await assert.rejects(()=>sql("set role authenticated;select * from vetit_return_intake.requests"),/permission denied/);
+    await assert.rejects(()=>sql("set role anon;select public.vetit_buyer_return_intakes('"+order+"')"),/permission denied/);
+    await assert.rejects(()=>sql("set role vetit_return_intake_runtime;update public.orders set order_status='refunded'"),/permission denied/);
+    await assert.rejects(()=>sql("set role vetit_return_intake_runtime;update vetit_return_intake.reviews set disposition='support_review'"),/permission denied/);
+    // Changing delivery evidence does not erase a committed request or grant a refund.
+    await sql(`update public.fulfilments set delivered_at=null where id='${delivered}'`);
+    const changed=await read(alice);assert.equal(changed.rows[0].recordedDeliveredQuantity,0);assert.equal(changed.rows[0].request.requestId,first.requestId);
+    assert.equal((await send(alice)).requestId,first.requestId);
   });
   if(process.env.VETIT_APPOINTMENT_OPERATIONS_TESTS==='1') await testAppointmentOperations(t,sql,command);
 });

@@ -244,3 +244,18 @@ test('web and both native order workspaces receive the same conservative payment
     try{await host.load({orderId:id});assert.deepEqual(states.at(-1).detail.payment,{state:'review_required',orderId:id});host.clear();assert.equal(states.at(-1).detail,null);}finally{host.dispose();}
   }
 });
+
+test('optional item return projection is loaded only for the verified owned order and checked against exact order items',async()=>{
+ const itemId=item.id,returnRows={state:'available',orderId:id,rows:[{orderItemId:itemId,recordedDeliveredQuantity:1,request:null}]};
+ let calls=0;
+ const make=rows=>{
+  const results=[{data:order,error:null},{data:[item],error:null},{data:[],error:null}];
+  const supabase={from(){const value=results.shift();const q={then(resolve,reject){return Promise.resolve(value).then(resolve,reject);}};for(const f of ['select','eq','maybeSingle','order','limit'])q[f]=()=>q;return q;}};
+  return createBuyerOrderHistoryHandler({authenticate:async()=>({state:'authenticated',supabase,user:{id:other}}),readReturnIntakes:async({auth,orderId})=>{calls++;assert.equal(orderId,id);assert.equal(auth.user.id,other);return rows;}});
+ };
+ const url=new URL('http://localhost/api/buyer/orders?orderId='+id);
+ const fetchImpl=async()=>make(returnRows)({request:new Request(url),cookies:{},url});
+ const result=await requestBuyerOrders({baseUrl:'http://localhost',orderId:id,fetchImpl});assert.deepEqual(result.returns,returnRows);assert.equal(calls,1);
+ const malformed=await make({...returnRows,rows:[{...returnRows.rows[0],recordedDeliveredQuantity:999}]})({request:new Request(url),cookies:{},url});assert.deepEqual((await malformed.json()).returns,{state:'unavailable'});
+ const wrong=await make(returnRows)({request:new Request(url,{headers:{'x-vetit-expected-user':id}}),cookies:{},url});assert.equal(wrong.status,401);assert.equal(calls,2);
+});
