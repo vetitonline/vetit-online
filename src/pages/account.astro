@@ -3,6 +3,7 @@ import '../../styles.css';
 import LanguagePreference from '../components/LanguagePreference.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import { authenticateApiRequest } from '../lib/supabase/api-auth';
+import {orderNotificationsEnabled} from '../lib/buyer/order-notifications.js';
 import {supportEnabled} from '../lib/support/intake.js';
 import {allowTestDeletionIntake} from '../lib/legal/account-deletion.js';
 import {legalPreviewEnabled} from '../lib/legal/policy-preview.js';
@@ -24,6 +25,7 @@ const customer = [
   { label: 'Orders', href: '/orders', icon: '▤' },
   { label: 'Appointments', href: '/appointments', icon: '▦' },
   { label: 'Appointment notifications', href: '/appointments#appointment-notifications', icon: '♧' },
+  ...(orderNotificationsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_ORDER_NOTIFICATIONS)?[{label:'Order notifications',href:'/orders/notifications',icon:'♧'}]:[]),
   ...(supportIntake?[{label:'Support requests',href:'/support',icon:'?' }]:[]),
 ];
 const business = [

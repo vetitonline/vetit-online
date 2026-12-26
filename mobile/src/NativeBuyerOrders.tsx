@@ -6,19 +6,20 @@ import {createNativeBuyerOrders} from './buyer-orders.js';
 import type {NativeModerationSession} from './moderation-session.js';
 import type {OrderWorkspaceState} from '../../src/lib/buyer/order-workspace.js';
 import {workspaceCopy,orderStatusLabel,formatWorkspaceMoney,recordedPaymentCopy} from '../../src/lib/marketplace/workspace-copy.js';
-export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en'}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string}){
+export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en',initialOrderId}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string;initialOrderId?:string}){
  const copy=workspaceCopy(language);
  const date=(value:string)=>new Date(value).toLocaleString(language==='hi'?'hi-IN':'en-IN');
  const blank:OrderWorkspaceState={phase:'idle',mode:'list',orders:[],detail:null,nextCursor:null};
- const sourceKey=apiBaseUrl+'|'+testApiOrigin;
+ const sourceKey=apiBaseUrl+'|'+testApiOrigin+'|'+(initialOrderId??'');
+ const startOrder=useRef(initialOrderId);
  const [saved,setState]=useState({source:session,sourceKey,value:blank});
  const state=saved.source===session&&saved.sourceKey===sourceKey?saved.value:blank;
  const payment=recordedPaymentCopy(state.detail?.payment,language);
  const host=useRef<ReturnType<typeof createNativeBuyerOrders>|null>(null);
- useEffect(()=>{let active=true;const controller=createNativeBuyerOrders({session,apiBaseUrl,testApiOrigin,render:value=>{if(active)setState({source:session,sourceKey,value});}});host.current=controller;void controller.load();
-  const listener=AppState.addEventListener('change',value=>{if(value==='active')void controller.load();else controller.clear();});
+ useEffect(()=>{let active=true;const controller=createNativeBuyerOrders({session,apiBaseUrl,testApiOrigin,render:value=>{if(active)setState({source:session,sourceKey,value});}});host.current=controller;startOrder.current=initialOrderId;const loadStart=()=>controller.load(startOrder.current?{orderId:startOrder.current}:{});void loadStart();
+  const listener=AppState.addEventListener('change',value=>{if(value==='active')void loadStart();else controller.clear();});
   return()=>{active=false;listener.remove();controller.dispose();if(host.current===controller)host.current=null;};
- },[session,apiBaseUrl,testApiOrigin]);
+ },[session,apiBaseUrl,testApiOrigin,initialOrderId]);
  const button=(label:string,onPress:()=>void)=><Pressable accessibilityRole="button" style={{minHeight:48,justifyContent:'center'}} disabled={state.phase==='loading'} onPress={onPress}><Text>{label}</Text></Pressable>;
  return <View style={{gap:12}}><Text accessibilityRole="header">{copy.orders}</Text><Text>{copy.ordersIntro}</Text>
   {state.phase==='loading'&&<Text accessibilityLiveRegion="polite">{copy.loading}</Text>}
@@ -38,11 +39,11 @@ export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en
     {item.delivered_at&&<Text>{copy.delivered}: {date(item.delivered_at)}</Text>}
     {item.carrier&&<Text>{copy.carrier}: {item.carrier}</Text>}{item.tracking_reference&&<Text>{copy.reference}: {item.tracking_reference}</Text>}
     <Text accessibilityRole="header">{copy.parcelItems}</Text>{lines.length?lines.map(line=><Text key={line.id}>{line.title} · {copy.qty}: {line.quantity}</Text>):<Text>{item.contents?.state==='unallocated'?copy.parcelUnallocated:copy.parcelUnavailable}</Text>}</View>;}):<Text>{copy.noTracking}</Text>}
-   {state.detail.truncated&&<Text>{copy.partial}</Text>}{state.detail.cancellation&&<NativeCancellationIntake key={state.detail.order.id} status={state.detail.cancellation} orderId={state.detail.order.id} session={session} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} language={language}/>} {button(copy.back,()=>void host.current?.load())}
+   {state.detail.truncated&&<Text>{copy.partial}</Text>}{state.detail.cancellation&&<NativeCancellationIntake key={state.detail.order.id} status={state.detail.cancellation} orderId={state.detail.order.id} session={session} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} language={language}/>} {button(copy.back,()=>{startOrder.current=undefined;void host.current?.load();})}
   </View>}
   {state.mode==='list'&&state.nextCursor&&button(copy.more,()=>void host.current?.load({more:true}))}
   {state.phase==='error'&&button(copy.retry,()=>void host.current?.retry())}
-  {state.mode==='detail'&&!state.detail&&state.phase!=='loading'&&state.phase!=='signin'&&button(copy.back,()=>void host.current?.load())}
+  {state.mode==='detail'&&!state.detail&&state.phase!=='loading'&&state.phase!=='signin'&&button(copy.back,()=>{startOrder.current=undefined;void host.current?.load();})}
   {['ready','empty'].includes(state.phase)&&button(copy.refresh,()=>void host.current?.load(state.detail?{orderId:state.detail.order.id}:{}))}
  </View>;
 }

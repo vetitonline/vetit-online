@@ -38,4 +38,6 @@ Recheck the current requirements and their application at release; these referen
 - India Consumer Protection Acts/Rules and amendments: https://consumeraffairs.gov.in/index.php/pages/consumer-protection-acts
 - Ministry of Electronics and Information Technology, Digital Personal Data Protection Rules, 2025 (phased commencement): https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf#page=24
 
+The default-off Test order notification inbox projects recorded order and parcel ledger events, not payment/refund conclusions. Its minimal event references and immutable read markers require approved retention and deletion handling; email, SMS, push, lock-screen content and external providers remain disabled.
+
 Track completion in [marketplace functionality coverage](marketplace-functionality-coverage.md) and [launch readiness](launch-readiness.md). No sensitive input is required from the owner for this development-only checkpoint.

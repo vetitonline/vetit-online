@@ -1,0 +1,58 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {orderNotificationsEnabled} from '../../lib/buyer/order-notifications.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+const enabled=orderNotificationsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_ORDER_NOTIFICATIONS);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):null;
+if(!enabled)Astro.response.status=404;
+else if(auth?.state==='unavailable')Astro.response.status=503;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Order notifications | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader/><main class="order-notifications">
+{enabled?<><h1>Order notifications</h1><p><a href="/orders">Back to orders</a></p>
+<p>Recorded order and parcel updates only. They do not confirm payment or refunds. Email, SMS and push delivery are not enabled.</p>
+{auth?.state==='authenticated'?<section id="notify-workspace">
+ <p id="notify-status" role="status" aria-live="polite">Checking notifications…</p><div id="notify-content"></div>
+ <div class="notify-actions"><button type="button" class="button button-secondary" id="notify-newest">Newest notifications</button><button type="button" class="button button-secondary" id="notify-older" hidden>Older notifications</button><button type="button" class="button button-secondary" id="notify-recheck" hidden>Check read status</button></div>
+</section>:auth?.state==='unavailable'?<p role="alert">Account verification is unavailable.</p>:<p><a href="/login?next=%2Forders%2Fnotifications" class="button button-primary">Sign in to view notifications</a></p>}
+</>:<><h1>Page not available</h1><p>This feature is not enabled in this environment.</p></>}
+</main></div></body></html>
+<style>.order-notifications{max-width:46rem;margin:2rem auto;padding:0 1rem 2rem;line-height:1.6;overflow-wrap:anywhere}.notify-actions{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem}.order-notifications [hidden]{display:none!important}.order-notifications :focus-visible{outline:2px solid #6339a8;outline-offset:3px}</style>
+<script>
+import {createOrderNotificationWorkspace,orderNotificationCopy,orderNotificationLabel,type OrderNotificationState} from '../../lib/buyer/order-notifications.js';
+const workspace=document.getElementById('notify-workspace');
+if(workspace){
+ const status=document.getElementById('notify-status')!,content=document.getElementById('notify-content')!,newest=document.getElementById('notify-newest') as HTMLButtonElement,older=document.getElementById('notify-older') as HTMLButtonElement,recheck=document.getElementById('notify-recheck') as HTMLButtonElement;
+ const copy=orderNotificationCopy('en');
+ const add=(tag:string,value:string,parent:HTMLElement=content)=>{const node=document.createElement(tag);node.textContent=value;parent.append(node);return node;};
+ const render=(state:OrderNotificationState)=>{
+  content.replaceChildren();older.hidden=true;recheck.hidden=state.phase!=='uncertain';newest.disabled=state.phase==='loading'||state.phase==='marking';
+  status.textContent=state.phase==='loading'?copy.loading:state.phase==='marking'?copy.marking:state.phase==='uncertain'?copy.uncertain:state.phase==='unavailable'?copy.unavailable:'';
+  if(state.phase!=='ready')return;
+  status.textContent=state.notice==='read'?copy.confirmed:state.notice==='unread'?copy.unconfirmed:state.page.rows.length?copy.latest:copy.empty;
+  older.hidden=!state.page.more;
+  for(const row of state.page.rows){
+   const card=document.createElement('article');card.className='seller-panel';content.append(card);
+   add('h2',orderNotificationLabel(row.status,'en'),card);add('p',(row.readAt?copy.read:copy.unread)+' · '+new Date(row.createdAt).toLocaleString('en-IN'),card);
+   add('p',copy.order+' '+row.orderId+(row.parcelId?' · '+copy.parcel+' '+row.parcelId:''),card);
+   const link=add('a',copy.open,card) as HTMLAnchorElement;link.href='/orders?'+new URLSearchParams({orderId:row.orderId});link.className='button button-secondary';
+   link.setAttribute('aria-label',copy.open+' for '+row.orderId);
+   if(row.readAt===null){const button=add('button',copy.mark,card) as HTMLButtonElement;button.type='button';button.className='button button-secondary';button.setAttribute('aria-label',copy.mark+' for '+row.source+' '+row.referenceId);button.addEventListener('click',()=>void host.markRead({source:row.source,referenceId:row.referenceId}));}
+  }
+ };
+ const host=createOrderNotificationWorkspace({baseUrl:location.origin,render,getIdentity:async signal=>{
+  const response=await fetch('/api/moderation-session',{credentials:'same-origin',redirect:'error',cache:'no-store',signal});
+  if(!response.ok||response.redirected)throw Error('Session unavailable');
+  const body=await response.json();if(body?.apiVersion!==1||body.state!=='available'||typeof body.userId!=='string')throw Error('Session unavailable');return{userId:body.userId};
+ }});
+ newest.addEventListener('click',()=>void host.newest());older.addEventListener('click',()=>void host.older());recheck.addEventListener('click',()=>void host.recheck());
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)host.clear();else void host.newest();});window.addEventListener('pagehide',()=>host.clear());
+ window.addEventListener('pageshow',event=>{if(event.persisted&&!document.hidden)void host.newest();});if(!document.hidden)void host.newest();
+}
+</script>

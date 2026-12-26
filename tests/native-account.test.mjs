@@ -145,3 +145,11 @@ test('support is default off and routes to verified native Account session when 
   f.ui.unmount();
  }
 });
+
+for(const platform of ['ios','android'])test('order notifications are opt-in and use verified native account on '+platform,async()=>{
+ const f=mount(platform,{userId:'customer'});await f.settle();
+ assert.equal(f.row('Order notifications'),undefined);f.props.screen='order-notifications';f.ui.render();assert.equal(f.find('NativeOrderNotifications'),undefined);
+ f.props.screen=null;f.props.orderNotifications=true;f.ui.render();f.press('Order notifications');
+ assert.equal(f.find('NativeOrderNotifications').props.key,'customer');assert.deepEqual(f.opened,[]);
+ f.publish(null);f.ui.render();assert.equal(f.find('NativeOrderNotifications'),undefined);f.ui.unmount();
+});
