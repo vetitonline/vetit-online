@@ -20,7 +20,7 @@ export function NativeReturnIntake({row,orderId,title,session,apiBaseUrl,testApi
   return()=>{active=false;controller.dispose();unsub();app.remove();if(host.current===controller)host.current=null;};
  },[orderId,row.orderItemId,session,apiBaseUrl,testApiOrigin]);
  if(!visible)return null;
- const receipt=result?.phase==='requested'?result.value:row.request;
+ const receipt=row.request??(result?.phase==='requested'?result.value:null);
  const count=Number(quantity),valid=/^[1-9]\d{0,2}$/.test(quantity)&&count<=row.recordedDeliveredQuantity;
  const disabled=!!result;
  return <View style={{gap:8,borderWidth:1,borderColor:'#e8e1ed',borderRadius:8,padding:12}}>

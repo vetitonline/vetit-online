@@ -99,3 +99,66 @@ test('SQL proposal is guarded disposable-only, default-off feature gate and no p
  assert.match(sql,/Disposable loopback marketplace database required/);assert.doesNotMatch(sql,/\b(update|insert into|delete from) public\.(orders|payments|inventory_levels|fulfilments)\b/i);
  assert.match(read('.env.example'),/VETIT_TEST_RETURN_INTAKE=false/);assert.match(read('src/pages/api/buyer/orders.ts'),/allowTestReturnIntake/);assert.match(read('src/pages/admin/index.astro'),/Item return requests/);
 });
+
+const referred={disposition:'refer_for_return_validation',reviewedAt:'2026-12-26T10:10:00.123456Z'};
+const approved={outcome:'arrange_return',reason:'policy_eligible',decidedAt:'2026-12-26T10:20:00.123456Z'};
+const decided={...receipt,review:referred,decision:approved};
+test('return decisions are separately default-off, exact Test only; customer payload is privacy-safe',async()=>{
+ assert.equal(R.allowTestReturnDecisions(TEST_SUPABASE_ORIGIN,'true','true'),true);
+ for(const args of [[origin,'true','true'],[TEST_SUPABASE_ORIGIN,'false','true'],[TEST_SUPABASE_ORIGIN,'true','false'],[TEST_SUPABASE_ORIGIN,'true',undefined]])assert.equal(R.allowTestReturnDecisions(...args),false);
+ const privateDecision={...decided,policyReference:'INDIA-V1',decisionPolicyReference:'INDIA-V1',decision:{...approved,decisionActor:'PRIVATE'}};
+ assert.deepEqual(R.normalizeReturnReceipt(privateDecision,order,item),decided);
+ const queue=R.normalizeReturnQueue({state:'available',more:false,rows:[{...privateDecision,recordedDeliveredQuantity:2,own:false}]});
+ assert.equal(queue.rows[0].decisionPolicyReference,'INDIA-V1');assert.equal(queue.rows[0].decision.decisionActor,undefined);assert.equal(queue.rows[0].policyReference,undefined);
+ assert.throws(()=>R.normalizeReturnQueue({state:'available',more:false,rows:[{...decided,recordedDeliveredQuantity:2,own:false}]}));
+ for(const bad of [{...decided,review:undefined},{...decided,review:{...referred,disposition:'support_review'}},{...decided,decision:{...approved,outcome:'declined'}},{...decided,decision:{...approved,reason:'refund_approved'}},{...decided,decision:{...approved,decidedAt:'2026-12-25T10:00:00Z'}}])assert.throws(()=>R.normalizeReturnReceipt(bad,order,item));
+ const response=await R.returnIntakeResponse(get(),auth,true,async()=>({data:status(privateDecision)}));
+ assert.deepEqual(await response.json(),{apiVersion:1,data:status(decided)});
+ assert.match(R.returnReceiptMessage(decided,'en'),/Wait for instructions.*refund has not been approved/);
+ const decline={...decided,decision:{...approved,outcome:'declined',reason:'policy_ineligible'}};
+ assert.match(R.returnReceiptMessage(decline,'en'),/declined.*customer support/);
+ assert.notEqual(R.returnReceiptMessage(decided,'hi'),R.returnReceiptMessage(decided,'en'));
+});
+test('staff decision requires same-origin, exact actor/revision/policy, confirmation and matching durable receipt',async()=>{
+ const form={expectedActor:actor,requestId,orderId:order,orderItemId:item,expectedQuantity:'2',expectedReason:'damaged',expectedReviewedAt:referred.reviewedAt,reason:'policy_eligible',policyReference:'INDIA-V1',confirmed:'yes'};
+ const make=(body=form,headers={},search='?decision=1')=>new Request(origin+'/admin/return-requests'+search,{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded',...headers},body:new URLSearchParams(body)});
+ let calls=0;const read=async(r,max)=>{assert.equal(max,2048);return r.text();},invoke=async args=>{
+  calls++;assert.deepEqual(args,{p_order_id:order,p_item_id:item,p_request_id:requestId,p_expected_actor:actor,p_expected_quantity:2,p_expected_reason:'damaged',p_expected_reviewed_at:referred.reviewedAt,p_reason:'policy_eligible',p_policy_reference:'INDIA-V1',p_confirmed:true});
+  return{data:{...decided,state:'decided',policyReference:'INDIA-V1'}};
+ };
+ for(const [r,a,e,code] of [
+  [make(),auth,true,403],[make(),staff,false,503],[make(),{state:'authenticated',user:{id:actor,user_metadata:{vetit_admin:true}}},true,403],
+  [make({...form,expectedActor:other}),staff,true,401],[make({...form,reason:'approve_refund'}),staff,true,400],[make({...form,policyReference:'customer@example.invalid'}),staff,true,400],
+  [make({...form,expectedQuantity:'02'}),staff,true,400],[make({...form,expectedReviewedAt:'yesterday'}),staff,true,400],[make({...form,confirmed:'no'}),staff,true,400],
+  [make({...form,refundMinor:'100'}),staff,true,400],[make(form,{origin:'https://foreign.invalid'}),staff,true,403],[make(form,{},'?decision=1&decision=1'),staff,true,400],
+  [make(form,{},''),staff,true,400],[make(form,{'content-type':'text/plain'}),staff,true,415]
+ ])assert.equal((await R.decideReturnForm(r,a,e,read,invoke)).status,code);
+ assert.equal(calls,0);
+ assert.equal((await R.decideReturnForm(make(),staff,true,read,invoke)).state,'decided');assert.equal(calls,1);
+ for(const bad of [{...decided,state:'decided',policyReference:'WRONG'},{...decided,state:'decided',policyReference:'INDIA-V1',quantity:1},{...decided,state:'decided',policyReference:'INDIA-V1',decision:{...approved,reason:'policy_ineligible',outcome:'declined'}}])assert.equal((await R.decideReturnForm(make(),staff,true,read,async()=>({data:bad}))).status,503);
+ for(const state of ['conflict','not_available'])assert.equal((await R.decideReturnForm(make(),staff,true,read,async()=>({data:{state}}))).status,409);
+});
+for(const OS of ['ios','android'])test('actual native order return status shows decision without refund promise or another submission '+OS,()=>{
+ const session={snapshot:()=>({userId:actor}),getSession:async()=>({userId:actor,accessToken:'synthetic'}),subscribe:()=>()=>{}};
+ for(const [r,pattern] of [[decided,/Approved to arrange your return.*refund has not been approved/],[{...decided,decision:{...approved,outcome:'declined',reason:'previously_resolved'}},/previously resolved.*customer support/]]){
+  const ui=mountNativeComponent('NativeReturnIntake.tsx','NativeReturnIntake',{row:{...row,request:r},orderId:order,title:'Pet food',session,apiBaseUrl:origin,testApiOrigin:origin},{},{Platform:{OS}});
+  assert.match(ui.text(),pattern);assert.doesNotMatch(ui.text(),/Send return request|INDIA-V1/);ui.unmount();
+ }
+});
+test('web staff decision form and shared buyer order message are wired; SQL is private and does not alter commerce',()=>{
+ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+ assert.match(read('src/pages/admin/return-requests.astro'),/allowTestReturnDecisions/);assert.match(read('src/pages/admin/return-requests.astro'),/vetit_decide_item_return/);assert.match(read('src/pages/admin/return-requests.astro'),/expectedReviewedAt/);
+ assert.match(read('src/pages/orders.astro'),/returnReceiptMessage\(row.request/);
+ assert.match(read('.env.example'),/VETIT_TEST_RETURN_DECISIONS=false/);
+ const sql=read('supabase/test-project/customer-return-decision.proposal.sql');assert.match(sql,/Disposable loopback marketplace database required/);assert.match(sql,/enable row level security/);assert.match(sql,/pg_advisory_xact_lock/);assert.match(sql,/decision_actor_id=auth.uid\(\)/);assert.doesNotMatch(sql,/\b(update|insert into|delete from) public\.(orders|payments|inventory_levels|fulfilments)\b/i);
+});
+
+test('native return receipt uses refreshed server decision instead of older local submission result',async()=>{
+ const session={snapshot:()=>({userId:actor}),getSession:async()=>({userId:actor,accessToken:'synthetic'}),subscribe:()=>()=>{}};
+ const props={row:{...row},orderId:order,title:'Pet food',session,apiBaseUrl:origin,testApiOrigin:origin};
+ const ui=mountNativeComponent('NativeReturnIntake.tsx','NativeReturnIntake',props,{'../../src/lib/buyer/return-intake.js':{...R,createReturnIntake:opts=>R.createReturnIntake({...opts,request:async p=>p.command?{...receipt,quantity:1}:status({...receipt,quantity:1})})}});
+ ui.button('○ Damaged item').props.onPress();ui.render();ui.button('I confirm this item return request.').props.onPress();ui.render();ui.button('Send return request').props.onPress();await drainNativeTasks();ui.render();
+ assert.match(ui.text(),/Request received. Awaiting review/);
+ props.row={...row,request:{...decided,quantity:1}};ui.render();
+ assert.match(ui.text(),/Approved to arrange your return/);assert.doesNotMatch(ui.text(),/Request received. Awaiting review/);ui.unmount();
+});

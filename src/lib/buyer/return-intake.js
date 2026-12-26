@@ -3,15 +3,24 @@ import {orderId} from './order-contract.js';
 import {readJsonBody} from '../api/json-body.js';
 import {isSameOriginMutation,isSameOriginFormMutation} from '../api/request-security.js';
 export const returnReasons=['damaged','wrong_item','not_as_described','changed_mind','other'];
+export const returnDecisionReasons=['policy_eligible','policy_ineligible','previously_resolved'];
+export const returnDecisionOutcome=reason=>reason==='policy_eligible'?'arrange_return':'declined';
 export const returnDispositions=['refer_for_return_validation','support_review'];
 export const allowTestReturnIntake=(origin,flag)=>origin===TEST_SUPABASE_ORIGIN&&flag==='true';
+export const allowTestReturnDecisions=(origin,intakeFlag,decisionFlag)=>allowTestReturnIntake(origin,intakeFlag)&&decisionFlag==='true';
 const time=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(v)&&Number.isFinite(Date.parse(v));
+const policyReference=v=>typeof v==='string'&&/^[A-Z0-9][A-Z0-9._-]{2,63}$/.test(v);
 const qty=(v,min=1)=>Number.isSafeInteger(v)&&v>=min&&v<=999;
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===[...keys].sort().join(',');
 export function normalizeReturnReceipt(v,expectedOrder,expectedItem){
  if(!v||orderId(v.orderId)!==orderId(expectedOrder)||orderId(v.orderItemId)!==orderId(expectedItem)||!qty(v.quantity)||!returnReasons.includes(v.reason)||!time(v.requestedAt))throw Error('Return request unconfirmed');
  const result={requestId:orderId(v.requestId),orderId:orderId(v.orderId),orderItemId:orderId(v.orderItemId),quantity:v.quantity,reason:v.reason,requestedAt:v.requestedAt};
  if(v.review!==undefined){if(!v.review||!returnDispositions.includes(v.review.disposition)||!time(v.review.reviewedAt))throw Error();result.review={disposition:v.review.disposition,reviewedAt:v.review.reviewedAt};}
+ if(v.decision!==undefined){
+  const d=v.decision;
+  if(result.review?.disposition!=='refer_for_return_validation'||!d||!returnDecisionReasons.includes(d.reason)||d.outcome!==returnDecisionOutcome(d.reason)||!time(d.decidedAt)||Date.parse(d.decidedAt)<Date.parse(result.review.reviewedAt))throw Error('Return decision unconfirmed');
+  result.decision={outcome:d.outcome,reason:d.reason,decidedAt:d.decidedAt};
+ }
  return result;
 }
 export function normalizeReturnIntakes(v,expectedOrder,items){
@@ -28,7 +37,7 @@ export function normalizeReturnIntakes(v,expectedOrder,items){
 }
 export function normalizeReturnQueue(v){
  if(v?.state!=='available'||!Array.isArray(v.rows)||v.rows.length>25||typeof v.more!=='boolean'||v.more&&v.rows.length!==25)throw Error('Invalid queue');
- const rows=v.rows.map(r=>{if(!qty(r.recordedDeliveredQuantity,0)||typeof r.own!=='boolean')throw Error();return{...normalizeReturnReceipt(r,r.orderId,r.orderItemId),recordedDeliveredQuantity:r.recordedDeliveredQuantity,own:r.own};});
+ const rows=v.rows.map(r=>{if(!qty(r.recordedDeliveredQuantity,0)||typeof r.own!=='boolean')throw Error();const receipt=normalizeReturnReceipt(r,r.orderId,r.orderItemId);if(receipt.decision&&!policyReference(r.decisionPolicyReference)||!receipt.decision&&r.decisionPolicyReference!==undefined)throw Error();return{...receipt,recordedDeliveredQuantity:r.recordedDeliveredQuantity,own:r.own,...(receipt.decision?{decisionPolicyReference:r.decisionPolicyReference}:{})};});
  if(new Set(rows.map(r=>r.requestId)).size!==rows.length||new Set(rows.map(r=>r.orderItemId)).size!==rows.length)throw Error('Duplicate queue');
  return {rows,more:v.more};
 }
@@ -95,6 +104,31 @@ export async function reviewReturnForm(request,auth,enabled,readBody,invoke){
   return result(200,'reviewed');
  }catch{return result(503,'unavailable');}
 }
+export async function decideReturnForm(request,auth,enabled,readBody,invoke){
+ const result=(status,state)=>({status,state});
+ if(!enabled||auth.state==='unavailable')return result(503,'unavailable');
+ if(auth.state!=='authenticated'||![true,'true'].includes(auth.user.app_metadata?.vetit_admin)||request.method!=='POST'||!isSameOriginFormMutation(request))return result(403,'restricted');
+ if(request.headers.get('content-type')?.split(';',1)[0]?.trim().toLowerCase()!=='application/x-www-form-urlencoded')return result(415,'invalid_request');
+ let args;
+ try{
+  const query=new URL(request.url).searchParams;
+  if(query.size!==1||query.get('decision')!=='1')throw Error();
+  const f=new URLSearchParams(await readBody(request,2048)),keys=['expectedActor','requestId','orderId','orderItemId','expectedQuantity','expectedReason','expectedReviewedAt','reason','policyReference','confirmed'];
+  if(f.size!==keys.length||!keys.every(k=>f.getAll(k).length===1)||f.get('confirmed')!=='yes'||!returnDecisionReasons.includes(f.get('reason'))||!returnReasons.includes(f.get('expectedReason'))||!time(f.get('expectedReviewedAt'))||! /^[1-9]\d{0,2}$/.test(f.get('expectedQuantity'))||!policyReference(f.get('policyReference')))throw Error();
+  if(f.get('expectedActor')!==auth.user.id)return result(401,'restricted');
+  args={p_order_id:orderId(f.get('orderId')),p_item_id:orderId(f.get('orderItemId')),p_request_id:orderId(f.get('requestId')),p_expected_actor:orderId(auth.user.id),p_expected_quantity:Number(f.get('expectedQuantity')),p_expected_reason:f.get('expectedReason'),p_expected_reviewed_at:f.get('expectedReviewedAt'),p_reason:f.get('reason'),p_policy_reference:f.get('policyReference'),p_confirmed:true};
+ }catch{return result(400,'invalid_request');}
+ try{
+  const {data,error}=await invoke(args);if(error)return result(503,'unavailable');
+  if(data?.state==='not_found')return result(404,'not_found');
+  if(data?.state==='restricted')return result(403,'restricted');
+  if(['conflict','not_available'].includes(data?.state))return result(409,data.state);
+  if(data?.state==='invalid_request')return result(400,'invalid_request');
+  const r=normalizeReturnReceipt(data,args.p_order_id,args.p_item_id);
+  if(data?.state!=='decided'||r.requestId!==args.p_request_id||r.quantity!==args.p_expected_quantity||r.reason!==args.p_expected_reason||r.review?.reviewedAt!==args.p_expected_reviewed_at||r.decision?.reason!==args.p_reason||data.policyReference!==args.p_policy_reference)throw Error();
+  return result(200,'decided');
+ }catch{return result(503,'unavailable');}
+}
 export function returnQueueCursor(params){
  if(params.size===0)return {p_after_at:null,p_after_id:null};
  if(params.size!==2||params.getAll('afterAt').length!==1||params.getAll('afterId').length!==1||!time(params.get('afterAt')))throw Error('Invalid cursor');
@@ -139,4 +173,13 @@ export const returnCopy=language=>language==='hi'?{
 }:{
  title:'Request an item return',intro:'A request is not return or refund approval. Do not send an item back until you receive instructions. One online request per order item in this pilot; contact customer support for extra quantities or exceptions.',delivered:'Recorded delivered quantity',quantity:'Return quantity',choose:'Choose reason',confirm:'I confirm this item return request.',submit:'Send return request',requested:'Request received. Awaiting review.',validation:'Reviewed: return eligibility and instructions still need validation.',support:'Reviewed: further customer support review is needed.',unavailable:'Online return requests are unavailable. Contact customer support.',uncertain:'Request not confirmed. Refresh your order before trying again.',submitting:'Sending request…',reasons:{damaged:'Damaged item',wrong_item:'Wrong item received',not_as_described:'Not as described',changed_mind:'Changed my mind',other:'Other'}
 };
-export const returnReceiptMessage=(r,language)=>{const c=returnCopy(language);return r.review?.disposition==='refer_for_return_validation'?c.validation:r.review?.disposition==='support_review'?c.support:c.requested;};
+export const returnDecisionCopy=language=>language==='hi'?{
+ arrange_return:'वापसी की व्यवस्था के लिए स्वीकृति मिली। निर्देश मिलने तक सामान न भेजें। रिफंड अभी स्वीकृत नहीं है।',
+ policy_ineligible:'समीक्षा की गई नीति के अनुसार वापसी का अनुरोध स्वीकार नहीं हुआ। सवाल या पुनः समीक्षा के लिए ग्राहक सहायता से संपर्क करें।',
+ previously_resolved:'यह अनुरोध पहले हल किए गए मामले के रूप में बंद किया गया। अगर समस्या बाकी है तो ग्राहक सहायता से संपर्क करें।'
+}:{
+ arrange_return:'Approved to arrange your return. Wait for instructions before sending the item. A refund has not been approved.',
+ policy_ineligible:'Return request declined under the reviewed policy. Contact customer support with questions or to request another review.',
+ previously_resolved:'This request was declined because the issue was recorded as previously resolved. Contact customer support if it remains unresolved.'
+};
+export const returnReceiptMessage=(r,language)=>{const c=returnCopy(language),d=returnDecisionCopy(language);return r.decision?(r.decision.outcome==='arrange_return'?d.arrange_return:d[r.decision.reason]):r.review?.disposition==='refer_for_return_validation'?c.validation:r.review?.disposition==='support_review'?c.support:c.requested;};

@@ -3,7 +3,7 @@ import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
 import {authenticateApiRequest} from '../../lib/supabase/api-auth';
 import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
-import {allowTestReturnIntake,returnCopy,returnQueueCursor,normalizeReturnQueue,reviewReturnForm,type ReturnQueue} from '../../lib/buyer/return-intake.js';
+import {allowTestReturnIntake,returnCopy,returnQueueCursor,normalizeReturnQueue,reviewReturnForm,allowTestReturnDecisions,decideReturnForm,returnReceiptMessage,type ReturnQueue} from '../../lib/buyer/return-intake.js';
 import {readBoundedBody} from '../../lib/api/read-bounded-body';
 export const prerender=false;
 Astro.response.headers.set('Cache-Control','private, no-store');
@@ -11,15 +11,20 @@ Astro.response.headers.set('Vary','Cookie, Authorization');
 Astro.response.headers.set('Referrer-Policy','no-referrer');
 Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
 const enabled=allowTestReturnIntake(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_INTAKE);
+const decisionsEnabled=allowTestReturnDecisions(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_INTAKE,import.meta.env.VETIT_TEST_RETURN_DECISIONS);
 const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
 if(enabled&&auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
 const staff=auth.state==='authenticated'&&[true,'true'].includes(auth.user.app_metadata?.vetit_admin);
 let queue:ReturnQueue|null=null,uncertain=false;
 if(Astro.request.method==='POST'&&enabled&&staff){
- const result=await reviewReturnForm(Astro.request,auth,enabled,readBoundedBody,async args=>{
-  if(auth.state!=='authenticated')return {data:null,error:true};return callProposedCommerceRpc(auth.supabase,'vetit_review_item_return',args);
- });
- if(result.state==='reviewed')return Astro.redirect('/admin/return-requests',303);
+ const result=Astro.url.searchParams.has('decision')
+  ?await decideReturnForm(Astro.request,auth,decisionsEnabled,readBoundedBody,async args=>{
+    if(auth.state!=='authenticated')return {data:null,error:true};return callProposedCommerceRpc(auth.supabase,'vetit_decide_item_return',args);
+  })
+  :await reviewReturnForm(Astro.request,auth,enabled,readBoundedBody,async args=>{
+    if(auth.state!=='authenticated')return {data:null,error:true};return callProposedCommerceRpc(auth.supabase,'vetit_review_item_return',args);
+  });
+ if(result.state==='reviewed'||result.state==='decided')return Astro.redirect('/admin/return-requests',303);
  Astro.response.status=result.status;uncertain=true;
 }
 if(!enabled)Astro.response.status=404;
@@ -27,7 +32,7 @@ else if(auth.state==='unavailable')Astro.response.status=503;
 else if(!staff)Astro.response.status=403;
 else if(auth.state==='authenticated'){
  try{
-  const cursor=returnQueueCursor(Astro.url.searchParams);
+  const cursor=returnQueueCursor(Astro.request.method==='POST'?new URLSearchParams():Astro.url.searchParams);
   const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_return_intake_queue',cursor);
   if(error)throw Error();queue=normalizeReturnQueue(data);
  }catch{if(!uncertain)Astro.response.status=503;}
@@ -39,12 +44,26 @@ const copy=returnCopy('en');
 <body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page"><h1>Item return requests</h1>
 {enabled&&staff?<><p>Review the exact delivered item, quantity and applicable policy. A referral is not a return authorisation, inspection, pickup, refund or stock adjustment. Check order, payment, policy and existing return evidence before taking any separate action.</p>
 <p><a href="/admin/orders">Order overview</a> · <a href="/admin/return-requests">Refresh queue</a></p>
-{uncertain&&<p role="alert">Review not confirmed. Refresh and check the recorded outcome before retrying.</p>}
+{uncertain&&<p role="alert">Return action not confirmed. Refresh and check the recorded outcome before retrying.</p>}
 {queue?<>{queue.rows.length?<ul>{queue.rows.map(row=><li class="seller-panel" style="overflow-wrap:anywhere">
 <strong>Order {row.orderId}</strong><p>Order item: {row.orderItemId}</p><p>Requested quantity: {row.quantity} · {copy.reasons[row.reason]}</p><p>Recorded delivered quantity at latest check: {row.recordedDeliveredQuantity}</p><p>Request {row.requestId} · {new Date(row.requestedAt).toLocaleString('en-IN')}</p>
-{row.review?<p role="status">Review recorded: {row.review.disposition==='refer_for_return_validation'?'Refer for return validation':'Further customer support review'} · {new Date(row.review.reviewedAt).toLocaleString('en-IN')}. No refund or return approval.</p>:row.own?<p>Another staff member must review your request.</p>:!uncertain&&auth.state==='authenticated'&&<form method="post" action="/admin/return-requests" class="seller-form">
+{row.review?<p role="status">Review recorded: {row.review.disposition==='refer_for_return_validation'?'Refer for return validation':'Further customer support review'} · {new Date(row.review.reviewedAt).toLocaleString('en-IN')}. Referral only.</p>:row.own?<p>Another staff member must review your request.</p>:!uncertain&&auth.state==='authenticated'&&<form method="post" action="/admin/return-requests" class="seller-form">
 <input type="hidden" name="expectedActor" value={auth.user.id}/><input type="hidden" name="requestId" value={row.requestId}/><input type="hidden" name="orderId" value={row.orderId}/><input type="hidden" name="orderItemId" value={row.orderItemId}/>
 <label>Review outcome <select name="disposition" required><option value="">Choose outcome</option>{row.recordedDeliveredQuantity>=row.quantity&&<option value="refer_for_return_validation">Refer for return validation</option>}<option value="support_review">Further customer support review</option></select></label>
 <label><input type="checkbox" name="confirmed" value="yes" required/> I reviewed the request and understand this does not authorise a return, refund or stock movement.</label><button class="button button-secondary" type="submit">Record review</button>
-</form>}</li>)}</ul>:<p>No return requests on this page.</p>}{next&&<p><a href={next}>Next requests</a></p>}</>:<p role="alert">Return request queue unavailable.</p>}</>:<p role="alert">Return request queue unavailable or access denied.</p>}
+</form>}
+{row.decision?<div class="seller-panel"><p role="status"><strong>{returnReceiptMessage(row,'en')}</strong></p><p>Decision {new Date(row.decision.decidedAt).toLocaleString('en-IN')} · Policy reference: {row.decisionPolicyReference}</p><p>No payment or stock action has been taken by this decision.</p></div>
+ :decisionsEnabled&&row.review?.disposition==='refer_for_return_validation'&&!row.own&&!uncertain&&auth.state==='authenticated'&&
+ <form method="post" action="/admin/return-requests?decision=1" class="seller-form">
+  <h2>Record a return decision</h2>
+  <p>Proceed only after checking the approved market return policy, order/payment records, delivery and any previous resolution. If evidence is inconclusive, use customer support instead. A recorded decision is immutable; corrections must go through support.</p>
+  <input type="hidden" name="expectedActor" value={auth.user.id}/><input type="hidden" name="requestId" value={row.requestId}/><input type="hidden" name="orderId" value={row.orderId}/><input type="hidden" name="orderItemId" value={row.orderItemId}/>
+  <input type="hidden" name="expectedQuantity" value={row.quantity}/><input type="hidden" name="expectedReason" value={row.reason}/><input type="hidden" name="expectedReviewedAt" value={row.review.reviewedAt}/>
+  <label>Decision <select name="reason" required><option value="">Choose decision</option>{row.recordedDeliveredQuantity>=row.quantity&&<option value="policy_eligible">Approve arrangement of return — eligible under reviewed policy</option>}<option value="policy_ineligible">Decline — not eligible under reviewed policy</option><option value="previously_resolved">Decline — issue previously resolved</option></select></label>
+  <label>Approved policy version reference <input name="policyReference" type="text" required minlength="3" maxlength="64" pattern="[A-Z0-9][A-Z0-9._\-]{2,63}" autocomplete="off" placeholder="POLICY-VERSION-ID"/></label>
+  <p>Use only a policy version identifier, not customer details. Approval means arrange instructions; it does not schedule pickup, approve a refund, or adjust inventory.</p>
+  <label><input type="checkbox" name="confirmed" value="yes" required/> I reviewed the exact quantity and applicable approved policy, and confirm this decision.</label>
+  <button class="button button-secondary" type="submit">Record return decision</button>
+ </form>}
+</li>)}</ul>:<p>No return requests on this page.</p>}{next&&<p><a href={next}>Next requests</a></p>}</>:<p role="alert">Return request queue unavailable.</p>}</>:<p role="alert">Return request queue unavailable or access denied.</p>}
 <p><a href="/admin">Return to administration</a></p></main></div></body></html>

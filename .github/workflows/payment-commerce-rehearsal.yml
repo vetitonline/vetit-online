@@ -52,6 +52,7 @@ on:
       - 'src/pages/admin/return-requests.astro'
       - 'mobile/src/NativeReturnIntake.tsx'
       - 'supabase/test-project/customer-item-return-intake.proposal.sql'
+      - 'supabase/test-project/customer-return-decision.proposal.sql'
       - 'tests/customer-return-intake.test.mjs'
       - 'src/lib/community/**'
       - 'src/pages/community.astro'
