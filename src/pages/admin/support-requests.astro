@@ -3,7 +3,7 @@ import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
 import {authenticateApiRequest} from '../../lib/supabase/api-auth';
 import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
-import {supportEnabled,normalizeSupportQueue,supportCursor,supportCopy,supportTransitions,reviewSupportForm} from '../../lib/support/intake.js';
+import {supportEnabled,normalizeSupportQueue,supportCursor,supportCopy,supportTransitions,supportCustomerUpdate,reviewSupportForm} from '../../lib/support/intake.js';
 import {readBoundedBody} from '../../lib/api/read-bounded-body';
 export const prerender=false;
 Astro.response.headers.set('Cache-Control','private, no-store');
@@ -45,7 +45,7 @@ const copy=supportCopy('en');
 <nav aria-label="Support queue"><a href="/admin/support-requests" aria-current={view==='active'?'page':undefined}>Active requests</a> · <a href="/admin/support-requests?view=resolved" aria-current={view==='resolved'?'page':undefined}>Marked resolved</a></nav>
 {submissionUnconfirmed&&<p role="alert">Update not confirmed. Refresh the relevant queue and check the status before trying again.</p>}
 {queue?<>{queue.rows.length?<ul>{queue.rows.map(row=><li class="seller-panel"><h2>{copy.topics[row.topic]}</h2><p>Reference: {row.caseId}</p><p>Account: {row.accountId}</p><p>{new Date(row.createdAt).toLocaleString('en-IN')}</p><p style="overflow-wrap:anywhere">{row.message}</p><p><strong>{copy.statuses[row.caseStatus]}</strong></p>
-{row.latestUpdate&&<><p>Latest support update: {new Date(row.latestUpdate.updatedAt).toLocaleString('en-IN')}</p><p style="overflow-wrap:anywhere">{row.latestUpdate.message}</p></>}
+{row.latestUpdate&&<><p>{supportCustomerUpdate(row.caseStatus)?'Latest customer reply':'Latest support update'}: {new Date(row.latestUpdate.updatedAt).toLocaleString('en-IN')}</p><p style="overflow-wrap:anywhere">{row.latestUpdate.message}</p></>}
 {!submissionUnconfirmed&&auth?.state==='authenticated'&&row.accountId!==auth.user.id&&supportTransitions(row.caseStatus).length>0&&
 <form method="post" action="/admin/support-requests" class="seller-business-form">
  <input type="hidden" name="expectedActor" value={auth.user.id}/><input type="hidden" name="caseId" value={row.caseId}/>

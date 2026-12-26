@@ -43,8 +43,8 @@ create table vetit_support_intake.case_events(
  previous_event_id uuid,
  previous_generation integer generated always as (generation-1) stored,
  previous_status text,
- status text not null check(status in ('acknowledged','escalated','resolved')),
- staff_id uuid not null,
+ status text not null check(status in ('acknowledged','escalated','resolved','customer_replied','reopened')),
+ actor_id uuid not null,
  message text not null check(char_length(message) between 10 and 500 and message=btrim(message) and message !~ '[[:cntrl:]]' and message !~ ('['||chr(127)||'-'||chr(159)||']')),
  created_at timestamptz not null default clock_timestamp(),
  unique(case_id,generation),
@@ -52,21 +52,39 @@ create table vetit_support_intake.case_events(
  foreign key(case_id,previous_event_id,previous_generation,previous_status) references vetit_support_intake.case_events(case_id,event_id,generation,status),
  check((generation=1 and previous_event_id is null and previous_status is null) or (generation>1 and previous_event_id is not null and previous_status is not null)),
  check(case when previous_status is null then status in ('acknowledged','escalated')
-            when previous_status='acknowledged' then status in ('escalated','resolved')
-            when previous_status='escalated' then status='resolved' else false end)
+            when previous_status='acknowledged' then status in ('escalated','resolved','customer_replied')
+            when previous_status='escalated' then status in ('resolved','customer_replied')
+            when previous_status='resolved' then status='reopened'
+            when previous_status='customer_replied' then status in ('acknowledged','escalated','resolved')
+            when previous_status='reopened' then status in ('acknowledged','escalated') else false end)
 );
-create index support_resolved_event on vetit_support_intake.case_events(case_id) where status='resolved';
+create index support_customer_event_recent on vetit_support_intake.case_events(case_id,created_at desc) where status in ('customer_replied','reopened');
 alter table vetit_support_intake.case_events enable row level security;
 revoke all on vetit_support_intake.case_events from public,anon,authenticated;
 grant select on vetit_support_intake.case_events to vetit_support_staff;
 grant select(case_id,event_id,status,created_at,message,generation) on vetit_support_intake.case_events to vetit_support_writer;
-grant insert(case_id,generation,previous_event_id,previous_status,status,staff_id,message) on vetit_support_intake.case_events to vetit_support_staff;
+grant insert(case_id,generation,previous_event_id,previous_status,status,actor_id,message) on vetit_support_intake.case_events to vetit_support_staff;
 create policy support_event_read on vetit_support_intake.case_events for select to vetit_support_staff,vetit_support_writer
  using(exists(select 1 from vetit_support_intake.cases c where c.case_id=case_events.case_id
  and (c.account_id=(select auth.uid()) or coalesce((select auth.jwt()->'app_metadata'->>'vetit_admin')='true',false))));
 create policy support_event_write on vetit_support_intake.case_events for insert to vetit_support_staff
- with check(staff_id=(select auth.uid()) and coalesce((select auth.jwt()->'app_metadata'->>'vetit_admin')='true',false)
+ with check(status in ('acknowledged','escalated','resolved') and actor_id=(select auth.uid()) and coalesce((select auth.jwt()->'app_metadata'->>'vetit_admin')='true',false)
  and exists(select 1 from vetit_support_intake.cases c where c.case_id=case_events.case_id and c.account_id<>(select auth.uid())));
+-- Owner follow-up has an independent role. It cannot see or impersonate staff
+-- identities, modify cases, or insert any staff disposition.
+create role vetit_support_customer nologin noinherit nobypassrls;
+grant usage on schema vetit_support_intake,public,auth to vetit_support_customer;
+grant execute on function auth.uid() to vetit_support_customer;
+grant select(case_id,account_id) on vetit_support_intake.cases to vetit_support_customer;
+create policy support_customer_case_read on vetit_support_intake.cases for select to vetit_support_customer
+ using(account_id=(select auth.uid()));
+grant select(case_id,event_id,generation,status,created_at,message) on vetit_support_intake.case_events to vetit_support_customer;
+grant insert(case_id,generation,previous_event_id,previous_status,status,actor_id,message) on vetit_support_intake.case_events to vetit_support_customer;
+create policy support_customer_event_read on vetit_support_intake.case_events for select to vetit_support_customer
+ using(exists(select 1 from vetit_support_intake.cases c where c.case_id=case_events.case_id and c.account_id=(select auth.uid())));
+create policy support_customer_event_write on vetit_support_intake.case_events for insert to vetit_support_customer
+ with check(status in ('customer_replied','reopened') and actor_id=(select auth.uid())
+ and exists(select 1 from vetit_support_intake.cases c where c.case_id=case_events.case_id and c.account_id=(select auth.uid())));
 -- RPC role cannot alter existing cases, access Auth contact data, or alter commerce.
 -- User text is plain text only; never execute, log, interpolate into queries or render as markup.
 create function public.vetit_my_support_cases() returns jsonb
@@ -75,10 +93,10 @@ declare results jsonb;
 begin
  if auth.uid() is null then return jsonb_build_object('state','restricted'); end if;
  select coalesce(jsonb_agg(jsonb_build_object('caseId',c.case_id,'clientRequestId',c.client_request_id,'topic',c.topic,'createdAt',c.created_at,
-  'caseStatus',coalesce(e.status,'received'),'latestUpdate',case when e.event_id is null then null else jsonb_build_object('updatedAt',e.created_at,'message',e.message) end)
+  'caseVersion',coalesce(e.generation,0),'caseStatus',coalesce(e.status,'received'),'latestUpdate',case when e.event_id is null then null else jsonb_build_object('updatedAt',e.created_at,'message',e.message) end)
   order by c.created_at desc,c.case_id desc),'[]'::jsonb)
  into results from (select case_id,client_request_id,topic,created_at from vetit_support_intake.cases where account_id=auth.uid() order by created_at desc,case_id desc limit 20) c
- left join lateral (select event_id,status,created_at,message from vetit_support_intake.case_events where case_id=c.case_id order by generation desc limit 1) e on true;
+ left join lateral (select event_id,status,created_at,message,generation from vetit_support_intake.case_events where case_id=c.case_id order by generation desc limit 1) e on true;
  return jsonb_build_object('state','available','accountId',auth.uid(),'rows',results);
 end $$;
 create function public.vetit_submit_support_case(p_client_request_id uuid,p_topic text,p_message text) returns jsonb
@@ -109,7 +127,7 @@ begin
  with page as (
   select c.case_id,c.account_id,c.topic,c.message,c.created_at from vetit_support_intake.cases c
   where (p_after_at is null or (c.created_at,c.case_id)>(p_after_at,p_after_id))
-    and ((p_view='resolved')=exists(select 1 from vetit_support_intake.case_events e where e.case_id=c.case_id and e.status='resolved'))
+    and ((p_view='resolved')=coalesce((select e.status='resolved' from vetit_support_intake.case_events e where e.case_id=c.case_id order by e.generation desc limit 1),false))
   order by created_at,case_id limit 26
  ), numbered as (select *,row_number() over(order by created_at,case_id) n from page)
  select coalesce(jsonb_agg(jsonb_build_object('caseId',c.case_id,'accountId',c.account_id,'topic',c.topic,'message',c.message,'createdAt',c.created_at,
@@ -139,7 +157,7 @@ begin
   next_generation:=1;previous_status:=null;
  else
   if prior.event_id is distinct from p_previous_event_id then
-   if prior.previous_event_id is not distinct from p_previous_event_id and prior.staff_id=auth.uid() and prior.status=p_status and prior.message=p_message then
+   if prior.previous_event_id is not distinct from p_previous_event_id and prior.actor_id=auth.uid() and prior.status=p_status and prior.message=p_message then
     return jsonb_build_object('state','updated','caseId',prior.case_id,'previousEventId',prior.previous_event_id,'caseStatus',prior.status,
       'latestUpdate',jsonb_build_object('eventId',prior.event_id,'updatedAt',prior.created_at,'message',prior.message));
    end if;
@@ -149,13 +167,54 @@ begin
  end if;
  if not (case when previous_status is null then p_status in ('acknowledged','escalated')
               when previous_status='acknowledged' then p_status in ('escalated','resolved')
-              when previous_status='escalated' then p_status='resolved' else false end)
+              when previous_status='escalated' then p_status='resolved'
+              when previous_status='customer_replied' then p_status in ('acknowledged','escalated','resolved')
+              when previous_status='reopened' then p_status in ('acknowledged','escalated') else false end)
  then return jsonb_build_object('state','invalid_transition'); end if;
- insert into vetit_support_intake.case_events(case_id,generation,previous_event_id,previous_status,status,staff_id,message)
+ insert into vetit_support_intake.case_events(case_id,generation,previous_event_id,previous_status,status,actor_id,message)
  values(p_case_id,next_generation,p_previous_event_id,previous_status,p_status,auth.uid(),p_message) returning * into result;
  return jsonb_build_object('state','updated','caseId',result.case_id,'previousEventId',result.previous_event_id,'caseStatus',result.status,
    'latestUpdate',jsonb_build_object('eventId',result.event_id,'updatedAt',result.created_at,'message',result.message));
 end $$;
+-- Same case lock as staff updates, plus a per-owner follow-up quota lock.
+-- The caller supplies only the case, exact version, and text. Status is derived.
+create function public.vetit_followup_support_case(p_case_id uuid,p_expected_version integer,p_message text) returns jsonb
+language plpgsql security definer set search_path='' set row_security=on as $$
+declare prior record; result record; next_status text; recent integer;
+begin
+ if auth.uid() is null then return jsonb_build_object('state','restricted'); end if;
+ if p_case_id is null or p_expected_version is null or p_expected_version<1 or p_expected_version>=2147483647 or p_message is null
+ or char_length(p_message) not between 10 and 500 or p_message<>btrim(p_message) or p_message ~ '[[:cntrl:]]' or p_message ~ ('['||chr(127)||'-'||chr(159)||']')
+ then return jsonb_build_object('state','invalid_request'); end if;
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(auth.uid()::text,74063144));
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_case_id::text,74063143));
+ if not exists(select 1 from vetit_support_intake.cases c where c.case_id=p_case_id and c.account_id=auth.uid())
+ then return jsonb_build_object('state','not_found'); end if;
+ select event_id,generation,status,created_at,message into prior from vetit_support_intake.case_events e where e.case_id=p_case_id order by e.generation desc limit 1;
+ if not found then return jsonb_build_object('state','stale'); end if;
+ if prior.generation<>p_expected_version then
+  if prior.generation=p_expected_version+1 and prior.status in ('customer_replied','reopened') and prior.message=p_message then
+   return jsonb_build_object('state','updated','accountId',auth.uid(),'caseId',p_case_id,'caseVersion',prior.generation,
+    'caseStatus',prior.status,'latestUpdate',jsonb_build_object('updatedAt',prior.created_at,'message',prior.message));
+  end if;
+  return jsonb_build_object('state','stale');
+ end if;
+ next_status:=case when prior.status in ('acknowledged','escalated') then 'customer_replied' when prior.status='resolved' then 'reopened' else null end;
+ if next_status is null then return jsonb_build_object('state','invalid_transition'); end if;
+ select count(*) into recent from vetit_support_intake.case_events e join vetit_support_intake.cases c on c.case_id=e.case_id
+ where c.account_id=auth.uid() and e.status in ('customer_replied','reopened') and e.created_at>=clock_timestamp()-interval '24 hours';
+ if recent>=5 then return jsonb_build_object('state','limited'); end if;
+ insert into vetit_support_intake.case_events(case_id,generation,previous_event_id,previous_status,status,actor_id,message)
+ values(p_case_id,prior.generation+1,prior.event_id,prior.status,next_status,auth.uid(),p_message)
+ returning generation,status,created_at,message into result;
+ return jsonb_build_object('state','updated','accountId',auth.uid(),'caseId',p_case_id,'caseVersion',result.generation,
+  'caseStatus',result.status,'latestUpdate',jsonb_build_object('updatedAt',result.created_at,'message',result.message));
+end $$;
+grant create on schema public to vetit_support_customer;
+alter function public.vetit_followup_support_case(uuid,integer,text) owner to vetit_support_customer;
+revoke create on schema public from vetit_support_customer;
+revoke all on function public.vetit_followup_support_case(uuid,integer,text) from public,anon,authenticated;
+grant execute on function public.vetit_followup_support_case(uuid,integer,text) to authenticated;
 grant create on schema public to vetit_support_staff;
 alter function public.vetit_staff_update_support_case(uuid,uuid,text,text) owner to vetit_support_staff;
 revoke create on schema public from vetit_support_staff;

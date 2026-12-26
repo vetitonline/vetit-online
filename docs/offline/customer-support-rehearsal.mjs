@@ -12,7 +12,7 @@ async function run(){
  const a=randomUUID(),b=randomUUID(),staff=randomUUID(),nonce=randomUUID(),note='Synthetic support description only';
  async function as(role,uid,admin,fn,commit=false){
   const c=await pool.connect();try{
-   await c.query('begin');assert.ok(['anon','authenticated','vetit_support_writer','vetit_support_staff'].includes(role));await c.query('set local role '+role);
+   await c.query('begin');assert.ok(['anon','authenticated','vetit_support_writer','vetit_support_staff','vetit_support_customer'].includes(role));await c.query('set local role '+role);
    await c.query("select set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claims',$2,true)",[uid??'',JSON.stringify({app_metadata:{vetit_admin:admin},user_metadata:{vetit_admin:true}})]);
    const result=await fn(c);await c.query(commit?'commit':'rollback');return result;
   }catch(e){await c.query('rollback');throw e;}finally{c.release();}
@@ -20,7 +20,8 @@ async function run(){
  const submit=(uid,client=nonce,topic='order',message=note)=>as('authenticated',uid,false,async c=>(await c.query('select public.vetit_submit_support_case($1,$2,$3) r',[client,topic,message])).rows[0].r,true);
  const history=(uid,admin=false)=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_my_support_cases() r')).rows[0].r);
  const queue=(uid,admin=false,at=null,id=null,view='active')=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_admin_support_queue($1,$2,$3) r',[at,id,view])).rows[0].r);
- const staffNote='Synthetic staff update only';
+ const staffNote='Synthetic staff update only',customerNote='Synthetic customer follow-up only';
+ const follow=(uid,caseId,expected=1,message=customerNote,admin=false)=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_followup_support_case($1,$2,$3) r',[caseId,expected,message])).rows[0].r,true);
  const update=(uid,admin,caseId,previous=null,status='acknowledged',message=staffNote)=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_staff_update_support_case($1,$2,$3,$4) r',[caseId,previous,status,message])).rows[0].r,true);
  try{
   assert.deepEqual(await row("select current_database() name,host(inet_server_addr()) host"),{name:'vetit_payment_inbox_scratch',host:'127.0.0.1'});
@@ -37,7 +38,7 @@ async function run(){
   assert.deepEqual(await submit(a,nonce,'delivery',note),{state:'conflict'});
   assert.deepEqual(await submit(a,nonce,'order',note+' changed'),{state:'conflict'});
   const {state,accountId,...projected}=first;
-  assert.deepEqual(await history(a),{state:'available',accountId:a,rows:[{...projected,caseStatus:'received',latestUpdate:null}]});
+  assert.deepEqual(await history(a),{state:'available',accountId:a,rows:[{...projected,caseVersion:0,caseStatus:'received',latestUpdate:null}]});
   assert.deepEqual(await history(b),{state:'available',accountId:b,rows:[]});
   assert.deepEqual(await history(staff,true),{state:'available',accountId:staff,rows:[]});
   assert.deepEqual(await queue(a),{state:'restricted'});assert.deepEqual(await queue(null,true),{state:'restricted'});
@@ -68,7 +69,7 @@ async function run(){
   assert.deepEqual(await update(b,true,first.caseId),{state:'stale'});
   assert.deepEqual(await update(staff,true,first.caseId,null,'escalated'),{state:'stale'});
   const acknowledged=(await history(a)).rows.find(r=>r.caseId===first.caseId);
-  assert.deepEqual(acknowledged,{...projected,caseStatus:'acknowledged',latestUpdate:{updatedAt:ack.latestUpdate.updatedAt,message:staffNote}});
+  assert.deepEqual(acknowledged,{...projected,caseVersion:1,caseStatus:'acknowledged',latestUpdate:{updatedAt:ack.latestUpdate.updatedAt,message:staffNote}});
   assert.doesNotMatch(JSON.stringify(acknowledged),new RegExp(staff+'|'+ack.latestUpdate.eventId));
   assert.equal((await history(b)).rows[0].caseStatus,'received');
   const showing=(await queue(staff,true)).rows.find(r=>r.caseId===first.caseId);
@@ -87,13 +88,53 @@ async function run(){
   const closed=await queue(staff,true,null,null,'resolved');assert.equal(closed.rows.length,1);assert.equal(closed.rows[0].caseId,first.caseId);assert.deepEqual(closed.rows[0].latestUpdate,resolved.latestUpdate);
   assert.equal(closed.rows[0].caseStatus,'resolved');
   assert.equal((await row('select count(*)::int n from vetit_support_intake.case_events')).n,3);
+  assert.deepEqual(await follow(null,first.caseId,3),{state:'restricted'});
+  assert.deepEqual(await follow(b,first.caseId,3),{state:'not_found'});
+  assert.deepEqual(await follow(staff,first.caseId,3,customerNote,true),{state:'not_found'});
+  assert.deepEqual(await follow(a,first.caseId,0),{state:'invalid_request'});
+  assert.deepEqual(await follow(a,first.caseId,3,'short'),{state:'invalid_request'});
+  assert.deepEqual(await follow(a,first.caseId,2),{state:'stale'});
+  const [reopened,reopenRetry]=await Promise.all([follow(a,first.caseId,3),follow(a,first.caseId,3)]);
+  assert.equal(reopened.state,'updated');assert.equal(reopened.caseStatus,'reopened');assert.equal(reopened.caseVersion,4);assert.deepEqual(reopened,reopenRetry);
+  assert.deepEqual(await follow(a,first.caseId,3,customerNote+' changed'),{state:'stale'});
+  assert.deepEqual(await follow(a,first.caseId,4),{state:'invalid_transition'});
+  assert.equal((await queue(staff,true,null,null,'resolved')).rows.some(r=>r.caseId===first.caseId),false);
+  const activeReopened=(await queue(staff,true)).rows.find(r=>r.caseId===first.caseId);
+  assert.equal(activeReopened.caseStatus,'reopened');assert.equal(activeReopened.latestUpdate.message,customerNote);
+  assert.deepEqual(await update(staff,true,first.caseId,resolved.latestUpdate.eventId,'acknowledged'),{state:'stale'});
+  assert.deepEqual(await update(staff,true,first.caseId,activeReopened.latestUpdate.eventId,'resolved'),{state:'invalid_transition'});
+  const newAck=await update(staff,true,first.caseId,activeReopened.latestUpdate.eventId,'acknowledged');
+  assert.equal(newAck.caseStatus,'acknowledged');
+  const [reply,replyRetry]=await Promise.all([follow(a,first.caseId,5),follow(a,first.caseId,5)]);
+  assert.equal(reply.caseStatus,'customer_replied');assert.equal(reply.caseVersion,6);assert.deepEqual(reply,replyRetry);
+  const replyRow=(await history(a)).rows.find(r=>r.caseId===first.caseId);
+  assert.deepEqual(replyRow,{...projected,caseVersion:6,caseStatus:'customer_replied',latestUpdate:reply.latestUpdate});
+  assert.equal((await history(b)).rows[0].caseStatus,'received');
+  let version=6;
+  for(let i=0;i<3;i++){
+   const current=(await queue(staff,true)).rows.find(r=>r.caseId===first.caseId);
+   assert.equal((await update(staff,true,first.caseId,current.latestUpdate.eventId,'acknowledged')).state,'updated');
+   version++;
+   const next=await follow(a,first.caseId,version);assert.equal(next.state,'updated');version++;
+  }
+  const current=(await queue(staff,true)).rows.find(r=>r.caseId===first.caseId);
+  assert.equal((await update(staff,true,first.caseId,current.latestUpdate.eventId,'acknowledged')).state,'updated');version++;
+  assert.deepEqual(await follow(a,first.caseId,version),{state:'limited'});
+  assert.equal((await history(a)).rows.find(r=>r.caseId===first.caseId).caseVersion,version);
+  await assert.rejects(as('anon',a,false,c=>c.query('select public.vetit_followup_support_case($1,3,$2)',[first.caseId,customerNote])),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_customer',a,false,c=>c.query('select actor_id from vetit_support_intake.case_events')),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_customer',a,false,c=>c.query("insert into vetit_support_intake.case_events(case_id,generation,status,actor_id,message) values($1,1,'acknowledged',$2,$3)",[first.caseId,a,customerNote])),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_customer',b,false,c=>c.query("insert into vetit_support_intake.case_events(case_id,generation,status,actor_id,message) values($1,1,'acknowledged',$2,$3)",[first.caseId,b,customerNote])),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_customer',a,false,c=>c.query('delete from vetit_support_intake.case_events')),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_customer',a,false,c=>c.query("update public.synthetic_transactions set state='cancelled'")),e=>e.code==='42501');
+  assert.deepEqual(await row("select rolcanlogin,rolbypassrls,rolsuper,pg_has_role('authenticated','vetit_support_customer','MEMBER') member from pg_roles where rolname='vetit_support_customer'"),{rolcanlogin:false,rolbypassrls:false,rolsuper:false,member:false});
   await assert.rejects(as('anon',a,false,c=>c.query("select public.vetit_staff_update_support_case($1,null,'acknowledged',$2)",[first.caseId,staffNote])),e=>e.code==='42501');
   await assert.rejects(as('authenticated',a,false,c=>c.query('select * from vetit_support_intake.case_events')),e=>e.code==='42501');
-  await assert.rejects(as('vetit_support_writer',a,false,c=>c.query('select staff_id from vetit_support_intake.case_events')),e=>e.code==='42501');
-  await assert.rejects(as('vetit_support_writer',a,false,c=>c.query("insert into vetit_support_intake.case_events(case_id,generation,status,staff_id,message) values($1,1,'acknowledged',$2,$3)",[bcase.caseId,a,staffNote])),e=>e.code==='42501');
-  await assert.rejects(as('vetit_support_staff',b,true,c=>c.query("insert into vetit_support_intake.case_events(case_id,generation,status,staff_id,message) values($1,1,'acknowledged',$2,$3)",[bcase.caseId,b,staffNote])),e=>e.code==='42501');
-  await assert.rejects(as('vetit_support_staff',staff,true,c=>c.query("insert into vetit_support_intake.case_events(case_id,generation,status,staff_id,message) values($1,1,'resolved',$2,$3)",[bcase.caseId,staff,staffNote])),e=>e.code==='23514');
-  await assert.rejects(as('vetit_support_staff',staff,true,c=>c.query("insert into vetit_support_intake.case_events(case_id,generation,previous_event_id,previous_status,status,staff_id,message) values($1,2,$2,'acknowledged','resolved',$3,$4)",[bcase.caseId,ack.latestUpdate.eventId,staff,staffNote])),e=>e.code==='23503');
+  await assert.rejects(as('vetit_support_writer',a,false,c=>c.query('select actor_id from vetit_support_intake.case_events')),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_writer',a,false,c=>c.query("insert into vetit_support_intake.case_events(case_id,generation,status,actor_id,message) values($1,1,'acknowledged',$2,$3)",[bcase.caseId,a,staffNote])),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_staff',b,true,c=>c.query("insert into vetit_support_intake.case_events(case_id,generation,status,actor_id,message) values($1,1,'acknowledged',$2,$3)",[bcase.caseId,b,staffNote])),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_staff',staff,true,c=>c.query("insert into vetit_support_intake.case_events(case_id,generation,status,actor_id,message) values($1,1,'resolved',$2,$3)",[bcase.caseId,staff,staffNote])),e=>e.code==='23514');
+  await assert.rejects(as('vetit_support_staff',staff,true,c=>c.query("insert into vetit_support_intake.case_events(case_id,generation,previous_event_id,previous_status,status,actor_id,message) values($1,2,$2,'acknowledged','resolved',$3,$4)",[bcase.caseId,ack.latestUpdate.eventId,staff,staffNote])),e=>e.code==='23503');
   await assert.rejects(as('vetit_support_staff',staff,true,c=>c.query("update vetit_support_intake.case_events set message='test modification'")),e=>e.code==='42501');
   await assert.rejects(as('vetit_support_staff',staff,true,c=>c.query('delete from vetit_support_intake.case_events')),e=>e.code==='42501');
   await assert.rejects(as('vetit_support_staff',staff,true,c=>c.query('select email from auth.users')),e=>e.code==='42501');
@@ -111,6 +152,6 @@ async function run(){
   assert.equal((await row('select count(*)::int n from auth.users')).n,25);
   assert.equal((await row('select state from public.synthetic_transactions where id=$1',[transaction])).state,'paid');
   assert.deepEqual(await row("select rolcanlogin,rolbypassrls,rolsuper,pg_has_role('authenticated','vetit_support_writer','MEMBER') member from pg_roles where rolname='vetit_support_writer'"),{rolcanlogin:false,rolbypassrls:false,rolsuper:false,member:false});
-  console.log('Support intake: concurrent idempotency, owner isolation, verified administrator queue, bounded submission/pagination, immutable concurrent staff transitions, active/resolved queue, owner-only status, and no Auth/commerce access passed.');
+  console.log('Support intake: concurrent idempotency, owner isolation, verified administrator queue, bounded submission/pagination, immutable concurrent staff/customer transitions, reopened active queue, follow-up quota and owner-only status, and no Auth/commerce access passed.');
  }finally{await pool.end();}
 }

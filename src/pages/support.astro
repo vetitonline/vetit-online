@@ -15,12 +15,12 @@ const copy=supportCopy('en');
 ---
 <!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Support requests | Vetit Online</title></head>
 <body><div class="page-shell"><SiteHeader/><main class="support-page">
-{enabled?<><h1>{copy.title}</h1><p>{copy.notice}</p><p>A request records an issue for review only. It does not cancel purchases, change appointments, provide veterinary advice or trigger refunds. Staff updates appear in your recent requests. A marked resolution records a staff decision, not proof of a refund or other transaction.</p>
+{enabled?<><h1>{copy.title}</h1><p>{copy.notice}</p><p>A request records an issue for review only. It does not cancel purchases, change appointments, provide veterinary advice or trigger refunds. Staff updates appear in your recent requests. Choose an eligible existing case to reply or reopen it. A marked resolution records a staff decision, not proof of a refund or other transaction.</p>
 {auth?.state==='authenticated'?<section id="support-workspace">
  <p id="support-status" role="status" aria-live="polite">{copy.loading}</p>
  <ul id="support-history" aria-label="Recent requests"></ul>
  <form id="support-form" hidden>
-  <label for="support-topic">Topic</label><select id="support-topic" required><option value="">Choose a topic</option>{SUPPORT_TOPICS.map(t=><option value={t}>{copy.topics[t]}</option>)}</select>
+  <label for="support-topic">New topic or existing case</label><select id="support-topic" required><option value="">Choose a topic</option>{SUPPORT_TOPICS.map(t=><option value={t}>{copy.topics[t]}</option>)}</select>
   <label for="support-message">{copy.message}</label><input id="support-message" type="text" minlength="10" maxlength="500" autocomplete="off" required/>
   <label><input id="support-confirm" type="checkbox" required/> I have checked my description for sensitive information.</label>
   <button class="button button-primary" id="support-submit" type="submit" disabled>{copy.submit}</button>
@@ -32,22 +32,30 @@ const copy=supportCopy('en');
 </main></div></body></html>
 <style>.support-page{max-width:43rem;margin:2rem auto;padding:0 1rem 2rem;line-height:1.6}.support-page form{display:grid;gap:.7rem;margin:1rem 0}.support-page select,.support-page input[type=text]{min-height:44px;padding:.6rem;border:1px solid #9385aa;border-radius:.5rem}.support-page [hidden]{display:none!important}.support-page ul{padding-left:1.25rem;overflow-wrap:anywhere}.support-page button{margin:.3rem 0}.support-page :focus-visible{outline:2px solid #6339a8;outline-offset:3px}</style>
 <script>
-import {createSupportWorkspace,supportCopy,SUPPORT_TOPICS,supportMessageValid,type SupportTopic,type SupportState} from '../lib/support/intake.js';
+import {createSupportWorkspace,supportCopy,SUPPORT_TOPICS,supportMessageValid,supportFollowupAllowed,supportCustomerUpdate,type SupportCase,type SupportTopic,type SupportState} from '../lib/support/intake.js';
 const workspace=document.getElementById('support-workspace');
 if(workspace){
  const copy=supportCopy('en'),status=document.getElementById('support-status')!,history=document.getElementById('support-history')!;
  const form=document.getElementById('support-form') as HTMLFormElement,topic=document.getElementById('support-topic') as HTMLSelectElement,message=document.getElementById('support-message') as HTMLInputElement,confirm=document.getElementById('support-confirm') as HTMLInputElement;
  const submit=document.getElementById('support-submit') as HTMLButtonElement,retry=document.getElementById('support-retry') as HTMLButtonElement,refresh=document.getElementById('support-refresh') as HTMLButtonElement;
- const valid=()=>!form.hidden&&SUPPORT_TOPICS.includes(topic.value as SupportTopic)&&supportMessageValid(message.value)&&confirm.checked;
+ let eligible:SupportCase[]=[];
+ const selectedCase=()=>eligible.find(r=>topic.value==='case:'+r.caseId);
+ const valid=()=>!form.hidden&&(SUPPORT_TOPICS.includes(topic.value as SupportTopic)||Boolean(selectedCase()))&&supportMessageValid(message.value)&&confirm.checked;
+ const sync=()=>{submit.disabled=!valid();const row=selectedCase();submit.textContent=row?(row.caseStatus==='resolved'?copy.reopen:copy.followup):copy.submit;};
  const render=(state:SupportState)=>{
   form.hidden=state.phase!=='ready'||state.retry;retry.hidden=state.phase!=='ready'||!state.retry;
-  topic.value='';message.value='';confirm.checked=false;submit.disabled=true;
+  eligible=state.phase==='ready'&&!state.retry?state.rows.filter(r=>supportFollowupAllowed(r.caseStatus)):[];
+  topic.replaceChildren();
+  const addOption=(value:string,label:string)=>{const option=document.createElement('option');option.value=value;option.textContent=label;topic.append(option);};
+  addOption('','Choose a topic or case');for(const t of SUPPORT_TOPICS)addOption(t,copy.topics[t]);
+  for(const row of eligible)addOption('case:'+row.caseId,(row.caseStatus==='resolved'?copy.reopen:copy.followup)+' · '+copy.topics[row.topic]+' · '+row.caseId);
+  topic.value='';message.value='';confirm.checked=false;sync();
   refresh.disabled=state.phase==='loading'||state.phase==='submitting';
   history.replaceChildren();
   if(state.phase==='ready')for(const row of state.rows){
    const item=document.createElement('li');
    item.textContent=copy.topics[row.topic]+' · '+copy.statuses[row.caseStatus]+' · '+new Date(row.createdAt).toLocaleString('en-IN')+' · '+row.caseId;
-   if(row.latestUpdate)item.textContent+=' · '+copy.staffUpdate+': '+row.latestUpdate.message+' · '+new Date(row.latestUpdate.updatedAt).toLocaleString('en-IN');
+   if(row.latestUpdate)item.textContent+=' · '+(supportCustomerUpdate(row.caseStatus)?copy.customerUpdate:copy.staffUpdate)+': '+row.latestUpdate.message+' · '+new Date(row.latestUpdate.updatedAt).toLocaleString('en-IN');
    history.append(item);
   }
   status.textContent=state.phase==='ready'?(state.limited?copy.limited:state.retry?'No confirmed receipt for the last request. You can explicitly retry the same request.':state.rows.length?'Recent requests (up to 20).':copy.empty):state.phase==='loading'?copy.loading:state.phase==='submitting'?copy.sending:state.phase==='uncertain'?copy.uncertain:state.phase==='unavailable'?copy.unavailable:'';
@@ -57,9 +65,9 @@ if(workspace){
   if(!response.ok||response.redirected)throw Error('Session unavailable');
   const body=await response.json();if(body?.apiVersion!==1||body.state!=='available'||typeof body.userId!=='string')throw Error('Session unavailable');return{userId:body.userId};
  }});
- form.addEventListener('input',()=>{submit.disabled=!valid();});
- form.addEventListener('change',()=>{submit.disabled=!valid();});
- form.addEventListener('submit',event=>{event.preventDefault();if(valid())void host.submit(topic.value as SupportTopic,message.value,confirm.checked);});
+ form.addEventListener('input',sync);
+ form.addEventListener('change',sync);
+ form.addEventListener('submit',event=>{event.preventDefault();if(valid()){const row=selectedCase();if(row)void host.followup(row.caseId,message.value,confirm.checked);else void host.submit(topic.value as SupportTopic,message.value,confirm.checked);}});
  retry.addEventListener('click',()=>void host.retry());refresh.addEventListener('click',()=>void host.load());
  document.addEventListener('visibilitychange',()=>{if(document.hidden)host.clear();else void host.load();});
  window.addEventListener('pagehide',()=>host.clear());window.addEventListener('pageshow',event=>{if(event.persisted&&!document.hidden)void host.load();});
