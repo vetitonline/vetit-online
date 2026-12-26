@@ -6,6 +6,12 @@ on:
       - codex/development-readiness-2026-10-21
     paths:
       - '.github/workflows/payment-commerce-rehearsal.yml'
+      - 'src/lib/buyer/animal-profiles.*'
+      - 'src/pages/animals.astro'
+      - 'src/pages/api/account/animals.ts'
+      - 'mobile/src/NativeAnimalProfiles.tsx'
+      - 'supabase/test-project/customer-animal-profiles.proposal.sql'
+      - 'tests/customer-animal-profiles.test.mjs'
       - 'src/lib/buyer/verified-reviews.*'
       - 'src/lib/marketplace/verified-reviews.ts'
       - 'src/pages/my-reviews.astro'
@@ -356,6 +362,8 @@ jobs:
         run: node --test tests/marketplace-pages.test.mjs
       - name: Item return intake web, API and native component contracts
         run: node --test tests/customer-return-intake.test.mjs
+      - name: Private animal profile contracts and native components
+        run: node --test tests/customer-animal-profiles.test.mjs
       - name: Verified experience review contracts and native components
         run: node --test tests/verified-customer-reviews.test.mjs
       - name: Customer favourites contracts and native components

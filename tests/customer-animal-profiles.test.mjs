@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as library from '../src/lib/buyer/animal-profiles.js';
+import {TEST_SUPABASE_ORIGIN} from '../src/lib/supabase/test-endpoints.js';
+import {mountNativeComponent,drainNativeTasks} from './native-component-harness.mjs';
+const {animalProfilesEnabled,nativeAnimalProfilesEnabled,animalProfileCommand,animalProfileFields,animalProfileForm,normalizeAnimalProfiles,normalizeAnimalReceipt,animalProfilesResponse,createAnimalProfilesClient}=library;
+const actor='10000000-0000-4000-8000-000000000002',foreign='10000000-0000-4000-8000-000000000003',dog='d7000000-0000-4000-8000-000000000001',cattle='d7000000-0000-4000-8000-000000000002',profileId='d7200000-0000-4000-8000-000000000001',requestId='d7100000-0000-4000-8000-000000000001';
+const fields={name:'Bella',speciesId:dog,profileKind:'individual',animalCount:1,sex:'female',breed:'Mixed breed',birthMonth:'2021-05'};
+const group={name:'Dairy herd',speciesId:cattle,profileKind:'group',animalCount:32,sex:'mixed',breed:null,birthMonth:null};
+const create={action:'create',requestId,fields};
+const profile={id:profileId,...fields,speciesLabel:'Dog',revision:1,createdAt:'2026-12-26T12:00:00.123456+00:00',updatedAt:'2026-12-26T12:00:00.123456+00:00'};
+const species=[{id:dog,label:'Dog',slug:'dog'},{id:cattle,label:'Cattle',slug:'cattle'}];
+const page={state:'available',actorId:actor,limit:50,species,profiles:[profile]};
+const receipt={state:'saved',actorId:actor,profileId,revision:1,requestId,profile};
+const base='https://api.example.invalid',url=base+'/api/account/animals';
+test('Test-only gates, strict fields, individual and group constraints',()=>{
+ assert.equal(animalProfilesEnabled(TEST_SUPABASE_ORIGIN,'true'),true);
+ assert.equal(animalProfilesEnabled('https://vetit.online','true'),false);
+ assert.equal(nativeAnimalProfilesEnabled(TEST_SUPABASE_ORIGIN,'true','a'.repeat(40)),true);
+ assert.equal(nativeAnimalProfilesEnabled(TEST_SUPABASE_ORIGIN,'true','invalid'),false);
+ assert.deepEqual(animalProfileFields(fields),fields);assert.deepEqual(animalProfileFields(group),group);
+ for(const bad of [{...fields,ownerId:foreign},{...fields,name:'Contact me user@example.com'},{...fields,animalCount:2},{...fields,sex:'mixed'},{...fields,birthMonth:'2999-01'},{...fields,birthMonth:'2026-13'},{...group,animalCount:100001},{...group,birthMonth:'2021-05'},{...group,animalCount:1},{...fields,speciesId:'dog'},{...fields,breed:'https://example.com'}])assert.throws(()=>animalProfileFields(bad));
+ assert.deepEqual(animalProfileCommand(create),create);
+ assert.throws(()=>animalProfileCommand({...create,ownerId:foreign}));
+ assert.throws(()=>animalProfileCommand({action:'delete',profileId,revision:1,confirmed:false}));
+ assert.deepEqual(animalProfileForm(new URLSearchParams({action:'create',requestId,expectedActor:actor,...fields,animalCount:'1'}).toString(),actor),create);
+ assert.throws(()=>animalProfileForm(new URLSearchParams({action:'create',requestId,expectedActor:foreign,...fields,animalCount:'1'}).toString(),actor));
+});
+test('strict actor and taxonomy scope; only safe fields projected; inactive species not lost',()=>{
+ assert.deepEqual(normalizeAnimalProfiles({...page,profiles:[{...profile,owner_id:actor,phone:'private'}]},actor),page);
+ assert.throws(()=>normalizeAnimalProfiles(page,foreign));
+ assert.throws(()=>normalizeAnimalProfiles({...page,profiles:[profile,profile]},actor));
+ assert.throws(()=>normalizeAnimalProfiles({...page,species:[species[0],species[0]]},actor));
+ assert.throws(()=>normalizeAnimalProfiles({...page,profiles:[{...profile,speciesLabel:'Incorrect'}]},actor));
+ const hidden={...page,species:[species[1]],profiles:[{...profile,speciesLabel:null}]};assert.deepEqual(normalizeAnimalProfiles(hidden,actor),hidden);
+ assert.deepEqual(normalizeAnimalReceipt(receipt,create,actor),receipt);
+ assert.throws(()=>normalizeAnimalReceipt({...receipt,actorId:foreign},create,actor));
+ assert.throws(()=>normalizeAnimalReceipt({...receipt,profile:{...profile,name:'Not Bella'}},create,actor));
+ const update={action:'update',profileId,revision:1,fields:{...fields,name:'Bella updated'}};
+ const confirmed={state:'saved',actorId:actor,profileId,revision:2,requestId:null,profile:{...profile,revision:2,name:'Bella updated'}};
+ assert.deepEqual(normalizeAnimalReceipt(confirmed,update,actor),confirmed);
+ assert.throws(()=>normalizeAnimalReceipt({...confirmed,revision:1},update,actor));
+});
+test('API denies unauthorized identities, malformed parameters and cross-origin writes',async()=>{
+ const auth={state:'authenticated',user:{id:actor}},headers={'x-vetit-expected-user':actor,'content-type':'application/json',origin:base};
+ let calls=0;const invoke=async c=>{calls++;return {data:c?receipt:page,error:null};};
+ const get=new Request(url,{headers});
+ assert.equal((await animalProfilesResponse(get,auth,false,invoke)).status,404);
+ assert.equal((await animalProfilesResponse(get,{state:'authenticated',user:{id:foreign}},true,invoke)).status,401);
+ assert.equal((await animalProfilesResponse(new Request(url+'?profileId='+profileId,{headers}),auth,true,invoke)).status,400);
+ assert.equal(calls,0);
+ assert.equal((await animalProfilesResponse(get,auth,true,invoke)).status,200);
+ const post=origin=>new Request(url,{method:'POST',headers:{...headers,origin},body:JSON.stringify(create)});
+ assert.equal((await animalProfilesResponse(post('https://other.example'),auth,true,invoke)).status,403);
+ assert.equal((await animalProfilesResponse(post(base),auth,true,invoke)).status,200);
+ assert.equal((await animalProfilesResponse(post(base),auth,true,async()=>({data:{...receipt,actorId:foreign},error:null}))).status,503);
+});
+test('native client rejects stale account response and validates current server data',async()=>{
+ let current=actor;const session={snapshot:()=>({userId:current}),getSession:async()=>({userId:current,accessToken:'test'})};
+ const client=createAnimalProfilesClient({session,apiBaseUrl:base,testApiOrigin:base,fetchImpl:async(u,init)=>{
+  assert.equal(init.headers['x-vetit-expected-user'],actor);assert.equal(init.credentials,'omit');assert.equal(init.redirect,'error');
+  return Response.json({apiVersion:1,data:page});
+ }});
+ assert.deepEqual(await client.read(),page);
+ const stale=createAnimalProfilesClient({session,apiBaseUrl:base,testApiOrigin:base,fetchImpl:async()=>{current=foreign;return Response.json({apiVersion:1,data:page});}});
+ await assert.rejects(()=>stale.read());
+});
+for(const platform of ['ios','android'])test('native '+platform+' can add group, edit count and confirm removal in-app',async()=>{
+ let current=actor,stored=null,writes=[];
+ const session={snapshot:()=>({userId:current}),subscribe:()=>()=>{},getSession:async()=>({userId:current,accessToken:'test'})};
+ const fakeClient={read:async()=>({...page,profiles:stored?[stored]:[]}),write:async command=>{
+  writes.push(command);
+  if(command.action==='delete'){stored=null;return {state:'deleted',actorId:actor,profileId,revision:command.revision+1};}
+  stored={...profile,...command.fields,speciesLabel:command.fields.speciesId===dog?'Dog':'Cattle',revision:command.action==='create'?1:command.revision+1};
+  return {...receipt,profile:stored,revision:stored.revision};
+ }};
+ const ui=mountNativeComponent('NativeAnimalProfiles.tsx','NativeAnimalProfiles',{session,apiBaseUrl:base,testApiOrigin:base,language:'en',requestId:()=>requestId},{'../../src/lib/buyer/animal-profiles.js':{...library,createAnimalProfilesClient:()=>fakeClient}},{Platform:{OS:platform}});
+ const settle=async()=>{await drainNativeTasks();ui.render();await drainNativeTasks();ui.render();};
+ const press=label=>{ui.button(label).props.onPress();ui.render();};
+ const choose=label=>{ui.nodes().find(n=>n.props?.accessibilityRole==='radio'&&n.props.accessibilityLabel===label).props.onPress();ui.render();};
+ await settle();press('Add animal profile');
+ ui.input('Animal or group name','Dairy herd');
+ press('Choose animal type');ui.input('Search animal types','cattle');choose('Cattle');choose('Group / herd / flock');
+ ui.input('Number of animals','32');choose('mixed');press('Save profile');await settle();
+ assert.equal(writes.length,1);assert.deepEqual(writes[0].fields,group);assert.match(ui.text(),/32 animals/);
+ press('Edit Dairy herd');ui.input('Number of animals','34');press('Save profile');await settle();
+ assert.equal(writes[1].revision,1);assert.match(ui.text(),/34 animals/);
+ press('Remove Dairy herd');assert.equal(writes.length,2);press('Cancel removal');assert.equal(writes.length,2);
+ press('Remove Dairy herd');press('Confirm removal');await settle();assert.equal(writes[2].confirmed,true);assert.doesNotMatch(ui.text(),/Dairy herd/);
+ current=foreign;ui.render();assert.doesNotMatch(ui.text(),/Dairy herd/);ui.unmount();
+});

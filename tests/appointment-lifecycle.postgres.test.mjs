@@ -782,5 +782,57 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     await assert.rejects(()=>sql("set role anon;select public.vetit_verified_review_read('{}')"),/permission denied/);
     await assert.rejects(()=>sql("set role vetit_reviews_runtime;update public.payments set status='refunded'"),/permission denied/);
   });
+  if(fullMarketplace) await t.test('private animal profiles: dynamic taxonomy, owner isolation, exact revision, erasure and concurrent cap',async()=>{
+    await sql(await readFile(new URL('../supabase/test-project/customer-animal-profiles.proposal.sql',import.meta.url),'utf8'));
+    const dog='d7000000-0000-4000-8000-000000000001',cattle='d7000000-0000-4000-8000-000000000002';
+    const request='d7100000-0000-4000-8000-000000000001',groupRequest='d7100000-0000-4000-8000-000000000002';
+    await sql(`insert into public.animal_species(id,slug,display_name,is_active) values ('${dog}','disposable-profile-dog','Disposable dog',true),('${cattle}','disposable-profile-cattle','Disposable cattle',true)`);
+    const read=async(actor,claims={})=>JSON.parse(await sql(`set role authenticated;set request.jwt.claim.sub='${actor}';set request.jwt.claims='${JSON.stringify(claims)}';select public.vetit_my_animal_profiles();`));
+    const write=async(actor,c,claims={})=>JSON.parse(await sql(`set role authenticated;set request.jwt.claim.sub='${actor}';set request.jwt.claims='${JSON.stringify(claims)}';select public.vetit_animal_profile_command('${JSON.stringify(c)}'::jsonb);`));
+    const fields={name:'Bella',speciesId:dog,profileKind:'individual',animalCount:1,sex:'female',breed:'Mixed breed',birthMonth:'2021-05'};
+    const group={name:'Dairy herd',speciesId:cattle,profileKind:'group',animalCount:32,sex:'mixed',breed:null,birthMonth:null};
+    const create={action:'create',requestId:request,fields};
+    assert.equal((await read(alice)).profiles.length,0);
+    assert.ok((await read(alice)).species.some(s=>s.id===dog));
+    assert.equal((await read(alice,{is_anonymous:true})).state,'restricted');
+    assert.equal((await write(alice,{...create,fields:{...fields,profileKind:'group',animalCount:2}})).state,'invalid_request');
+    assert.equal((await write(alice,{...create,fields:{...fields,birthMonth:'2999-01'}})).state,'invalid_request');
+    assert.equal((await write(alice,{...create,fields:{...fields,name:'Email user@example.com'}})).state,'invalid_request');
+    assert.equal((await write(alice,{...create,ownerId:bob})).state,'invalid_request');
+    const [first,retry]=await Promise.all([write(alice,create),write(alice,create)]);
+    assert.equal(first.state,'saved');assert.deepEqual(first,retry);assert.equal(first.profile.name,'Bella');
+    assert.equal((await write(alice,{...create,fields:{...fields,name:'Different'}})).state,'conflict');
+    const bobGroup=await write(bob,{action:'create',requestId:groupRequest,fields:group});assert.equal(bobGroup.profile.animalCount,32);
+    assert.equal((await read(bob)).profiles[0].id,bobGroup.profileId);
+    assert.equal((await read(owner,{app_metadata:{vetit_admin:true}})).profiles.length,0);
+    const update={action:'update',profileId:first.profileId,revision:1,fields:{...fields,name:'Bella updated'}};
+    assert.equal((await write(bob,update)).state,'not_found');
+    assert.equal((await write(owner,update,{app_metadata:{vetit_admin:true}})).state,'not_found');
+    const updated=await write(alice,update);assert.equal(updated.revision,2);assert.deepEqual(await write(alice,update),updated);
+    assert.equal((await write(alice,{...update,fields:{...fields,name:'Stale'}})).state,'conflict');
+    await sql(`update public.animal_species set is_active=false where id='${dog}'`);
+    try{
+      const list=await read(alice);assert.equal(list.profiles[0].speciesLabel,null);assert.ok(!list.species.some(s=>s.id===dog));
+      assert.equal((await write(alice,{...update,revision:2})).state,'not_available');
+    }finally{await sql(`update public.animal_species set is_active=true where id='${dog}'`);}
+    const remove={action:'delete',profileId:first.profileId,revision:2,confirmed:true};
+    assert.equal((await write(bob,remove)).state,'not_found');
+    assert.equal((await write(alice,{...remove,confirmed:false})).state,'invalid_request');
+    assert.equal((await write(alice,{...remove,revision:1})).state,'conflict');
+    const removed=await write(alice,remove);assert.equal(removed.state,'deleted');assert.deepEqual(await write(alice,remove),removed);
+    assert.equal((await read(alice)).profiles.length,0);
+    assert.equal((await write(alice,create)).state,'not_found');
+    assert.equal(await sql(`select (name is null and species_id is null and profile_kind is null and animal_count is null and sex is null and breed is null and birth_month is null and deleted_at is not null)::text from vetit_animals.profiles where id='${first.profileId}'`),'true');
+    await sql(`insert into vetit_animals.profiles(owner_id,create_key,name,species_id,profile_kind,animal_count,sex)
+      select '${charlie}',gen_random_uuid(),'Disposable cap '||g,'${cattle}','individual',1,'unknown' from generate_series(1,49) g`);
+    const next=(id)=>({action:'create',requestId:id,fields:group});
+    const cap=await Promise.all([write(charlie,next('d7100000-0000-4000-8000-000000000003')),write(charlie,next('d7100000-0000-4000-8000-000000000004'))]);
+    assert.deepEqual(cap.map(x=>x.state).sort(),['quota','saved']);
+    assert.equal((await read(charlie)).profiles.length,50);
+    await assert.rejects(()=>sql("set role authenticated; select * from vetit_animals.profiles"),/permission denied/);
+    await assert.rejects(()=>sql("set role anon;select public.vetit_my_animal_profiles()"),/permission denied/);
+    await assert.rejects(()=>sql("set role vetit_animals_runtime;update public.animal_species set display_name='Not permitted'"),/permission denied/);
+    await assert.rejects(()=>sql("set role vetit_animals_runtime;update public.bookings set status='completed'"),/permission denied/);
+  });
   if(process.env.VETIT_APPOINTMENT_OPERATIONS_TESTS==='1') await testAppointmentOperations(t,sql,command);
 });

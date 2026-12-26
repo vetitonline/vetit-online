@@ -168,3 +168,12 @@ for(const platform of ['ios','android'])test('favourites are opt-in and stay ins
  assert.equal(f.find('NativeFavourites').props.session,f.props.native.session);assert.deepEqual(f.opened,[]);
  f.publish(null);f.ui.render();assert.equal(f.find('NativeFavourites'),undefined);f.ui.unmount();
 });
+
+for(const platform of ['ios','android'])test('animal profiles are opt-in and use only the verified native account on '+platform,async()=>{
+ const f=mount(platform,{userId:'customer'});await f.settle();
+ assert.equal(f.row('My pets and livestock'),undefined);
+ f.props.screen='animals';f.ui.render();assert.equal(f.find('NativeAnimalProfiles'),undefined);
+ f.props.screen=null;f.props.animals=true;f.props.native.requestId=()=> 'synthetic-request';f.ui.render();
+ f.press('My pets and livestock');assert.equal(f.find('NativeAnimalProfiles').props.session,f.props.native.session);assert.deepEqual(f.opened,[]);
+ f.publish(null);f.ui.render();assert.equal(f.find('NativeAnimalProfiles'),undefined);f.ui.unmount();
+});

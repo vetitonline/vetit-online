@@ -9,6 +9,7 @@ import type {ModerationWorkspaceProps} from './src/ModerationWorkspace';
 import type {NativeModerationProps} from './src/NativeModeration';
 import {NativeLanguagePreference} from './src/NativeLanguagePreference';
 import {useDeviceLanguage} from './src/use-device-language';
+import {nativeAnimalProfilesEnabled} from '../src/lib/buyer/animal-profiles.js';
 import {nativeReviewEnabled} from '../src/lib/buyer/verified-reviews.js';
 import {NativePublicReviews} from './src/NativePublicReviews';
 import {nativeFavouritesEnabled,type FavouriteTarget} from '../src/lib/buyer/favourites.js';
@@ -59,6 +60,7 @@ const TEST_BUILD_REVISION = process.env.EXPO_PUBLIC_VETIT_TEST_BUILD === '1'
 const LEGAL_PREVIEW=nativeLegalPreviewEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_LEGAL_PREVIEW,TEST_BUILD_REVISION);
 const ORDER_NOTIFICATIONS=nativeOrderNotificationsEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_ORDER_NOTIFICATIONS,TEST_BUILD_REVISION);
 const PAYMENT_NOTIFICATIONS=nativePaymentNotificationsEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_PAYMENT_NOTIFICATIONS,TEST_BUILD_REVISION);
+const ANIMALS=nativeAnimalProfilesEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_ANIMAL_PROFILES,TEST_BUILD_REVISION);
 const REVIEWS=nativeReviewEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_VERIFIED_REVIEWS,TEST_BUILD_REVISION);
 const FAVOURITES=nativeFavouritesEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_FAVOURITES,TEST_BUILD_REVISION);
 const COMMUNITY=nativeCommunityEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_COMMUNITY,TEST_BUILD_REVISION);
@@ -519,7 +521,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
       {detailKey ? detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} onBack={() => setDetailKey(null)} onAdd={variantId => addToCart(selectedProduct,variantId)} onCategory={() => browseProductCategory(selectedProduct)} onFavourite={FAVOURITES?()=>{setFavouriteTarget({kind:'product',targetId:selectedProduct.id});setDetailKey(null);setAccountScreen('favourites');setTab('account');}:undefined} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
         : tab === 'home' ? renderHome() : tab === 'shop' ? renderShop() : tab === 'cart' ? renderCart() : tab === 'services' ? renderServices()
         : <NativeAccount screen={accountScreen} onNavigate={next => { setWebHandoff(null); setFavouriteTarget(null); setAccountScreen(next); }}
-          native={nativeModeration} moderation={moderation} apiOrigin={API_BASE_URL} webOrigin={WEB_BASE_URL} testBuildRevision={TEST_BUILD_REVISION} legalPreview={LEGAL_PREVIEW} deletionIntake={DELETION_INTAKE} supportIntake={SUPPORT_INTAKE} community={COMMUNITY} reviews={REVIEWS} favourites={FAVOURITES} favouriteTarget={favouriteTarget} onOpenFavourite={target=>{setFavouriteTarget(null);setAccountScreen(null);if(target.kind==='product'){setProviderDetail(null);setTab('shop');setDetailKey(target.targetId);}else{setDetailKey(null);setTab('services');setProviderDetail(target.targetId);}}} orderNotifications={ORDER_NOTIFICATIONS} paymentNotifications={PAYMENT_NOTIFICATIONS}
+          native={nativeModeration} moderation={moderation} apiOrigin={API_BASE_URL} webOrigin={WEB_BASE_URL} testBuildRevision={TEST_BUILD_REVISION} legalPreview={LEGAL_PREVIEW} deletionIntake={DELETION_INTAKE} supportIntake={SUPPORT_INTAKE} community={COMMUNITY} animals={ANIMALS} reviews={REVIEWS} favourites={FAVOURITES} favouriteTarget={favouriteTarget} onOpenFavourite={target=>{setFavouriteTarget(null);setAccountScreen(null);if(target.kind==='product'){setProviderDetail(null);setTab('shop');setDetailKey(target.targetId);}else{setDetailKey(null);setTab('services');setProviderDetail(target.targetId);}}} orderNotifications={ORDER_NOTIFICATIONS} paymentNotifications={PAYMENT_NOTIFICATIONS}
           language={language} openWeb={path => void openWeb(path)} />}
     </ScrollView>
     <SafeAreaView edges={['bottom']} style={styles.tabBar}>{tabs.map((item) => <Pressable key={item.id} testID={`tab-${item.id}`} onPress={() => { setDetailKey(null); if(item.id==='account'){setAccountScreen(null);setFavouriteTarget(null);} setTab(item.id); }} style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: tab === item.id }}>

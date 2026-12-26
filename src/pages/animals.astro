@@ -1,0 +1,90 @@
+---
+import '../../styles.css';
+import SiteHeader from '../components/SiteHeader.astro';
+import {randomUUID} from 'node:crypto';
+import {authenticateApiRequest} from '../lib/supabase/api-auth';
+import {callProposedCommerceRpc} from '../lib/supabase/proposed-commerce-rpc';
+import {animalProfilesEnabled,animalProfileForm,normalizeAnimalProfiles,normalizeAnimalReceipt,animalErrorStatus,animalCopy,indiaCurrentMonth,type AnimalProfiles,type AnimalProfile} from '../lib/buyer/animal-profiles.js';
+import {orderId} from '../lib/buyer/order-contract.js';
+import {isSameOriginFormMutation} from '../lib/api/request-security.js';
+import {readBoundedBody} from '../lib/api/read-bounded-body';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+const enabled=animalProfilesEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_ANIMAL_PROFILES);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+let data:AnimalProfiles|null=null,edit:AnimalProfile|null=null,create=false,message='';
+if(!enabled){Astro.response.status=404;message='Animal profiles are not available.';}
+else if(auth.state==='authenticated'){
+ try{
+  if(Astro.request.method==='POST'){
+   if(Astro.url.search||!isSameOriginFormMutation(Astro.request)||Astro.request.headers.get('content-type')?.split(';',1)[0]?.trim().toLowerCase()!=='application/x-www-form-urlencoded'){Astro.response.status=403;throw Error();}
+   let command;try{command=animalProfileForm(await readBoundedBody(Astro.request,4096),auth.user.id);}catch{Astro.response.status=400;throw Error();}
+   const result=await callProposedCommerceRpc(auth.supabase,'vetit_animal_profile_command',{p_command:command});
+   if(result.error)throw Error();
+   if((result.data as {state?:string})?.state!=='saved'&&(result.data as {state?:string})?.state!=='deleted'){Astro.response.status=animalErrorStatus((result.data as {state?:string})?.state);throw Error();}
+   normalizeAnimalReceipt(result.data,command,auth.user.id);
+   return Astro.redirect('/animals',303);
+  }
+  if(Astro.request.method!=='GET')throw Error();
+  const params=Astro.url.searchParams;
+  if(params.size>1||params.size===1&&!params.has('edit')&&!params.has('new')||params.has('new')&&params.get('new')!=='1'){Astro.response.status=400;throw Error();}
+  let editId:string|null=null;
+  if(params.has('edit')){try{editId=orderId(params.get('edit'));}catch{Astro.response.status=400;throw Error();}}
+  const result=await callProposedCommerceRpc(auth.supabase,'vetit_my_animal_profiles',{});
+  if(result.error)throw Error();
+  data=normalizeAnimalProfiles(result.data,auth.user.id);
+  if(editId){edit=data.profiles.find(p=>p.id===editId)??null;if(!edit){Astro.response.status=404;message='This profile is not available.';}}
+  create=params.has('new')||!data.profiles.length&&!editId;
+ }catch{
+  if(Astro.response.status===200)Astro.response.status=503;
+  message=Astro.response.status===400?'Check the profile fields and try again.':Astro.response.status===409?'Profile changed or species became unavailable. Refresh before editing.':Astro.response.status===429?'Profile limit reached. Remove an unused profile or contact support.':'Animal profile change or read could not be confirmed. Refresh your profiles before trying again.';
+ }
+}else if(auth.state==='unavailable'){Astro.response.status=503;message='Animal profiles are temporarily unavailable.';}
+else if(Astro.request.method!=='GET'){Astro.response.status=401;message='Sign in before changing profiles.';}
+const actor=auth.state==='authenticated'?auth.user.id:'';
+const requestId=randomUUID();
+const showEditor=data&&!message&&(create||edit)&&data.species.length>0&&(edit||data.profiles.length<data.limit);
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>My animals | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader/><main><section class="service-marketplace">
+<h1>My pets and livestock</h1><p>{animalCopy}</p>
+{message?<p role="status">{message}</p>:auth.state!=='authenticated'?<p><a class="button button-secondary" href={'/login?next='+encodeURIComponent(Astro.url.pathname+Astro.url.search)}>Sign in to access your animals</a></p>:data&&<>
+ <p>{data.profiles.length} of {data.limit} profiles</p>
+ {data.profiles.length<data.limit&&data.species.length>0&&<a class="button button-secondary" href="/animals?new=1">Add animal profile</a>}
+ {!data.species.length&&<p>Animal types are not available right now. You can still remove existing profiles.</p>}
+ {data.profiles.map(p=><article class="seller-panel" style="overflow-wrap:anywhere"><h2>{p.name}</h2><p>{p.speciesLabel??'Animal type no longer listed'} · {p.profileKind==='group'?p.animalCount.toLocaleString('en-IN')+' animals':'Individual animal'} · {p.sex}</p>
+ {p.breed&&<p>Breed: {p.breed}</p>}{p.birthMonth&&<p>Estimated birth month: {p.birthMonth}</p>}
+ <a class="button button-secondary small-button" href={'/animals?edit='+p.id}>Edit profile</a>
+ <details><summary>Remove profile</summary><form method="post" action="/animals" class="seller-form">
+ <input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="delete"/><input type="hidden" name="profileId" value={p.id}/><input type="hidden" name="revision" value={p.revision}/>
+ <label><input type="checkbox" name="confirmed" value="yes" required/> Remove this private profile and its animal details.</label><button class="button button-secondary" type="submit">Confirm removal</button>
+ </form></details></article>)}
+ {showEditor&&<form class="seller-form" method="post" action="/animals" data-animal-editor>
+ <h2>{edit?'Edit animal profile':'Add animal profile'}</h2>
+ <input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value={edit?'update':'create'}/>
+ {edit?<><input type="hidden" name="profileId" value={edit.id}/><input type="hidden" name="revision" value={edit.revision}/></>:<input type="hidden" name="requestId" value={requestId}/>}
+ <label>Animal or group name<input name="name" required maxlength="80" value={edit?.name??''} placeholder="e.g. Bella or Dairy herd"/></label>
+ <label>Animal type<select name="speciesId" required><option value="">Choose animal type</option>{data.species.map(s=><option value={s.id} selected={edit?.speciesId===s.id}>{s.label}</option>)}</select></label>
+ {edit&&!edit.speciesLabel&&<p>This animal type is no longer listed. Choose a current animal type to save changes.</p>}
+ <label>Profile type<select name="profileKind" data-animal-kind required><option value="individual" selected={edit?.profileKind!=='group'}>Individual animal</option><option value="group" selected={edit?.profileKind==='group'}>Group / herd / flock</option></select></label>
+ <label>Number of animals<input type="number" name="animalCount" data-animal-count min="1" max="100000" step="1" required value={edit?.animalCount??1}/></label>
+ <label>Sex<select name="sex" data-animal-sex required>{['unknown','male','female','mixed'].map(s=><option value={s} selected={(edit?.sex??'unknown')===s}>{s}</option>)}</select></label>
+ <label>Breed (optional)<input name="breed" maxlength="80" value={edit?.breed??''}/></label>
+ <label>Estimated birth month (optional, individual only)<input type="month" name="birthMonth" data-animal-birth min="1900-01" max={indiaCurrentMonth()} value={edit?.birthMonth??''}/></label>
+ <p>Individual profiles have one animal. Groups can contain 2–100,000 animals; leave birth month blank. Choose unknown if unsure.</p>
+ <button type="submit" class="button button-primary">Save profile</button> <a href="/animals">Cancel</a>
+ </form>}
+</>}
+<p><a href="/animals">Refresh profiles</a> · <a href="/account">Back to account</a></p>
+</section></main></div>
+<script>
+ const editor=document.querySelector<HTMLFormElement>('[data-animal-editor]');
+ if(editor){
+  const kind=editor.querySelector<HTMLSelectElement>('[data-animal-kind]')!,count=editor.querySelector<HTMLInputElement>('[data-animal-count]')!,sex=editor.querySelector<HTMLSelectElement>('[data-animal-sex]')!,birth=editor.querySelector<HTMLInputElement>('[data-animal-birth]')!;
+  const adjust=()=>{const group=kind.value==='group';count.min=group?'2':'1';count.max=group?'100000':'1';count.readOnly=!group;if(group&&Number(count.value)<2)count.value='2';if(!group){count.value='1';if(sex.value==='mixed')sex.value='unknown';}birth.readOnly=group;if(group)birth.value='';const mixed=sex.querySelector<HTMLOptionElement>('option[value="mixed"]');if(mixed)mixed.disabled=!group;};
+  kind.addEventListener('change',adjust);adjust();
+ }
+</script><script src="../../script.js"></script></body></html>
