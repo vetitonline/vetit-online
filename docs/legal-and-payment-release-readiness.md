@@ -57,3 +57,6 @@ The owner approved a free, vetted community for pet/livestock experiences, produ
 
 ### Item-return request intake (26 December 2026)
 The initial item return request and independent staff triage have no payment, inventory or fulfilment write grants. The user may see that a request was recorded or referred, never a false refund approval; draft policy and a recorded delivery state do not settle actual entitlement. Before deployment approve market-specific eligibility/windows, return instructions, fees and tax treatment, exception handling, defective/incorrect goods remedies, inspection/regulated categories and no-restock policy, fraud/appeals, provider refunds and settlement. Support additional requests/quantities and exceptions without restricting statutory rights. No live changes or payment actions.
+
+### Saved favourites (26 December 2026)
+Saved product/provider IDs and timestamps are account-linked preference data; include them in privacy disclosures and approved data access/deletion/retention workflows. They are private, not public recommendations or verified reviews. Do not repurpose them for marketing, notifications or profiling without separate approved policy and user choices. Profile removal cascades the saved rows in the proposal; validate the actual account-closure and lawful data-rights process before launch.

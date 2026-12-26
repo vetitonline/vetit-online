@@ -4,6 +4,7 @@ import { formatPrice } from '../../lib/marketplace/featured-products';
 import {getPublicProviderProfile} from '../../lib/marketplace/provider-profile';
 import type {PublicProviderProfile} from '../../lib/services/provider-profile.js';
 import {ProviderProfileError} from '../../lib/services/provider-profile.js';
+import {favouritesEnabled,favouriteTargetHref} from '../../lib/buyer/favourites.js';
 import SiteHeader from '../../components/SiteHeader.astro';
 
 let result:PublicProviderProfile|null=null;
@@ -35,6 +36,7 @@ const timeText = (value: string) => value.slice(0, 5);
   <main><section class="service-marketplace provider-profile-page">
     {loadError ? <p class="product-empty-state">Provider profiles are unavailable right now. Please try again later.</p> : profile && business ? <>
       <div class="product-heading"><div><span class="section-label dark-label"><span></span>Verified provider</span><h1>{business.display_name}</h1><p>{profile.provider_type.replaceAll('_', ' ')}</p></div></div>
+      {favouritesEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_FAVOURITES)&&<a class="button button-secondary small-button" href={favouriteTargetHref("provider",business.id)}>♡ Favourite provider</a>}
       {profile.biography && <p class="provider-biography">{profile.biography}</p>}
       <section class="provider-information"><h2>Location</h2>{locations.length ? locations.map((location) => <p>{[location.address_line1, location.locality, location.city].filter(Boolean).join(', ')}</p>) : <p>Location details have not been published.</p>}</section>
       <section class="provider-information"><h2>Contact</h2>{profile.contact_phone && <p><a href={`tel:${profile.contact_phone}`}>{profile.contact_phone}</a></p>}{profile.contact_email && <p><a href={`mailto:${profile.contact_email}`}>{profile.contact_email}</a></p>}{!profile.contact_phone && !profile.contact_email && <p>Public contact details have not been listed.</p>}</section>

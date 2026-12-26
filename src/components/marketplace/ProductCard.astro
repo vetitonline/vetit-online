@@ -1,6 +1,7 @@
 ---
 import type { FeaturedProduct } from '../../lib/marketplace/featured-products';
 import { formatProductPrice } from '../../lib/marketplace/featured-products';
+import {favouritesEnabled,favouriteTargetHref} from '../../lib/buyer/favourites.js';
 import ProductImage from './ProductImage.astro';
 
 interface Props {
@@ -21,6 +22,7 @@ const detailHref = `/products/${encodeURIComponent(product.slug || product.id)}`
     {product.brand && <span class="product-brand">{product.brand}</span>}
     <span class="product-seller">{product.sellerName}</span>
     <h2><a href={detailHref}>{product.title}</a></h2>
+    {favouritesEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_FAVOURITES)&&<a href={favouriteTargetHref("product",product.id)} aria-label={`Manage favourite for ${product.title}`}>♡ Favourite</a>}
     <div class="product-bottom">
       <strong>{formatProductPrice(product)}</strong>
       <button type="button" data-add-to-cart disabled={product.priceIsFrom} aria-label={product.priceIsFrom ? `Variant selection is not available for ${product.title}` : `Add ${product.title} to cart`} title={product.priceIsFrom ? 'Variant selection is not available yet' : `Add ${product.title} to cart`}>+</button>

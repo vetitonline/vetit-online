@@ -6,6 +6,12 @@ on:
       - codex/development-readiness-2026-10-21
     paths:
       - '.github/workflows/payment-commerce-rehearsal.yml'
+      - 'src/lib/buyer/favourites.*'
+      - 'src/pages/favourites.astro'
+      - 'src/pages/api/buyer/favourites.ts'
+      - 'mobile/src/NativeFavourites.tsx'
+      - 'supabase/test-project/customer-favourites.proposal.sql'
+      - 'tests/customer-favourites.test.mjs'
       - 'src/lib/buyer/return-intake.*'
       - 'src/pages/api/buyer/item-return.ts'
       - 'src/pages/admin/return-requests.astro'
@@ -340,6 +346,8 @@ jobs:
         run: node --test tests/marketplace-pages.test.mjs
       - name: Item return intake web, API and native component contracts
         run: node --test tests/customer-return-intake.test.mjs
+      - name: Customer favourites contracts and native components
+        run: node --test tests/customer-favourites.test.mjs
       - name: Moderated community pilot contracts and native components
         run: node --test tests/community-pilot.test.mjs
       - name: Fresh loopback PostgreSQL inbox and combined rehearsals

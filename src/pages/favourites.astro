@@ -1,0 +1,53 @@
+---
+import '../../styles.css';
+import SiteHeader from '../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../lib/supabase/api-auth';
+import {callProposedCommerceRpc} from '../lib/supabase/proposed-commerce-rpc';
+import {favouritesEnabled,favouriteQuery,favouriteForm,normalizeFavouritePage,normalizeFavouriteReceipt,favouriteQueryString,favouriteHref,nextFavouriteQuery,type FavouritePage,type FavouriteQuery} from '../lib/buyer/favourites.js';
+import {isSameOriginFormMutation} from '../lib/api/request-security.js';
+import {readBoundedBody} from '../lib/api/read-bounded-body';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+const enabled=favouritesEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_FAVOURITES);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+let q:FavouriteQuery={view:'list',kind:'all'},page:FavouritePage|null=null,message='';
+if(!enabled){Astro.response.status=404;message='Favourites are not available.';}
+else if(auth.state==='authenticated'){
+ try{
+  if(Astro.request.method==='POST'){
+   if(Astro.url.searchParams.size||!isSameOriginFormMutation(Astro.request)||Astro.request.headers.get('content-type')?.split(';',1)[0]?.trim().toLowerCase()!=='application/x-www-form-urlencoded'){Astro.response.status=403;throw Error();}
+   const c=favouriteForm(await readBoundedBody(Astro.request,1024),auth.user.id);
+   const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_set_favourite',{p_command:c});
+   if(error)throw Error();
+   normalizeFavouriteReceipt(data,c,auth.user.id);
+   return Astro.redirect('/favourites',303);
+  }
+  if(Astro.request.method!=='GET')throw Error();
+  q=Astro.url.searchParams.size?favouriteQuery(Astro.url.searchParams):q;
+  const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_my_favourites',{p_query:q});
+  if(error)throw Error();
+  if((data as {state?:string})?.state==='not_found'){Astro.response.status=404;message='This item is no longer available.';}
+  else page=normalizeFavouritePage(data,q,auth.user.id);
+ }catch{if(Astro.response.status===200)Astro.response.status=503;message='Favourites could not be confirmed. Refresh before trying again.';}
+}else if(auth.state==='unavailable'){Astro.response.status=503;message='Favourites are temporarily unavailable.';}
+else if(Astro.request.method!=='GET'){Astro.response.status=401;message='Sign in before changing favourites.';}
+const entries=page?.view==='target'?[page.entry]:page?.rows??[];
+const next=page?nextFavouriteQuery(page,q):null;
+const actor=auth.state==='authenticated'?auth.user.id:'';
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Favourites | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader/><main><section class="service-marketplace">
+<h1>Favourites</h1>
+{message?<p role="status">{message}</p>:auth.state!=='authenticated'?<p><a class="button button-secondary" href={'/login?next='+encodeURIComponent(Astro.url.pathname+Astro.url.search)}>Sign in to access your favourites</a></p>:page&&<>
+ <p>Save products and verified providers for later. This does not reserve stock, prices or appointments. You can save up to 100 items.</p>
+ {page.view==='list'?<nav aria-label="Filter favourites">{(['all','product','provider'] as const).map(k=><a class="button button-secondary small-button" aria-current={q.kind===k?'page':undefined} href={'/favourites?'+favouriteQueryString({view:'list',kind:k})}>{k==='all'?'All':k==='product'?'Products':'Providers'}</a>)}</nav>:<a href="/favourites">Back to favourites</a>}
+ {!entries.length&&<p>No saved items yet.</p>}
+ {entries.map(e=><article class="service-listing-card"><div><h2>{e.available?e.title:e.kind==='product'?'Saved product no longer available':'Saved provider no longer available'}</h2><p>{e.kind==='product'?'Product':'Provider'}</p>{e.available&&<a href={favouriteHref(e)!}>Open {e.kind}</a>}</div>
+ {(e.saved||e.available)&&<form method="post" action="/favourites"><input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="kind" value={e.kind}/><input type="hidden" name="targetId" value={e.targetId}/><input type="hidden" name="saved" value={String(!e.saved)}/><button class="button button-secondary small-button" type="submit">{e.saved?'Remove from favourites':'Save to favourites'}</button></form>}</article>)}
+ {next&&<a class="button button-secondary" href={'/favourites?'+favouriteQueryString(next)}>Next page</a>}
+</>}
+<p><a href="/products">Browse products</a> · <a href="/services">Browse services</a> · <a href="/account">Account</a></p>
+</section></main></div><script src="../../script.js"></script></body></html>

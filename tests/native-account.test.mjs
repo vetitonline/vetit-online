@@ -160,3 +160,11 @@ for(const platform of ['ios','android'])test('payment notifications are opt-in a
  assert.equal(f.find('NativePaymentNotifications').props.key,'customer');assert.deepEqual(f.opened,[]);
  f.publish(null);f.ui.render();assert.equal(f.find('NativePaymentNotifications'),undefined);f.ui.unmount();
 });
+
+for(const platform of ['ios','android'])test('favourites are opt-in and stay inside the verified account on '+platform,async()=>{
+ const f=mount(platform,{userId:'customer'});await f.settle();
+ assert.equal(f.row('Favourites'),undefined);f.props.screen='favourites';f.ui.render();assert.equal(f.find('NativeFavourites'),undefined);
+ f.props.screen=null;f.props.favourites=true;f.ui.render();f.press('Favourites');
+ assert.equal(f.find('NativeFavourites').props.session,f.props.native.session);assert.deepEqual(f.opened,[]);
+ f.publish(null);f.ui.render();assert.equal(f.find('NativeFavourites'),undefined);f.ui.unmount();
+});

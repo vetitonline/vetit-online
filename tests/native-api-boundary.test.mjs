@@ -171,3 +171,14 @@ test('support admits only queryless signed owner GET and POST, never staff queue
  for(const method of ['GET','POST'])assert.equal(status('/api/account/support?accountId='+id,method,bearer),400);
  assert.equal(status('/api/account/support','PATCH',bearer),404);assert.equal(status('/admin/support-requests','GET',bearer),404);assert.equal(status('/api/account/support/staff','POST',bearer),404);
 });
+
+test('native favourites boundary only accepts valid signed queries and no POST parameters',()=>{
+ const path='/api/buyer/favourites';
+ assert.equal(status(path+'?view=list&kind=all','GET',bearer),undefined);
+ assert.equal(status(path+'?view=target&kind=product&targetId='+id,'GET',bearer),undefined);
+ assert.equal(status(path,'POST',bearer),undefined);
+ assert.equal(status(path+'?view=list&kind=all&kind=product','GET',bearer),400);
+ assert.equal(status(path+'?view=target&kind=product&targetId='+id+'&actor='+id,'GET',bearer),400);
+ assert.equal(status(path+'?view=list&kind=all','POST',bearer),400);
+ assert.equal(status(path+'?view=list&kind=all','GET',{}),401);
+});

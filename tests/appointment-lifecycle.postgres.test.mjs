@@ -44,6 +44,14 @@ const returnCatalogueFixture=`
  insert into public.listings(id,business_id,category_id,kind,title,slug,moderation_status) values ('${returnProduct}','${business}','${returnCategory}','product','Disposable return product','disposable-return-product','draft');
  insert into public.product_variants(id,listing_id,seller_sku) values ('${returnVariant}','${returnProduct}','RETURN-TEST');
 `;
+const favouriteProduct='d5000000-0000-4000-8000-000000000001',favouriteProvider='d5000000-0000-4000-8000-000000000002';
+const favouriteFixture=`
+ insert into public.businesses(id,display_name,verification_status) values ('${favouriteProvider}','Disposable saved provider','verified');
+ insert into public.provider_profiles(business_id,provider_type,credential_verification_status,published_status) values ('${favouriteProvider}','veterinary_clinic','verified','published');
+ insert into public.listings(id,business_id,category_id,kind,title,slug,moderation_status) values ('${favouriteProduct}','${business}','${returnCategory}','product','Disposable saved product','disposable-saved-product','published');
+ insert into public.listing_markets(listing_id,market_code,availability_status,compliance_status) values ('${favouriteProduct}','IN','available','approved');
+ insert into public.favourites(profile_id,listing_id) values ('${bob}','${returnProduct}');
+`;
 const expiryService='40000000-0000-4000-8000-000000000002';
 const expiryFixtures=`
   insert into public.listings(id,business_id,category_id,kind,title,slug,moderation_status) values ('${expiryService}','${business}','${category}','service','Expiry fixture','expiry-fixture','published');
@@ -95,7 +103,7 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     await sql(source);
     if(fullMarketplace && file.endsWith('vetit_marketplace_baseline.sql')) {
       // Fixtures precede seller write guards; do not weaken those guards for tests.
-      await sql(fixtures+expiryFixtures+returnCatalogueFixture+`
+      await sql(fixtures+expiryFixtures+returnCatalogueFixture+favouriteFixture+`
         insert into public.appointment_slots(id,service_listing_id,starts_at,ends_at,status) values
         ('50000000-0000-4000-8000-000000000001','${service}',now()+interval '40 days',now()+interval '40 days 30 minutes','booked');
         insert into public.bookings(id,customer_profile_id,provider_business_id,service_listing_id,appointment_slot_id,requested_start,requested_end,price_minor,currency_code,cancellation_policy_snapshot)
@@ -661,6 +669,40 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     await sql(`update public.fulfilments set delivered_at=null where id='${delivered}'`);
     const changed=await read(alice);assert.equal(changed.rows[0].recordedDeliveredQuantity,0);assert.equal(changed.rows[0].request.requestId,first.requestId);
     assert.equal((await send(alice)).requestId,first.requestId);
+  });
+  if(fullMarketplace) await t.test('shared favourites: own rows, public revalidation, legacy preservation and idempotent writes',async()=>{
+    await sql(await readFile(new URL('../supabase/test-project/customer-favourites.proposal.sql',import.meta.url),'utf8'));
+    const rpc=async(actor,fn,value,claims={})=>JSON.parse(await sql(`set role authenticated;set request.jwt.claim.sub='${actor}';set request.jwt.claims='${JSON.stringify(claims)}';select public.${fn}('${JSON.stringify(value)}'::jsonb);`));
+    const list=(actor,claims={})=>rpc(actor,'vetit_my_favourites',{view:'list',kind:'all'},claims);
+    const target=(actor,kind,targetId)=>rpc(actor,'vetit_my_favourites',{view:'target',kind,targetId});
+    const write=(actor,kind,targetId,saved)=>rpc(actor,'vetit_set_favourite',{kind,targetId,saved});
+    assert.equal((await list(alice)).rows.length,0);
+    assert.equal((await list(alice,{is_anonymous:true})).state,'restricted');
+    const legacy=(await list(bob)).rows[0];assert.equal(legacy.targetId,returnProduct);assert.equal(legacy.title,null);assert.equal(legacy.available,false);
+    assert.equal((await target(alice,'product',returnProduct)).state,'not_found');
+    assert.equal((await write(alice,'product',returnProduct,true)).state,'not_available');
+    assert.equal((await target(alice,'product',favouriteProduct)).entry.saved,false);
+    const [first,retry]=await Promise.all([write(alice,'product',favouriteProduct,true),write(alice,'product',favouriteProduct,true)]);
+    assert.equal(first.state,'saved');assert.deepEqual(first,retry);
+    assert.equal((await write(alice,'provider',favouriteProvider,true)).state,'saved');
+    const saved=await list(alice);assert.equal(saved.rows.length,2);assert.equal(saved.rows.find(r=>r.kind==='product').title,'Disposable saved product');assert.equal(saved.rows.find(r=>r.kind==='provider').title,'Disposable saved provider');
+    assert.equal((await list(owner,{app_metadata:{vetit_admin:true}})).rows.length,0);
+    assert.equal((await write(bob,'product',favouriteProduct,false)).state,'removed');
+    assert.equal((await list(alice)).rows.length,2);
+    await assert.rejects(()=>sql("set role authenticated;select * from public.favourites"),/permission denied/);
+    await assert.rejects(()=>sql("set role authenticated;select * from vetit_saved.providers"),/permission denied/);
+    await assert.rejects(()=>sql("set role anon;select public.vetit_my_favourites('{}')"),/permission denied/);
+    await assert.rejects(()=>sql("set role vetit_saved_runtime;update public.listings set title='Not permitted'"),/permission denied/);
+    await sql("update public.markets set market_status='maintenance' where country_code='IN'");
+    try{
+      const hidden=await list(alice);assert.equal(hidden.rows.length,2);assert.ok(hidden.rows.every(r=>!r.available&&r.title===null&&r.slug===null));
+      assert.equal((await write(alice,'provider',favouriteProvider,true)).state,'not_available');
+      assert.equal((await write(alice,'provider',favouriteProvider,false)).state,'removed');
+      assert.equal((await target(alice,'provider',favouriteProvider)).state,'not_found');
+    }finally{await sql("update public.markets set market_status='active' where country_code='IN'");}
+    assert.equal((await write(alice,'product',favouriteProduct,false)).state,'removed');
+    assert.equal((await list(alice)).rows.length,0);
+    assert.equal((await list(bob)).rows.length,1);
   });
   if(process.env.VETIT_APPOINTMENT_OPERATIONS_TESTS==='1') await testAppointmentOperations(t,sql,command);
 });

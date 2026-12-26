@@ -6,7 +6,7 @@ import {formatWorkspaceMoney} from '../../src/lib/marketplace/workspace-copy.js'
 
 type Phase='loading'|'ready'|'not_found'|'error'|'paused';
 const weekdays=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-export function NativeProviderProfile({businessId,apiBaseUrl,testApiOrigin,language='en',onClose,renderBooking}:{businessId:string;apiBaseUrl:string;testApiOrigin:string;language?:string;onClose:()=>void;renderBooking?:(serviceId:string,close:()=>void)=>React.ReactNode}){
+export function NativeProviderProfile({businessId,apiBaseUrl,testApiOrigin,language='en',onClose,renderBooking,onFavourite}:{businessId:string;apiBaseUrl:string;testApiOrigin:string;language?:string;onClose:()=>void;onFavourite?:()=>void;renderBooking?:(serviceId:string,close:()=>void)=>React.ReactNode}){
  const source=businessId+'|'+apiBaseUrl+'|'+testApiOrigin;
  const [saved,setSaved]=useState<{source:string;phase:Phase;data:PublicProviderProfile|null}>({source,phase:'loading',data:null});
  const state=saved.source===source?saved:{source,phase:'loading' as const,data:null};
@@ -45,6 +45,7 @@ export function NativeProviderProfile({businessId,apiBaseUrl,testApiOrigin,langu
   {data&&<>
    <Text accessibilityRole="header" style={{fontSize:22,fontWeight:'700'}}>{data.business.display_name}</Text>
    <Text>Verified provider · {data.profile.provider_type.replaceAll('_',' ')}</Text>
+   {onFavourite&&button("♡ Favourite provider",onFavourite)}
    {!!data.profile.biography&&<Text>{data.profile.biography}</Text>}
    <Text accessibilityRole="header">Location</Text>
    {data.locations.length?data.locations.map((row,i)=><Text key={i}>{[row.address_line1,row.locality,row.city].filter(Boolean).join(', ')||'Location details not listed'}</Text>):<Text>Location details have not been published.</Text>}

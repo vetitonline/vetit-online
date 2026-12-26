@@ -9,6 +9,7 @@ import type {ModerationWorkspaceProps} from './src/ModerationWorkspace';
 import type {NativeModerationProps} from './src/NativeModeration';
 import {NativeLanguagePreference} from './src/NativeLanguagePreference';
 import {useDeviceLanguage} from './src/use-device-language';
+import {nativeFavouritesEnabled,type FavouriteTarget} from '../src/lib/buyer/favourites.js';
 import {nativeCommunityEnabled} from '../src/lib/community/community.js';
 import {NativeAccount,type AccountScreen} from './src/NativeAccount';
 import {useNativeTestAuth} from './src/use-native-test-auth';
@@ -56,6 +57,7 @@ const TEST_BUILD_REVISION = process.env.EXPO_PUBLIC_VETIT_TEST_BUILD === '1'
 const LEGAL_PREVIEW=nativeLegalPreviewEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_LEGAL_PREVIEW,TEST_BUILD_REVISION);
 const ORDER_NOTIFICATIONS=nativeOrderNotificationsEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_ORDER_NOTIFICATIONS,TEST_BUILD_REVISION);
 const PAYMENT_NOTIFICATIONS=nativePaymentNotificationsEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_PAYMENT_NOTIFICATIONS,TEST_BUILD_REVISION);
+const FAVOURITES=nativeFavouritesEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_FAVOURITES,TEST_BUILD_REVISION);
 const COMMUNITY=nativeCommunityEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_COMMUNITY,TEST_BUILD_REVISION);
 const SUPPORT_INTAKE=nativeSupportEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_SUPPORT_INTAKE,TEST_BUILD_REVISION);
 const DELETION_INTAKE=allowNativeTestDeletionIntake(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_ACCOUNT_DELETION_INTAKE,TEST_BUILD_REVISION);
@@ -86,6 +88,7 @@ function ProductTile({ product, onPress, onAdd }: { product: FeaturedProduct; on
         <Text style={styles.sellerName} numberOfLines={1}>{product.sellerName}</Text>
         <Text style={styles.productTitle} numberOfLines={2}>{product.title}</Text>
         <Text style={styles.productPrice}>{money(product)}</Text>
+    {onFavourite&&<Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={onFavourite}><Text style={styles.secondaryButtonText}>♡ Favourite product</Text></Pressable>}
       </View>
     </Pressable>
     <Pressable disabled={!product.priceIsFrom&&!canAddPreviewProduct(product)} onPress={product.priceIsFrom?onPress:onAdd} style={[styles.addButton, !product.priceIsFrom&&!canAddPreviewProduct(product) && styles.buttonDisabled]} accessibilityRole="button" accessibilityLabel={product.priceIsFrom?`View ${product.title} details`:`Add ${product.title} to cart`}>
@@ -94,7 +97,7 @@ function ProductTile({ product, onPress, onAdd }: { product: FeaturedProduct; on
   </View>;
 }
 
-function ProductDetail({ product, onBack, onAdd, onCategory }: { product: FeaturedProduct; onBack: () => void; onAdd: (variantId?:string) => void; onCategory:()=>void }) {
+function ProductDetail({ product, onBack, onAdd, onCategory, onFavourite }: { product: FeaturedProduct; onBack: () => void; onAdd: (variantId?:string) => void; onCategory:()=>void; onFavourite?:()=>void }) {
   const options = product.variants?.filter(option => canAddPreviewProduct(product, option.id)) ?? [];
   return <View>
     <Pressable onPress={onBack}><Text style={styles.backLink}>‹ Back to browsing</Text></Pressable>
@@ -125,6 +128,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const copy = workspaceCopy(language);
   const [cartMessage, setCartMessage] = useState('');
   const [tab, setTab] = useState<Tab>('home');
+  const [favouriteTarget,setFavouriteTarget]=useState<FavouriteTarget|null>(null);
   const [accountScreen, setAccountScreen] = useState<AccountScreen | null>(null);
   const [providerDetail,setProviderDetail]=useState<string|null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
@@ -443,7 +447,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const serviceEmpty=serviceEmptyNotice({truncated:serviceResults.data?.truncated,filtered:serviceFiltered,nearby:serviceResults.nearby});
   const clearServiceFilters=()=>{Keyboard.dismiss();setServiceCity('');setServiceLocality('');setServicePostalCode('');setServiceCategory('');setAppliedServiceLocation({city:'',locality:'',postalCode:''});setBookingService(null);setAvailability({});};
   const renderServices = () => providerDetail?<NativeProviderProfile key={providerDetail} businessId={providerDetail} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language}
-    onClose={()=>setProviderDetail(null)} renderBooking={nativeModeration?(id,close)=><NativeServiceBooking key={id} session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} serviceListingId={id} language={language}
+    onFavourite={FAVOURITES?()=>{setFavouriteTarget({kind:'provider',targetId:providerDetail});setProviderDetail(null);setAccountScreen('favourites');setTab('account');}:undefined} onClose={()=>setProviderDetail(null)} renderBooking={nativeModeration?(id,close)=><NativeServiceBooking key={id} session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} serviceListingId={id} language={language}
       onSignIn={()=>{setProviderDetail(null);setAccountScreen('profile');setTab('account');}} onManage={()=>{setProviderDetail(null);setAccountScreen('appointments');setTab('account');}} onClose={close}/>:undefined}/>:<>
     <Text style={styles.pageTitle}>Pet & vet services</Text>
     <Text style={styles.muted}>Find published, verified veterinary, grooming, boarding, daycare, training and livestock services by location.</Text>
@@ -508,13 +512,13 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
       {webHandoff&&<View style={styles.emptyBox} accessibilityLiveRegion="polite"><Text style={styles.emptyTitle}>{webHandoff.failed?'Website could not be opened':'Opening Vetit Online…'}</Text><Text style={styles.muted}>{webHandoff.secureRequired?'Account pages require a secure HTTPS Test website.':webHandoff.failed?'Check that a browser is available, then retry. Your catalogue filters and local preview cart are unchanged. Browser sign-in is separate from the app.':'Your browser may ask you to sign in separately.'}</Text>{webHandoff.failed&&<>{!webHandoff.secureRequired&&<Pressable accessibilityRole="button" onPress={()=>void openWeb(webHandoff.path)}><Text style={styles.inlineLink}>Retry opening website</Text></Pressable>}<Pressable accessibilityRole="button" onPress={()=>setWebHandoff(null)}><Text style={styles.inlineLink}>Stay in app</Text></Pressable></>}</View>}
       {showLanguageSettings&&<NativeLanguagePreference state={preference.state} onChoose={preference.choose} onClose={()=>setShowLanguageSettings(false)}/>}
       {!!cartMessage && <Text style={styles.note} accessibilityLiveRegion="polite">{cartMessage}</Text>}
-      {detailKey ? detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} onBack={() => setDetailKey(null)} onAdd={variantId => addToCart(selectedProduct,variantId)} onCategory={() => browseProductCategory(selectedProduct)} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
+      {detailKey ? detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} onBack={() => setDetailKey(null)} onAdd={variantId => addToCart(selectedProduct,variantId)} onCategory={() => browseProductCategory(selectedProduct)} onFavourite={FAVOURITES?()=>{setFavouriteTarget({kind:'product',targetId:selectedProduct.id});setDetailKey(null);setAccountScreen('favourites');setTab('account');}:undefined} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
         : tab === 'home' ? renderHome() : tab === 'shop' ? renderShop() : tab === 'cart' ? renderCart() : tab === 'services' ? renderServices()
-        : <NativeAccount screen={accountScreen} onNavigate={next => { setWebHandoff(null); setAccountScreen(next); }}
-          native={nativeModeration} moderation={moderation} apiOrigin={API_BASE_URL} webOrigin={WEB_BASE_URL} testBuildRevision={TEST_BUILD_REVISION} legalPreview={LEGAL_PREVIEW} deletionIntake={DELETION_INTAKE} supportIntake={SUPPORT_INTAKE} community={COMMUNITY} orderNotifications={ORDER_NOTIFICATIONS} paymentNotifications={PAYMENT_NOTIFICATIONS}
+        : <NativeAccount screen={accountScreen} onNavigate={next => { setWebHandoff(null); setFavouriteTarget(null); setAccountScreen(next); }}
+          native={nativeModeration} moderation={moderation} apiOrigin={API_BASE_URL} webOrigin={WEB_BASE_URL} testBuildRevision={TEST_BUILD_REVISION} legalPreview={LEGAL_PREVIEW} deletionIntake={DELETION_INTAKE} supportIntake={SUPPORT_INTAKE} community={COMMUNITY} favourites={FAVOURITES} favouriteTarget={favouriteTarget} onOpenFavourite={target=>{setFavouriteTarget(null);setAccountScreen(null);if(target.kind==='product'){setProviderDetail(null);setTab('shop');setDetailKey(target.targetId);}else{setDetailKey(null);setTab('services');setProviderDetail(target.targetId);}}} orderNotifications={ORDER_NOTIFICATIONS} paymentNotifications={PAYMENT_NOTIFICATIONS}
           language={language} openWeb={path => void openWeb(path)} />}
     </ScrollView>
-    <SafeAreaView edges={['bottom']} style={styles.tabBar}>{tabs.map((item) => <Pressable key={item.id} testID={`tab-${item.id}`} onPress={() => { setDetailKey(null); if(item.id==='account')setAccountScreen(null); setTab(item.id); }} style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: tab === item.id }}>
+    <SafeAreaView edges={['bottom']} style={styles.tabBar}>{tabs.map((item) => <Pressable key={item.id} testID={`tab-${item.id}`} onPress={() => { setDetailKey(null); if(item.id==='account'){setAccountScreen(null);setFavouriteTarget(null);} setTab(item.id); }} style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: tab === item.id }}>
       <Text style={[styles.tabLabel, tab === item.id && styles.tabLabelActive]}>{item.label}{item.id === 'cart' && cartCount > 0 ? ` (${cartCount})` : ''}</Text>
     </Pressable>)}</SafeAreaView>
   </SafeAreaView>

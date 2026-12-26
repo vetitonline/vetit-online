@@ -4,6 +4,7 @@ import { formatProductPrice } from '../../lib/marketplace/featured-products';
 import {readPublicCatalog} from '../../lib/marketplace/catalog-reader';
 import {buildProductsUrl} from '../../lib/marketplace/catalog-client.js';
 import SiteHeader from '../../components/SiteHeader.astro';
+import {favouritesEnabled,favouriteTargetHref} from '../../lib/buyer/favourites.js';
 import ProductImage from '../../components/marketplace/ProductImage.astro';
 
 const productId = Astro.params.id ?? '';
@@ -32,6 +33,7 @@ if(!product)Astro.response.status=result.state==='error'||result.state==='unconf
           <span class="section-label dark-label"><span></span>{product.category}</span>
           {product.brand && <p class="product-brand">{product.brand}</p>}
           <h1>{product.title}</h1>
+          {favouritesEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_FAVOURITES)&&<a class="button button-secondary small-button" href={favouriteTargetHref("product",product.id)}>♡ Favourite product</a>}
           <p class="product-detail-seller">Sold by {product.sellerName}</p>
           <p class="product-detail-price">{formatProductPrice(product)}</p>
           <p class="product-detail-availability">Availability: Active published marketplace listing. Stock quantity is not provided.</p>
