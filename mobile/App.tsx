@@ -9,6 +9,7 @@ import type {ModerationWorkspaceProps} from './src/ModerationWorkspace';
 import type {NativeModerationProps} from './src/NativeModeration';
 import {NativeLanguagePreference} from './src/NativeLanguagePreference';
 import {useDeviceLanguage} from './src/use-device-language';
+import {nativeCommunityEnabled} from '../src/lib/community/community.js';
 import {NativeAccount,type AccountScreen} from './src/NativeAccount';
 import {useNativeTestAuth} from './src/use-native-test-auth';
 import {NativeCheckoutReview} from './src/NativeCheckoutReview';
@@ -55,6 +56,7 @@ const TEST_BUILD_REVISION = process.env.EXPO_PUBLIC_VETIT_TEST_BUILD === '1'
 const LEGAL_PREVIEW=nativeLegalPreviewEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_LEGAL_PREVIEW,TEST_BUILD_REVISION);
 const ORDER_NOTIFICATIONS=nativeOrderNotificationsEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_ORDER_NOTIFICATIONS,TEST_BUILD_REVISION);
 const PAYMENT_NOTIFICATIONS=nativePaymentNotificationsEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_PAYMENT_NOTIFICATIONS,TEST_BUILD_REVISION);
+const COMMUNITY=nativeCommunityEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_COMMUNITY,TEST_BUILD_REVISION);
 const SUPPORT_INTAKE=nativeSupportEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_SUPPORT_INTAKE,TEST_BUILD_REVISION);
 const DELETION_INTAKE=allowNativeTestDeletionIntake(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_ACCOUNT_DELETION_INTAKE,TEST_BUILD_REVISION);
 const API_BASE_URL = resolveMobileApiBase(process.env.EXPO_PUBLIC_VETIT_API_BASE_URL, process.env.EXPO_PUBLIC_VETIT_TEST_API_ORIGIN);
@@ -348,6 +350,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
       if(target.clearFilters)resetFilters();
       setDetailKey(null);if(target.tab==='account')setAccountScreen(null);setTab(target.tab);
     }}/>
+    {COMMUNITY&&<View style={styles.hero}><Text style={styles.heroTitle}>Vetit Community</Text><Text style={styles.heroBody}>Share pet and livestock experiences and recommendations.</Text><Pressable accessibilityRole="button" onPress={()=>{setDetailKey(null);setAccountScreen('community');setTab('account');}} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Join the discussion</Text></Pressable></View>}
     <Text style={styles.sectionTitle}>Shop by pets & livestock</Text>
     <SpeciesDiscovery animals={taxonomy?.animals??[]} categories={taxonomy?.categories??[]}
       selectedSlug={animalSlug} onSelect={browseAnimal}/>
@@ -508,7 +511,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
       {detailKey ? detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} onBack={() => setDetailKey(null)} onAdd={variantId => addToCart(selectedProduct,variantId)} onCategory={() => browseProductCategory(selectedProduct)} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
         : tab === 'home' ? renderHome() : tab === 'shop' ? renderShop() : tab === 'cart' ? renderCart() : tab === 'services' ? renderServices()
         : <NativeAccount screen={accountScreen} onNavigate={next => { setWebHandoff(null); setAccountScreen(next); }}
-          native={nativeModeration} moderation={moderation} apiOrigin={API_BASE_URL} webOrigin={WEB_BASE_URL} testBuildRevision={TEST_BUILD_REVISION} legalPreview={LEGAL_PREVIEW} deletionIntake={DELETION_INTAKE} supportIntake={SUPPORT_INTAKE} orderNotifications={ORDER_NOTIFICATIONS} paymentNotifications={PAYMENT_NOTIFICATIONS}
+          native={nativeModeration} moderation={moderation} apiOrigin={API_BASE_URL} webOrigin={WEB_BASE_URL} testBuildRevision={TEST_BUILD_REVISION} legalPreview={LEGAL_PREVIEW} deletionIntake={DELETION_INTAKE} supportIntake={SUPPORT_INTAKE} community={COMMUNITY} orderNotifications={ORDER_NOTIFICATIONS} paymentNotifications={PAYMENT_NOTIFICATIONS}
           language={language} openWeb={path => void openWeb(path)} />}
     </ScrollView>
     <SafeAreaView edges={['bottom']} style={styles.tabBar}>{tabs.map((item) => <Pressable key={item.id} testID={`tab-${item.id}`} onPress={() => { setDetailKey(null); if(item.id==='account')setAccountScreen(null); setTab(item.id); }} style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: tab === item.id }}>

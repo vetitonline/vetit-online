@@ -8,6 +8,7 @@ import ProductImage from '../components/marketplace/ProductImage.astro';
 import { featuredDiscoveryCards } from '../lib/marketplace/home-discovery.js';
 import {categoryDiscoveryArt} from '../lib/marketplace/discovery-images.js';
 import HomeShortcuts from '../components/marketplace/HomeShortcuts.astro';
+import {communityEnabled} from '../lib/community/community.js';
 import {legalPreviewEnabled} from '../lib/legal/policy-preview.js';
 const legalPreview=legalPreviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_LEGAL_PREVIEW);
 
@@ -427,6 +428,7 @@ const visualGroups = browseGroups.slice(0, 4).map((group) => ({
           </div>
         </div>
       </section>
+      {communityEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_COMMUNITY)&&<section class="product-showcase"><h2>Vetit Community</h2><p>Share your pet and livestock experiences, product recommendations and veterinary-service experiences in a moderated community.</p><a class="button button-primary" href="/community">Join the discussion</a></section>}
     </main>
 
     <footer class="site-footer">

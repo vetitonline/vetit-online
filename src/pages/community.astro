@@ -1,0 +1,86 @@
+---
+import '../../styles.css';
+import SiteHeader from '../components/SiteHeader.astro';
+import {randomUUID} from 'node:crypto';
+import {authenticateApiRequest} from '../lib/supabase/api-auth';
+import {callProposedCommerceRpc} from '../lib/supabase/proposed-commerce-rpc';
+import {communityEnabled,communityQuery,communityForm,normalizeCommunityPage,normalizeCommunityReceipt,nextCommunityQuery,queryString,failureStatus,SPECIES,TOPICS,RELATIONSHIPS,REASONS,LABELS,GUIDELINES,type CommunityPage,type Entry} from '../lib/community/community.js';
+import {isSameOriginFormMutation} from '../lib/api/request-security.js';
+import {readBoundedBody} from '../lib/api/read-bounded-body';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+const enabled=communityEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_COMMUNITY);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):null;
+const actor=auth?.state==='authenticated'?auth.user.id:null;
+const staff=auth?.state==='authenticated'&&[true,'true'].includes(auth.user.app_metadata?.vetit_admin);
+let query=communityQuery(), page:CommunityPage|null=null, notice='',failed=false;
+try{query=communityQuery(Astro.url.searchParams);}catch{failed=true;Astro.response.status=422;}
+const url=(q:Parameters<typeof queryString>[0])=>'/community?'+queryString(q);
+if(!enabled){Astro.response.status=404;}
+else if(auth?.state==='unavailable'){Astro.response.status=503;}
+else if(auth?.state==='authenticated'&&!failed){
+ if(query.view==='admin'&&!staff){Astro.response.status=403;failed=true;}
+ if(Astro.request.method==='POST'&&!failed){
+  try{
+   if(!isSameOriginFormMutation(Astro.request))throw Error();
+   const {actor:expectedActor,command}=communityForm(new URLSearchParams(await readBoundedBody(Astro.request,8192)));
+   if(expectedActor!==actor||(command.action==='moderate'&&!staff))throw Error();
+   const result=await callProposedCommerceRpc(auth.supabase,'vetit_community_command',{p_command:command});
+   if(result.error)throw Error();
+   const state=(result.data as {state?:string})?.state;
+   if(!state||!['submitted','already_submitted','reported','already_reported','withdrawn','moderated'].includes(state)){
+    Astro.response.status=failureStatus(state);notice=state==='quota'?'Daily submission limit reached. Please try another day.':'Action not accepted. Refresh the community before trying again.';failed=true;
+   }else{
+    normalizeCommunityReceipt(result.data,command,actor!);
+    return Astro.redirect(command.action==='moderate'?url({view:'admin'}):command.action==='report'?url({view:'feed'}):url({view:'mine'}),303);
+   }
+  }catch{Astro.response.status=409;notice='Action not confirmed. Check My submissions or the review queue before retrying.';failed=true;}
+ }
+ if(!failed){
+  try{
+   const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_community_read',{p_query:query});
+   if(error)throw Error();
+   const state=(data as {state?:string})?.state;
+   if(state!=='available'){Astro.response.status=failureStatus(state);notice=state==='verification_required'?'Verify your email address before participating.':'This community page is unavailable.';}
+   else page=normalizeCommunityPage(data,query,actor!);
+  }catch{Astro.response.status=503;notice='Community temporarily unavailable.';}
+ }
+}
+const next=page&&nextCommunityQuery(query,page);
+const entries=page?(page.root?[page.root,...page.rows]:page.rows):[];
+const formRoot=page?.root??null;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Vetit Community</title></head>
+<body><div class="page-shell"><SiteHeader/><main class="product-showcase"><h1>Vetit Community</h1>
+{!enabled?<p>Community is not available.</p>:<>
+<p>Share experiences with pets and livestock, discuss products and recommend veterinary services.</p><p>{GUIDELINES}</p>
+{!actor?<p>{auth?.state==='unavailable'?'Sign-in service temporarily unavailable.':<a class="button button-primary" href="/login?next=%2Fcommunity">Sign in to join the community</a>}</p>:<>
+<nav aria-label="Community" style="display:flex;gap:1rem;flex-wrap:wrap"><a href={url({view:'feed'})}>Discussions</a><a href={url({view:'mine'})}>My submissions</a>{staff&&<a href={url({view:'admin'})}>Staff review</a>}</nav>
+{notice&&<p role="alert">{notice}</p>}
+{page&&<>
+{query.view==='feed'&&<form action="/community" method="get" class="seller-business-form"><input type="hidden" name="view" value="feed"/><label>Animal <select name="species"><option value="all">All animals</option>{SPECIES.map(v=><option value={v} selected={query.species===v}>{LABELS[v]}</option>)}</select></label><label>Topic <select name="topic"><option value="all">All topics</option>{TOPICS.map(v=><option value={v} selected={query.topic===v}>{LABELS[v]}</option>)}</select></label><button class="button button-secondary">Filter</button></form>}
+{query.view==='admin'&&<p>Private staff queue. Review text for personal details, commercial bias, unsafe health advice and animal welfare. An approval is a content moderation decision, not an endorsement or professional credential check. Report reasons are member-submitted, not proven findings.</p>}
+{query.view==='mine'&&<p>Submissions are private until approved. You may withdraw your own posts or replies.</p>}
+{!entries.length&&<p>No {query.view==='admin'?'items awaiting review':query.view==='mine'?'submissions':'approved discussions'} on this page.</p>}
+{entries.map((row:Entry)=><article class="seller-panel" style="margin-block:1rem;overflow-wrap:anywhere">
+<h2>{row.title??'Reply'}</h2><p>{LABELS[row.species]} · {LABELS[row.topic]}</p><p>{row.own?'You':LABELS[row.relationship]}{row.own&&row.relationship==='seller_provider'?' · '+LABELS[row.relationship]:''} · {new Date(row.createdAt).toLocaleDateString('en-IN')}</p>
+<p style="white-space:pre-wrap">{row.body}</p>
+{query.view==='mine'&&<p><strong>{LABELS[row.status]}</strong></p>}
+{query.view==='feed'&&<a href={url({view:'thread',thread:row.id})}>Read discussion and reply</a>}
+{(query.view==='feed'||query.view==='thread')&&!row.own&&<form method="post" action={url(query)} class="seller-business-form"><input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="report"/><input type="hidden" name="entryId" value={row.id}/><label>Report reason <select name="reason" required><option value="">Select reason</option>{REASONS.map(v=><option value={v}>{LABELS[v]}</option>)}</select></label><button class="button button-secondary" type="submit">Report and hide from my view</button></form>}
+{query.view==='mine'&&row.status!=='withdrawn'&&<form method="post" action={url(query)}><input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="withdraw"/><input type="hidden" name="entryId" value={row.id}/><input type="hidden" name="expectedRevision" value={row.revision}/><button type="submit" class="button button-secondary">Withdraw submission</button></form>}
+{query.view==='admin'&&<>{row.parentId&&<p><a href={url({view:'thread',thread:row.parentId})}>Open approved discussion for context</a></p>}<p>{LABELS[row.status]} · {row.openReports??0} open reports{row.reportReasons?.length?' · '+row.reportReasons.map(v=>LABELS[v]).join(', '):''}</p>{row.own?<p>Another reviewer must review your submission.</p>:<form method="post" action={url(query)} class="seller-business-form"><input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="moderate"/><input type="hidden" name="entryId" value={row.id}/><input type="hidden" name="expectedRevision" value={row.revision}/><input type="hidden" name="expectedReports" value={row.openReports}/><label>Review reason <select name="reason"><option value="other">Other</option>{REASONS.filter(v=>v!=='other').map(v=><option value={v}>{LABELS[v]}</option>)}</select></label>{row.status==='pending'?<><button type="submit" name="decision" value="approve" class="button button-primary">Approve publication</button><button type="submit" name="decision" value="reject" class="button button-secondary">Reject</button></>:<><button type="submit" name="decision" value="hide" class="button button-secondary">Hide content</button><button type="submit" name="decision" value="dismiss_reports" class="button button-secondary">Dismiss reviewed reports</button></>}</form>}</>}
+</article>)}
+{next&&<p><a href={url(next)}>Older items</a></p>}
+{(query.view==='feed'||query.view==='thread')&&<section class="seller-panel"><h2>{formRoot?'Write a reply':'Start a discussion'}</h2><form method="post" action={url(query)} class="seller-business-form">
+<input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="submit"/><input type="hidden" name="clientRequestId" value={randomUUID()}/><input type="hidden" name="parentId" value={formRoot?.id??''}/>
+{formRoot?<><input type="hidden" name="species" value={formRoot.species}/><input type="hidden" name="topic" value={formRoot.topic}/><input type="hidden" name="title" value=""/></>:<><label>Animal <select name="species">{SPECIES.map(v=><option value={v} selected={query.species===v}>{LABELS[v]}</option>)}</select></label><label>Topic <select name="topic">{TOPICS.map(v=><option value={v} selected={query.topic===v}>{LABELS[v]}</option>)}</select></label><label>Title <input name="title" required minlength="5" maxlength="100"/></label></>}
+<label>Your experience <textarea name="body" required minlength="10" maxlength="1000" rows="4"></textarea></label><label>Relationship <select name="relationship" required><option value="">Choose relationship</option>{RELATIONSHIPS.map(v=><option value={v}>{LABELS[v]}</option>)}</select></label>
+<label><input type="checkbox" name="guidelinesAccepted" value="yes" required/> I accept the community guidelines and understand my submission requires staff review.</label><button class="button button-primary" type="submit">Submit for review</button></form></section>}
+</>}
+</>}
+</>}
+<p><a href="/account">Return to account</a></p></main></div></body></html>

@@ -6,6 +6,12 @@ on:
       - codex/development-readiness-2026-10-21
     paths:
       - '.github/workflows/payment-commerce-rehearsal.yml'
+      - 'src/lib/community/**'
+      - 'src/pages/community.astro'
+      - 'src/pages/api/community.ts'
+      - 'mobile/src/NativeCommunity.tsx'
+      - 'supabase/test-project/community-pilot.proposal.sql'
+      - 'tests/community-pilot.test.mjs'
       - 'docs/offline/payment-*'
       - 'docs/offline/ai-catalogue-quota*'
       - 'src/lib/ai/**'
@@ -326,6 +332,8 @@ jobs:
         run: node --test tests/native-buyer-orders.test.mjs tests/native-catalogue-assistant.test.mjs tests/native-language-preference.test.mjs tests/native-appointment-notifications.test.mjs tests/native-customer-appointments.test.mjs tests/native-service-booking.test.mjs tests/native-account.test.mjs tests/native-provider-profile.test.mjs tests/legal-preview.test.mjs tests/account-deletion.test.mjs tests/customer-support.test.mjs tests/support-history.test.mjs tests/support-notifications.test.mjs tests/order-notifications.test.mjs tests/payment-notifications.test.mjs tests/commercial-pricing-drafts.test.mjs
       - name: Web order and checkout page script regression
         run: node --test tests/marketplace-pages.test.mjs
+      - name: Moderated community pilot contracts and native components
+        run: node --test tests/community-pilot.test.mjs
       - name: Fresh loopback PostgreSQL inbox and combined rehearsals
         shell: bash
         run: |

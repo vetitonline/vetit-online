@@ -3,6 +3,7 @@ import {parsePaymentNotificationQuery} from '../buyer/payment-notifications.js';
 import {parseOrderNotificationQuery} from '../buyer/order-notifications.js';
 import {parseSupportNotificationQuery} from '../support/notifications.js';
 import {parseSupportHistoryQuery} from '../support/history.js';
+import {communityQuery} from '../community/community.js';
 import {serviceLocationPostStatus} from './public-service-request.js';
 
 const publicReads = new Set(['/api/catalog', '/api/catalog/window', '/api/services', '/api/services/slots']);
@@ -14,6 +15,7 @@ const signedMethods = new Map<string,readonly string[]>([
   ['/api/buyer/order-notifications',['GET','POST']],
   ['/api/account/deletion-request',['GET','POST']],
   ['/api/account/support',['GET','POST']],
+  ['/api/community',['GET','POST']],
   ['/api/account/support-history',['GET']],
   ['/api/account/support-notifications',['GET','POST']],
   ['/api/buyer/order-cancellation',['GET','POST']],
@@ -68,6 +70,7 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
   if(path==='/api/buyer/order-notifications'){try{if(method==='GET')parseOrderNotificationQuery(url.searchParams);else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid order notification request');}}
   if(path==='/api/account/support-notifications'){try{if(method==='GET')parseSupportNotificationQuery(url.searchParams);else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid support notification request');}}
   if(path==='/api/account/support-history'){try{parseSupportHistoryQuery(url.searchParams);}catch{return reject(400,'Invalid support history request');}}
+  if(path==='/api/community'){try{if(method==='GET'){if(communityQuery(url.searchParams).view==='admin')return reject(404,'Not found');}else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid community request');}}
   if(path==='/api/account/support'&&url.searchParams.size!==0)return reject(400,'Invalid support request');
   if(path==='/api/account/deletion-request'&&url.searchParams.size!==0)return reject(400,'Invalid privacy request');
   if(path==='/api/buyer/order-cancellation'){

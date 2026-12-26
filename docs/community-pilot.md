@@ -1,0 +1,15 @@
+# Vetit Community — free moderated pilot
+Owner approved 26 December 2026. The goal is trusted member discussion, not a social network clone or replacement for a veterinarian. This is a development checkpoint; not available on hosted Test or production.
+
+## Implemented slice
+- Shared web, iOS and Android community entry, verified-email member feed and filtered discussions, replies, my submissions, report and withdraw. Staff review is web-based.
+- Animal groups: dogs, cats, fish, livestock, other pets. Topic groups: experiences, products and recommendations, veterinary service experiences, everyday care, community.
+- New posts and replies are private, pending human review. Content approval does not verify experience, product quality or credentials. Seller/provider relationship is self-declared. No author IDs, emails, phone, or precise locations in community read projections. No public posts for unverified accounts.
+- Exact Test URL, disabled-by-default flags, identified native build; isolated device gateway bearer enforcement, expected actor, private no-store responses and same-origin form protection. SQL proposal is disposable loopback only, not part of any hosted migration. Private schemas and limited definer role with row policies, rate limits (5 submissions/day, 10 pending, 20 reports/day), idempotent submissions, version-aware moderation, append-only staff decisions.
+- Basic contact/link and markup screening, mandatory staff review on each post and reply, member reports and voluntary withdrawal. Reporting hides from reporter and alerts administrators; review may hide or dismiss. Hidden/withdrawn discussion suppresses replies. No verified review badge, anonymous posting, image/video, advertising, payments, private messages, live groups/events, animal transactions or veterinary diagnosis. Only text discussions at this stage.
+
+## Release checklist
+- Run the disposable full-marketplace SQL test and regression CI; then review schema/grants with actual Test Auth. Do not run proposal against Supabase hosted databases. Design reviewed hosted migration with rollback and backups.
+- Provision separately verified members and independent reviewers in Test. Exercise root/reply review, report visibility, concurrent submit/review, account switches, permission denials, forms, mobile navigation, no data leakage, and sign-out. Run web and real device acceptance when Test is populated.
+- Add user blocking, appeals/escalation, retention/deletion/anonymisation and documented moderation coverage prior to broad release. Review account deletion interaction, abuse handling, contact screening limitations, rate limit/load evidence, accessible content and additional India-language translations. Review community guidelines and UGC/store obligations with qualified counsel. Review all veterinary/animal welfare procedures; route urgent cases to qualified veterinary care.
+- No fee for the pilot; any later commercial features require the owner’s decision. Existing marketplace checkout, booking and payment gates remain separate. Do not activate the feature or production without explicit approval.

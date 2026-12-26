@@ -5,6 +5,7 @@ import SiteHeader from '../components/SiteHeader.astro';
 import { authenticateApiRequest } from '../lib/supabase/api-auth';
 import {paymentNotificationsEnabled} from '../lib/buyer/payment-notifications.js';
 import {orderNotificationsEnabled} from '../lib/buyer/order-notifications.js';
+import {communityEnabled} from '../lib/community/community.js';
 import {supportEnabled} from '../lib/support/intake.js';
 import {allowTestDeletionIntake} from '../lib/legal/account-deletion.js';
 import {legalPreviewEnabled} from '../lib/legal/policy-preview.js';
@@ -28,6 +29,7 @@ const customer = [
   { label: 'Appointment notifications', href: '/appointments#appointment-notifications', icon: '♧' },
   ...(orderNotificationsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_ORDER_NOTIFICATIONS)?[{label:'Order notifications',href:'/orders/notifications',icon:'♧'}]:[]),
   ...(paymentNotificationsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_PAYMENT_NOTIFICATIONS)?[{label:'Payment and refund notifications',href:'/orders/payment-notifications',icon:'♧'}]:[]),
+  ...(communityEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_COMMUNITY)?[{label:'Vetit Community',href:'/community',icon:'♧'}]:[]),
   ...(supportIntake?[{label:'Support requests',href:'/support',icon:'?' }]:[]),
 ];
 const business = [
