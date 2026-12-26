@@ -778,6 +778,17 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     await assert.rejects(()=>sql("set role authenticated;select * from vetit_return_intake.inspections"),/permission denied/);
     await assert.rejects(()=>sql("set role vetit_return_intake_runtime;update vetit_return_intake.inspections set disposition='stock_review_candidate'"),/permission denied/);
     await assert.rejects(()=>sql("set role anon;select public.vetit_record_return_progress(null,null,null,null,null,null,null,null,null,null,false)"),/permission denied/);
+    // Current-category safety hints visible only to staff; never a purchase snapshot.
+    await sql(await readFile(new URL('../supabase/test-project/customer-return-safety.proposal.sql',import.meta.url),'utf8'));
+    const classified=(await queue(owner,administrator)).rows.find(r=>r.requestId===ready.requestId);
+    assert.equal(classified.currentCategorySlug,'disposable-return-products');
+    assert.equal((await read(alice)).rows[0].request.currentCategorySlug,undefined);
+    assert.equal((await queue(alice)).state,'restricted');
+    await assert.rejects(()=>sql(`set role authenticated;select vetit_return_intake.current_category_slug('${order}','${item}')`),/permission denied/);
+    await sql(`update public.categories set slug='disposable-category-reclassified' where id='${returnCategory}'`);
+    assert.equal((await queue(owner,administrator)).rows.find(r=>r.requestId===ready.requestId).currentCategorySlug,'disposable-category-reclassified');
+    assert.equal((await read(alice)).rows[0].request.currentCategorySlug,undefined);
+    await sql(`update public.categories set slug='disposable-return-products' where id='${returnCategory}'`);
     // Changing delivery evidence does not erase a committed request or grant a refund.
     await sql(`update public.fulfilments set delivered_at=null where id='${delivered}'`);
     const changed=await read(alice);assert.equal(changed.rows[0].recordedDeliveredQuantity,0);assert.equal(changed.rows[0].request.requestId,first.requestId);

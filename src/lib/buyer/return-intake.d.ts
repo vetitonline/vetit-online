@@ -20,7 +20,7 @@ export type ReturnReadArgs={p_order_id:string};export type ReturnWriteArgs=Retur
 export type ReturnReviewArgs=ReturnReadArgs&{p_item_id:string;p_request_id:string;p_disposition:ReturnDisposition};
 export type ReturnDecisionArgs=ReturnReadArgs&{p_item_id:string;p_request_id:string;p_expected_actor:string;p_expected_quantity:number;p_expected_reason:ReturnReason;p_expected_reviewed_at:string;p_reason:ReturnDecisionReason;p_policy_reference:string;p_confirmed:true};
 export type ReturnProgressArgs=ReturnReadArgs&{p_item_id:string;p_request_id:string;p_expected_actor:string;p_quantity:number;p_expected_at:string;p_stage:'arrange'|'inspect';p_detail:ReturnArrangementMethod|ReturnInspectionDisposition;p_reference:string;p_policy_reference:string;p_confirmed:true};
-export type ReturnQueue={rows:(ReturnReceipt&{recordedDeliveredQuantity:number;own:boolean;decisionPolicyReference?:string;instructionReference?:string;inspectionReference?:string;inspectionPolicyReference?:string;inspectionDisposition?:ReturnInspectionDisposition})[];more:boolean};
+export type ReturnQueue={rows:(ReturnReceipt&{recordedDeliveredQuantity:number;own:boolean;decisionPolicyReference?:string;instructionReference?:string;inspectionReference?:string;inspectionPolicyReference?:string;inspectionDisposition?:ReturnInspectionDisposition;currentCategorySlug?:string|null})[];more:boolean};
 export type ReturnCursor={p_after_at:string|null;p_after_id:string|null};
 export type ReturnUIState={phase:'submitting'|'uncertain'}|{phase:'requested';value:ReturnReceipt};
 type ClientArgs={baseUrl:string;expectedUserId:string;orderId:string;accessToken?:string;signal?:AbortSignal;fetchImpl?:typeof fetch};

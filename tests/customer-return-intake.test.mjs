@@ -220,3 +220,11 @@ test('return progress staff form is default-off, guarded and has no direct money
  assert.match(read('src/pages/admin/return-requests.astro'),/recordReturnProgressForm/);
  assert.match(read('src/pages/admin/return-requests.astro'),/Quantity physically received/);
 });
+
+test('current category hint is staff-only and cannot override historical customer receipt',()=>{
+ const raw={...receipt,currentCategorySlug:'pet-health'};
+ assert.equal(R.normalizeReturnReceipt(raw,order,item).currentCategorySlug,undefined);
+ const queue=R.normalizeReturnQueue({state:'available',rows:[{...raw,recordedDeliveredQuantity:2,own:false}],more:false});
+ assert.equal(queue.rows[0].currentCategorySlug,'pet-health');
+ assert.throws(()=>R.normalizeReturnQueue({state:'available',rows:[{...raw,currentCategorySlug:'<bad>',recordedDeliveredQuantity:2,own:false}],more:false}));
+});

@@ -60,7 +60,8 @@ export function normalizeReturnQueue(v){
   if(!qty(r.recordedDeliveredQuantity,0)||typeof r.own!=='boolean')throw Error();
   const receipt=normalizeReturnReceipt(r,r.orderId,r.orderItemId);
   if(receipt.decision&&!policyReference(r.decisionPolicyReference)||!receipt.decision&&r.decisionPolicyReference!==undefined)throw Error();
-  return {...receipt,recordedDeliveredQuantity:r.recordedDeliveredQuantity,own:r.own,...(receipt.decision?{decisionPolicyReference:r.decisionPolicyReference}:{}),...staffProgress(r,receipt)};
+  if(r.currentCategorySlug!==undefined&&r.currentCategorySlug!==null&&(typeof r.currentCategorySlug!=='string'||r.currentCategorySlug.length>150||! /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(r.currentCategorySlug)))throw Error('Invalid category signal');
+  return {...receipt,recordedDeliveredQuantity:r.recordedDeliveredQuantity,own:r.own,...(receipt.decision?{decisionPolicyReference:r.decisionPolicyReference}:{}),...staffProgress(r,receipt),...(r.currentCategorySlug!==undefined?{currentCategorySlug:r.currentCategorySlug}:{})};
  });
  if(new Set(rows.map(r=>r.requestId)).size!==rows.length||new Set(rows.map(r=>r.orderItemId)).size!==rows.length)throw Error('Duplicate queue');
  return {rows,more:v.more};

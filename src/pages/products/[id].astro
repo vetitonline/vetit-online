@@ -7,6 +7,7 @@ import SiteHeader from '../../components/SiteHeader.astro';
 import {readRepeatTarget,repeatOption,repeatCopy,repeatOptionMessage} from '../../lib/buyer/order-repeat.js';
 import {reviewEnabled,publicReviewHref} from '../../lib/buyer/verified-reviews.js';
 import {favouritesEnabled,favouriteTargetHref} from '../../lib/buyer/favourites.js';
+import {returnSafetyEnabled,returnCategorySignal,returnSafetyCopy} from '../../lib/commerce/return-policy-screening.js';
 import ProductImage from '../../components/marketplace/ProductImage.astro';
 
 const productId = Astro.params.id ?? '';
@@ -17,6 +18,8 @@ const candidate=result.products[0]??null;
 const product=repeat&&candidate?.id.toLowerCase()!==repeat.listingId?null:candidate;
 const previousOption=repeatOption(product,repeat);
 const variants=product?.variants ?? [];
+const safety=returnSafetyCopy('en');
+const safetyEnabled=returnSafetyEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_SAFETY);
 if(!product)Astro.response.status=result.state==='error'||result.state==='unconfigured'?503:404;
 ---
 <!DOCTYPE html>
@@ -44,6 +47,7 @@ if(!product)Astro.response.status=result.state==='error'||result.state==='unconf
           <p class="product-detail-price">{formatProductPrice(product)}</p>
           <p class="product-detail-availability">Availability: Active published marketplace listing. Stock quantity is not provided.</p>
           {previousOption&&<div class="catalog-data-note" role="status"><p>{repeatOptionMessage(previousOption,'en')}</p><p>{repeatCopy('en').intro}</p></div>}
+          {safetyEnabled&&<section class="product-description"><h2>{safety.title}</h2><p>{safety[returnCategorySignal(product.categorySlug)]}</p><p>{safety.rights}</p><p>{safety.pending}</p></section>}
           <div class="product-description"><h2>Product details</h2><p>{product.description.trim() || 'The seller has not provided a product description.'}</p></div>
           <div class="product-detail-actions" data-cart-product data-product-id={product.id} data-product-title={product.title} data-product-category={product.category} data-product-seller={product.sellerName} data-product-image={product.imageUrl ?? ''} data-product-price-paise={product.priceMinor ?? ''}>
             {variants.length > 0 && <label>Product option <select data-product-variant>

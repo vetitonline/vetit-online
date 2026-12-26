@@ -189,6 +189,24 @@ async function run(){
   await q("update public.fulfilments set status='delivered',carrier='Synthetic carrier',tracking_reference='SYNTHETIC',shipped_at=now(),delivered_at=now() where order_id=$1",[placed.orderId]);
   const item=await row('select id from public.order_items where order_id=$1',[placed.orderId]);
   const key={providerOrderId:b.providerOrderId,orderItemId:item.id,requestId:randomUUID()};
+  const deliveredAt=await row('select delivered_at from public.fulfilments where order_id=$1',[placed.orderId]);
+  const deliveredAtMs=new Date(deliveredAt.delivered_at).getTime();
+  let categorySlug='pet-toys';
+  const automaticReturns=createTestProductReturn({...cfg,readLockedRestockPolicy:async()=>null,readLockedAutomationEvidence:async(_client,x)=>{
+   const scope={orderItemId:x.orderItemId,listingId:x.listingId,variantId:x.variantId,businessId:x.businessId};
+   return {claim:{requestId:key.requestId,orderId:x.orderId,orderItemId:x.orderItemId,reason:'changed_mind',quantity:1,deliveredAtMs,requestedAtMs:deliveredAtMs},
+    policy:{...scope,snapshotState:'accepted_at_checkout',marketCode:'IN',currencyCode:'INR',revision:'SYNTHETIC-V1',acceptedAtMs:x.purchasedAtMs,returnWindowMs:86400000,eligibleReasons:['changed_mind'],autoLimitMinor:100000,classification:'ordinary_nonregulated',categorySlug,automationEnabled:true},
+    currentReview:{...scope,categorySlug,classification:'ordinary_nonregulated',policyRevision:'SYNTHETIC-V1',automationEnabled:true,autoLimitMinor:100000},
+    inspection:{inspectionId:randomUUID(),requestId:x.requestId,orderItemId:x.orderItemId,quantityReceived:1,verified:true,verifiedReason:'changed_mind',disposition:'stock_review_candidate',recordedAtMs:x.nowMs},
+    risk:{requestId:x.requestId,state:'clear',checkedAtMs:x.nowMs,validUntilMs:x.nowMs+60000,dailyRemainingMinor:100000},merchandiseOnlyVerified:true};
+  }});
+  const counts=()=>row("select (select count(*)::int from vetit_payments.return_requests) returns,(select count(*)::int from vetit_payments.refund_requests) refunds,(select count(*)::int from public.inventory_movements) moves");
+  const countsBefore=await counts();
+  assert.equal((await automaticReturns.previewAutomatic(key)).state,'routine_candidate');
+  categorySlug='pet-health';
+  assert.equal((await automaticReturns.previewAutomatic(key)).reason,'sensitive_or_unclassified');
+  assert.deepEqual(await counts(),countsBefore);
+  assert.equal((await returns.previewAutomatic(key)).reason,'automation_evidence_unavailable');
   assert.equal((await returns.approve({...key,actorId:actor,quantity:1,refundMinor:50000})).state,'return_approved');
   assert.equal((await returns.inspect({...key,actorId:actor,inspectionId:randomUUID(),receivedQuantity:1,disposition:'restock',policyRevision:'synthetic-v1'})).state,'return_inspected');
   assert.equal((await recordRefund(b,key.requestId,'return_approved',50000,'Return')).state,'partial_refund_recorded');

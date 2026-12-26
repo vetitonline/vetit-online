@@ -1,6 +1,7 @@
 // Disposable Test-only product return receipt, inspection and stock accounting.
 // No customer endpoint, actual inspection, refund initiation or policy inference.
 import {randomUUID} from 'node:crypto';
+import {planRoutineReturnRefund} from './return-automation.server.js';
 const order=v=>typeof v==='string'&&/^order_[A-Za-z0-9]{1,96}$/.test(v);
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const positive=v=>Number.isSafeInteger(v)&&v>0;
@@ -8,7 +9,7 @@ const token=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
 const fail=()=>{throw Error('Test product return not confirmed');};
 const review=reason=>({state:'manual_review',reason});
 const where='provider=$1 and environment=$2 and account_id=$3';
-export function createTestProductReturn({pool,enabled=false,databaseMode,environment,accountId,readLockedRestockPolicy}={}){
+export function createTestProductReturn({pool,enabled=false,databaseMode,environment,accountId,readLockedRestockPolicy,readLockedAutomationEvidence}={}){
  if(enabled!==true||databaseMode!=='disposable-test'||environment!=='test'||typeof accountId!=='string'||
     !/^acc_[A-Za-z0-9]{1,96}$/.test(accountId)||typeof pool?.connect!=='function'||typeof readLockedRestockPolicy!=='function')fail();
  const params=['razorpay','test',accountId];
@@ -43,12 +44,12 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
     o.market_code!=='IN'||o.currency_code!=='INR'||Number(o.total_minor)!==Number(c.amount_minor)||!line||
     line.currency_code!=='INR'||!positive(Number(line.quantity))||!positive(Number(line.unit_price_minor)))return null;
   const {rows:allocations}=await client.query('select * from public.fulfilment_items where order_item_id=$1 for update',[orderItemId]);
-  let delivered=0,shipped=0;
+  let delivered=0,shipped=0;const deliveredParcels=[];
   for(const a of allocations){
    const f=fulfilments.find(f=>f.id===a.fulfilment_id),quantity=Number(a.quantity_shipped);
    if(!f||f.business_id!==line.business_id||!positive(quantity)||quantity>Number(line.quantity))return null;
    if(['shipped','delivered'].includes(f.status))shipped+=quantity;
-   if(f.status==='delivered'&&f.shipped_at!=null&&f.delivered_at!=null)delivered+=quantity;
+   if(f.status==='delivered'&&f.shipped_at!=null&&f.delivered_at!=null){delivered+=quantity;deliveredParcels.push(f);}
    else if(f.status==='delivered')return null;
   }
   if(!positive(delivered)||shipped>Number(line.quantity)||delivered>Number(line.quantity))return null;
@@ -67,11 +68,38 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
   const prior=requests.filter(r=>r.order_item_id===orderItemId&&r.state==='completed'&&r.disposition==='restock');
   if(moves.length!==1+prior.length||prior.some(r=>!moves.some(x=>x.id===r.restock_movement_id&&x.reason==='synthetic_inspected_return'&&
      x.inventory_level_id===sku&&x.product_variant_id===line.product_variant_id&&Number(x.quantity_change)===Number(r.quantity))))return null;
-  return {c,b,receipt,line,sku,delivered,requests,refunds};
+  return {c,b,receipt,line,sku,delivered,deliveredParcels,requests,refunds};
  }
  const validKey=x=>order(x.providerOrderId)&&uuid(x.orderItemId)&&uuid(x.requestId);
  const select=(s,x)=>s.requests.find(r=>r.request_id===x.requestId&&r.order_item_id===x.orderItemId);
  const sum=(rows,field)=>{let n=0;for(const r of rows){const v=Number(r[field]);if(!positive(v)||!Number.isSafeInteger(n+=v))fail();}return n;};
+ // Read-only preview under the existing capture/order/item locks. The trusted
+ // evidence reader must load accepted purchase policy, current SKU review,
+ // actual inspection and risk state; never accept them from a caller.
+ async function previewAutomatic(x){
+  if(!x||!validKey(x)||Object.keys(x).sort().join(',')!=='orderItemId,providerOrderId,requestId')fail();
+  if(typeof readLockedAutomationEvidence!=='function')return review('automation_evidence_unavailable');
+  return tx(async client=>{
+   const s=await read(client,x.providerOrderId,x.orderItemId);if(!s)return review('delivered_item_unavailable');
+   if(s.requests.some(r=>r.request_id===x.requestId)||s.refunds.some(r=>r.request_id===x.requestId))return review('existing_return_or_refund');
+   // A split delivery needs allocation-specific timing; don't extend an
+   // earlier parcel's policy window using the latest parcel.
+   if(s.deliveredParcels.length!==1)return review('delivery_timing_review');
+   const f=s.deliveredParcels[0],deliveryMs=new Date(f.delivered_at).getTime(),shippingMs=new Date(f.shipped_at).getTime();
+   if(!Number.isSafeInteger(deliveryMs)||!Number.isSafeInteger(shippingMs)||shippingMs>deliveryMs)return review('delivery_timing_review');
+   const line={orderId:s.receipt.order_id,orderItemId:s.line.id,listingId:s.line.listing_id,variantId:s.line.product_variant_id,businessId:s.line.business_id,
+    quantity:Number(s.line.quantity),unitPriceMinor:Number(s.line.unit_price_minor),purchasedAtMs:Number(s.receipt.created_at_ms)};
+   const checkedAt=await now(client);
+   let e;try{e=await readLockedAutomationEvidence(client,{...line,requestId:x.requestId,providerOrderId:x.providerOrderId,nowMs:checkedAt});}catch{return review('automation_evidence_unavailable');}
+   if(!e||e.claim?.requestId!==x.requestId||e.claim.deliveredAtMs!==deliveryMs)return review('automation_evidence_unavailable');
+   const remainingDeliveredQuantity=s.delivered-sum(s.requests.filter(r=>r.order_item_id===x.orderItemId),'quantity');
+   const reserved=sum(s.requests,'refund_minor')+sum(s.refunds.filter(r=>r.reason!=='return_approved'),'amount_minor');
+   const remainingMinor=Number(s.c.amount_minor)-reserved;
+   if(!Number.isSafeInteger(reserved)||!Number.isSafeInteger(remainingMinor))return review('refund_budget_unavailable');
+   return planRoutineReturnRefund({line,claim:e.claim,policy:e.policy,currentReview:e.currentReview,inspection:e.inspection,risk:e.risk,
+    payment:{scopeVerified:true,currencyCode:'INR',merchandiseOnlyVerified:e.merchandiseOnlyVerified===true,remainingMinor,remainingDeliveredQuantity},nowMs:checkedAt});
+  });
+ }
  // Approved item quantity and refundable merchandise amount come from an
  // authorized upstream staff decision. Shipping/tax/fee adjustments need review.
  async function approve(x){
@@ -142,5 +170,5 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
    return {state:movement?'returned_stock_restored':'returned_no_restock',requestId:x.requestId};
   });
  }
- return Object.freeze({approve,inspect,complete});
+ return Object.freeze({approve,inspect,complete,previewAutomatic});
 }

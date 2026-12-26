@@ -9,6 +9,7 @@ import type {ModerationWorkspaceProps} from './src/ModerationWorkspace';
 import type {NativeModerationProps} from './src/NativeModeration';
 import {NativeLanguagePreference} from './src/NativeLanguagePreference';
 import {useDeviceLanguage} from './src/use-device-language';
+import {nativeReturnSafetyEnabled,returnCategorySignal,returnSafetyCopy} from '../src/lib/commerce/return-policy-screening.js';
 import {nativeStockHealthEnabled} from '../src/lib/seller/stock-health.js';
 import {mergeNativeRepeatBasket} from '../src/lib/buyer/order-repeat-basket.js';
 import type {CheckoutQuoteResponse} from '../src/lib/commerce/checkout-quote.js';
@@ -65,6 +66,7 @@ const TEST_BUILD_REVISION = process.env.EXPO_PUBLIC_VETIT_TEST_BUILD === '1'
 const LEGAL_PREVIEW=nativeLegalPreviewEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_LEGAL_PREVIEW,TEST_BUILD_REVISION);
 const ORDER_NOTIFICATIONS=nativeOrderNotificationsEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_ORDER_NOTIFICATIONS,TEST_BUILD_REVISION);
 const PAYMENT_NOTIFICATIONS=nativePaymentNotificationsEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_PAYMENT_NOTIFICATIONS,TEST_BUILD_REVISION);
+const RETURN_SAFETY=nativeReturnSafetyEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_RETURN_SAFETY,TEST_BUILD_REVISION);
 const STOCK_HEALTH=nativeStockHealthEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_STOCK_HEALTH,TEST_BUILD_REVISION);
 const ANIMAL_REMINDERS=nativeRemindersEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_ANIMAL_REMINDERS,process.env.EXPO_PUBLIC_VETIT_TEST_ANIMAL_PROFILES,TEST_BUILD_REVISION);
 const ANIMALS=nativeAnimalProfilesEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_ANIMAL_PROFILES,TEST_BUILD_REVISION);
@@ -109,7 +111,7 @@ function ProductTile({ product, onPress, onAdd }: { product: FeaturedProduct; on
 }
 
 function ProductDetail({ product, onBack, onAdd, onCategory, onFavourite, buyAgain, language='en' }: { product: FeaturedProduct; onBack: () => void; onAdd: (variantId?:string) => void; onCategory:()=>void; onFavourite?:()=>void;buyAgain?:RepeatTarget|null;language?:string }) {
-  const previousOption=repeatOption(product,buyAgain??null);
+  const previousOption=repeatOption(product,buyAgain??null),safety=returnSafetyCopy(language);
   const options = product.variants?.filter(option => canAddPreviewProduct(product, option.id)) ?? [];
   return <View>
     <Pressable onPress={onBack}><Text style={styles.backLink}>‹ Back to browsing</Text></Pressable>
@@ -122,6 +124,7 @@ function ProductDetail({ product, onBack, onAdd, onCategory, onFavourite, buyAga
     {onFavourite&&<Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={onFavourite}><Text style={styles.secondaryButtonText}>♡ Favourite product</Text></Pressable>}
     {previousOption&&<View style={{gap:6}}><Text style={styles.note}>{repeatOptionMessage(previousOption,language)}</Text><Text style={styles.note}>{repeatCopy(language).intro}</Text></View>}
     <Text style={styles.description}>{product.description || 'Product details have not been provided.'}</Text>
+    {RETURN_SAFETY&&<View style={{gap:6}}><Text accessibilityRole="header" style={{fontWeight:'700'}}>{safety.title}</Text><Text>{safety[returnCategorySignal(product.categorySlug)]}</Text><Text>{safety.rights}</Text><Text>{safety.pending}</Text></View>}
     {options.length > 0 && <Text accessibilityRole="header" style={styles.sectionTitle}>Choose an option</Text>}
     {options.map(option => <Pressable key={option.id} accessibilityRole="button" accessibilityLabel={`Add ${option.label} to cart`}
       onPress={() => onAdd(option.id)} style={styles.secondaryButton}>
