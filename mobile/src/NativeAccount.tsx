@@ -2,6 +2,8 @@ import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, AppState, Pressable, StyleSheet, Text, View} from 'react-native';
 import {NativeSignIn} from './NativeSignIn';
 import {NativeLegalPreview} from './NativeLegalPreview';
+import {NativeVerifiedReviews} from './NativeVerifiedReviews';
+import type {ReviewEvidence} from '../../src/lib/buyer/verified-reviews.js';
 import {NativeFavourites} from './NativeFavourites';
 import type {FavouriteTarget} from '../../src/lib/buyer/favourites.js';
 import {NativeCommunity} from './NativeCommunity';
@@ -35,6 +37,7 @@ const sections = [
   {id: 'seller', icon: '🏪', en: 'Seller workspace', hi: 'विक्रेता कार्यक्षेत्र'},
   {id: 'provider', icon: '🗓️', en: 'Provider schedule', hi: 'सेवा प्रदाता का समय'},
   {id: 'review', icon: '📋', en: 'Listing review', hi: 'लिस्टिंग समीक्षा'},
+  {id:'my-reviews',icon:'★',en:'My reviews',hi:'मेरी समीक्षाएँ'},
   {id:'favourites',icon:'♡',en:'Favourites',hi:'पसंदीदा'},
   {id:'community',icon:'♧',en:'Vetit Community',hi:'वेटिट समुदाय'},
   {id:'support',icon:'?',en:'Support requests',hi:'सहायता अनुरोध'},
@@ -56,11 +59,12 @@ function AccountRow({label, icon, onPress, id, disabled = false}: {
   </Pressable>;
 }
 
-export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin, webOrigin, language, openWeb, testBuildRevision, legalPreview=false,deletionIntake=false,supportIntake=false,orderNotifications=false,paymentNotifications=false,community=false,favourites=false,favouriteTarget,onOpenFavourite}: {
+export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin, webOrigin, language, openWeb, testBuildRevision, legalPreview=false,deletionIntake=false,supportIntake=false,orderNotifications=false,paymentNotifications=false,community=false,reviews=false,favourites=false,favouriteTarget,onOpenFavourite}: {
   screen: AccountScreen | null; onNavigate: (screen: AccountScreen | null) => void;
   native?: NativeModerationProps; moderation?: ModerationWorkspaceProps;
-  apiOrigin: string; webOrigin: string; language: 'en' | 'hi'; openWeb: (path: string) => void; testBuildRevision?: string|null; legalPreview?: boolean; deletionIntake?:boolean; supportIntake?:boolean; orderNotifications?:boolean; paymentNotifications?:boolean; community?:boolean; favourites?:boolean; favouriteTarget?:FavouriteTarget|null; onOpenFavourite?:(target:FavouriteTarget)=>void;
+  apiOrigin: string; webOrigin: string; language: 'en' | 'hi'; openWeb: (path: string) => void; testBuildRevision?: string|null; legalPreview?: boolean; deletionIntake?:boolean; supportIntake?:boolean; orderNotifications?:boolean; paymentNotifications?:boolean; community?:boolean; reviews?:boolean; favourites?:boolean; favouriteTarget?:FavouriteTarget|null; onOpenFavourite?:(target:FavouriteTarget)=>void;
 }) {
+  const [reviewEvidence,setReviewEvidence]=useState<ReviewEvidence|null>(null);
   const session = native?.session;
   const [verified, setVerified] = useState({session, identity: session?.snapshot() ?? null});
   const identity: NativeIdentity | null = verified.session === session ? verified.identity : null;
@@ -98,7 +102,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
   }, [identity?.userId, screen]);
 
   const canReview = Boolean(identity?.reviewerHint || moderation);
-  const visibleScreen = (screen === 'review' && !canReview) || (screen==='legal'&&!legalPreview) || (screen==='delete-account'&&!deletionIntake) || (screen==='community'&&!community) || (screen==='favourites'&&!favourites) || (screen==='support'&&!supportIntake) || (screen==='order-notifications'&&!orderNotifications) || (screen==='payment-notifications'&&!paymentNotifications) ? null : screen;
+  const visibleScreen = (screen === 'review' && !canReview) || (screen==='legal'&&!legalPreview) || (screen==='delete-account'&&!deletionIntake) || (screen==='community'&&!community) || (screen==='favourites'&&!favourites) || (screen==='my-reviews'&&!reviews) || (screen==='support'&&!supportIntake) || (screen==='order-notifications'&&!orderNotifications) || (screen==='payment-notifications'&&!paymentNotifications) ? null : screen;
   const activeSection = sections.find(section => section.id === visibleScreen);
   const openRow = (label: string, path: string) => <AccountRow label={label} onPress={() => openWeb(path)} />;
   const signInRow = () => <AccountRow label={hi ? 'साइन इन करें' : 'Sign in'} icon="🔑" onPress={() => onNavigate('profile')} />;
@@ -122,8 +126,8 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
     {!activeSection && <>
       {!identity && signInRow()}
       <View style={styles.group}>
-        {sections.filter(section => (section.id !== 'review' || canReview) && (section.id !== 'legal' || legalPreview) && (section.id!=='delete-account'||deletionIntake) && (section.id!=='community'||community) && (section.id!=='favourites'||favourites) && (section.id!=='support'||supportIntake) && (section.id!=='order-notifications'||orderNotifications) && (section.id!=='payment-notifications'||paymentNotifications) && (section.id !== 'profile' || identity)).map(section =>
-          <AccountRow key={section.id} id={`account-${section.id}`} label={section[language]} icon={section.icon} onPress={() => onNavigate(section.id)} />)}
+        {sections.filter(section => (section.id !== 'review' || canReview) && (section.id !== 'legal' || legalPreview) && (section.id!=='delete-account'||deletionIntake) && (section.id!=='community'||community) && (section.id!=='favourites'||favourites) && (section.id!=='my-reviews'||reviews) && (section.id!=='support'||supportIntake) && (section.id!=='order-notifications'||orderNotifications) && (section.id!=='payment-notifications'||paymentNotifications) && (section.id !== 'profile' || identity)).map(section =>
+          <AccountRow key={section.id} id={`account-${section.id}`} label={section[language]} icon={section.icon} onPress={() => {setReviewEvidence(null);onNavigate(section.id);}} />)}
       </View>
       {testBuildRevision !== undefined && <Text testID="account-test-build" selectable style={styles.testBuild}>
         {typeof testBuildRevision==='string' && /^[a-f0-9]{40}$/.test(testBuildRevision)
@@ -144,12 +148,12 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
     </>}
     {visibleScreen === 'addresses' && (nativeProps ? <NativeAddressBook key={identity?.userId} {...nativeProps} />
       : native ? signInRow() : openRow(hi ? 'पते ऑनलाइन देखें' : 'View addresses online', '/addresses'))}
-    {visibleScreen === 'orders' && (nativeProps ? <NativeBuyerOrders key={identity?.userId} {...nativeProps} />
+    {visibleScreen === 'orders' && (nativeProps ? <NativeBuyerOrders key={identity?.userId} {...nativeProps} onReview={reviews?id=>{setReviewEvidence({kind:'product',evidenceId:id});onNavigate('my-reviews');}:undefined} />
       : native ? signInRow() : openRow(hi ? 'ऑर्डर ऑनलाइन देखें' : 'View orders online', `/orders?lang=${language}`))}
     {visibleScreen==='order-notifications'&&(nativeProps?<NativeOrderNotifications key={identity?.userId} {...nativeProps}/>:native?signInRow():openRow(hi?'ऑर्डर सूचनाएँ ऑनलाइन':'View order notifications online','/orders/notifications'))}
     {visibleScreen==='payment-notifications'&&(nativeProps?<NativePaymentNotifications key={identity?.userId} {...nativeProps}/>:native?signInRow():openRow(hi?'भुगतान और रिफंड सूचनाएँ ऑनलाइन':'View payment and refund notifications online','/orders/payment-notifications'))}
     {visibleScreen === 'appointments' && <>
-      {nativeProps ? <NativeCustomerAppointments key={identity?.userId} {...nativeProps} /> : native && signInRow()}
+      {nativeProps ? <NativeCustomerAppointments key={identity?.userId} {...nativeProps} onReview={reviews?id=>{setReviewEvidence({kind:'provider',evidenceId:id});onNavigate('my-reviews');}:undefined} /> : native && signInRow()}
       {openRow(hi ? 'अपॉइंटमेंट ऑनलाइन प्रबंधित करें' : 'Manage appointments online', '/appointments')}
     </>}
     {visibleScreen === 'notifications' && (nativeProps ? <NativeAppointmentNotifications key={identity?.userId} {...nativeProps} />
@@ -171,6 +175,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
       {!nativeProps && openRow(hi?'सेवा प्रदाता पंजीकरण ऑनलाइन':'Set up service provider online','/seller/provider')}
       {openRow(hi ? 'सेवा प्रदाता का समय ऑनलाइन' : 'Open provider scheduling online', '/appointments#appointment-provider')}
     </>}
+    {visibleScreen==='my-reviews'&&reviews&&(nativeProps?<NativeVerifiedReviews key={identity?.userId+':'+(reviewEvidence?.evidenceId??'mine')} {...nativeProps} initialEvidence={reviewEvidence??undefined}/>:native?signInRow():openRow('My reviews','/my-reviews'))}
     {visibleScreen==='favourites'&&favourites&&(nativeProps?<NativeFavourites key={identity?.userId+':'+(favouriteTarget?.targetId??'list')} {...nativeProps} initialTarget={favouriteTarget??undefined} onOpenTarget={onOpenFavourite}/>:native?signInRow():openRow('Favourites','/favourites'))}
     {visibleScreen==='community'&&community&&(nativeProps&&native?.requestId?<NativeCommunity key={identity?.userId} {...nativeProps} requestId={native.requestId}/>:native?signInRow():openRow('Vetit Community','/community'))}
     {visibleScreen==='support'&&supportIntake&&(nativeProps&&native?.requestId?<NativeSupport key={identity?.userId} {...nativeProps} requestId={native.requestId}/>:native?signInRow():openRow(hi?'ऑनलाइन सहायता अनुरोध':'Support requests online','/support'))}

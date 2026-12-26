@@ -45,11 +45,15 @@ const returnCatalogueFixture=`
  insert into public.product_variants(id,listing_id,seller_sku) values ('${returnVariant}','${returnProduct}','RETURN-TEST');
 `;
 const favouriteProduct='d5000000-0000-4000-8000-000000000001',favouriteProvider='d5000000-0000-4000-8000-000000000002';
+const reviewService='d5000000-0000-4000-8000-000000000003';
 const favouriteFixture=`
  insert into public.businesses(id,display_name,verification_status) values ('${favouriteProvider}','Disposable saved provider','verified');
  insert into public.provider_profiles(business_id,provider_type,credential_verification_status,published_status) values ('${favouriteProvider}','veterinary_clinic','verified','published');
  insert into public.listings(id,business_id,category_id,kind,title,slug,moderation_status) values ('${favouriteProduct}','${business}','${returnCategory}','product','Disposable saved product','disposable-saved-product','published');
  insert into public.listing_markets(listing_id,market_code,availability_status,compliance_status) values ('${favouriteProduct}','IN','available','approved');
+ insert into public.listings(id,business_id,category_id,kind,title,slug,moderation_status) values ('${reviewService}','${favouriteProvider}','${category}','service','Disposable review service','disposable-review-service','published');
+ insert into public.service_offerings(listing_id,appointment_required,duration_minutes) values ('${reviewService}',true,30);
+ insert into public.listing_markets(listing_id,market_code,availability_status,compliance_status) values ('${reviewService}','IN','available','approved');
  insert into public.favourites(profile_id,listing_id) values ('${bob}','${returnProduct}');
 `;
 const expiryService='40000000-0000-4000-8000-000000000002';
@@ -703,6 +707,80 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     assert.equal((await write(alice,'product',favouriteProduct,false)).state,'removed');
     assert.equal((await list(alice)).rows.length,0);
     assert.equal((await list(bob)).rows.length,1);
+  });
+  if(fullMarketplace) await t.test('verified customer reviews: delivery and completed appointment evidence, isolation, moderation, public privacy and withdrawal',async()=>{
+    await sql(await readFile(new URL('../supabase/test-project/verified-customer-reviews.proposal.sql',import.meta.url),'utf8'));
+    const order='d6000000-0000-4000-8000-000000000001',partial='d6000000-0000-4000-8000-000000000002';
+    const item='d6100000-0000-4000-8000-000000000001',partialItem='d6100000-0000-4000-8000-000000000002';
+    const parcel='d6200000-0000-4000-8000-000000000001',partialParcel='d6200000-0000-4000-8000-000000000002';
+    const booking='d6300000-0000-4000-8000-000000000001',future='d6300000-0000-4000-8000-000000000002';
+    await sql(`begin;
+      insert into public.orders(id,customer_profile_id,market_code,order_status,currency_code,subtotal_minor,total_minor) values
+      ('${order}','${alice}','IN','fulfilled','INR',4000,4000),('${partial}','${alice}','IN','processing','INR',4000,4000);
+      insert into public.order_items(id,order_id,listing_id,business_id,title_snapshot,quantity,unit_price_minor,currency_code) values
+      ('${item}','${order}','${favouriteProduct}','${business}','Private item snapshot',2,2000,'INR'),
+      ('${partialItem}','${partial}','${favouriteProduct}','${business}','Partial item',2,2000,'INR');
+      insert into public.fulfilments(id,order_id,business_id,status,shipped_at,delivered_at) values
+      ('${parcel}','${order}','${business}','delivered',now()-interval '2 days',now()-interval '1 day'),
+      ('${partialParcel}','${partial}','${business}','delivered',now()-interval '2 days',now()-interval '1 day');
+      insert into public.fulfilment_items(fulfilment_id,order_item_id,quantity_shipped) values ('${parcel}','${item}',2),('${partialParcel}','${partialItem}',1);
+      insert into public.payments(order_id,customer_profile_id,provider,provider_payment_reference,status,amount_minor,currency_code) values
+      ('${order}','${alice}','disposable','review-test-capture-1','captured',4000,'INR'),('${partial}','${alice}','disposable','review-test-capture-2','captured',4000,'INR');
+      insert into public.bookings(id,customer_profile_id,provider_business_id,service_listing_id,requested_start,requested_end,status,price_minor,currency_code) values
+      ('${booking}','${alice}','${favouriteProvider}','${reviewService}',now()-interval '3 days',now()-interval '3 days'+interval '30 minutes','completed',0,'INR'),
+      ('${future}','${alice}','${favouriteProvider}','${reviewService}',now()+interval '3 days',now()+interval '3 days 30 minutes','confirmed',0,'INR');
+      commit;`);
+    const rpc=async(actor,fn,value,claims={})=>JSON.parse(await sql(`set role ${actor?'authenticated':'anon'};set request.jwt.claim.sub='${actor??''}';set request.jwt.claims='${JSON.stringify(claims)}';select public.${fn}('${JSON.stringify(value)}'::jsonb);`));
+    const read=(actor,v,claims={})=>rpc(actor,'vetit_verified_review_read',v,claims);
+    const write=(actor,v,claims={})=>rpc(actor,'vetit_verified_review_command',v,claims);
+    const feed=(kind='product',targetId=favouriteProduct)=>rpc(null,'vetit_verified_review_public',{kind,targetId});
+    const proof=(kind,evidenceId)=>({view:'evidence',kind,evidenceId});
+    const submit=(kind,evidenceId,rating=2,comment='A genuine customer experience')=>({action:'submit',kind,evidenceId,rating,comment,guidelinesAccepted:true});
+    const staff={app_metadata:{vetit_admin:true}};
+    assert.equal((await feed()).count,0);
+    assert.equal((await read(alice,proof('product',item))).eligible.targetId,favouriteProduct);
+    assert.equal((await read(bob,proof('product',item))).state,'not_found');
+    assert.equal((await read(alice,proof('product',partialItem))).state,'not_found');
+    assert.equal((await read(alice,proof('provider',future))).state,'not_found');
+    assert.equal((await read(alice,proof('provider',booking))).eligible.targetId,favouriteProvider);
+    assert.equal((await read(charlie,{view:'mine'})).state,'restricted');
+    assert.equal((await write(alice,submit('product',item,5,'Send to test@example.com'))).state,'invalid_request');
+    assert.equal((await write(bob,submit('product',item))).state,'not_found');
+    assert.equal((await write(alice,submit('product',partialItem))).state,'not_found');
+    const [first,retry]=await Promise.all([write(alice,submit('product',item)),write(alice,submit('product',item))]);
+    assert.equal(first.state,'recorded');assert.deepEqual(first,retry);assert.equal(first.entry.status,'pending');
+    assert.equal((await write(alice,submit('product',item,5))).state,'conflict');
+    assert.equal((await feed()).count,0);
+    assert.equal((await read(bob,{view:'mine'})).rows.length,0);
+    assert.equal((await read(bob,{view:'admin'},{user_metadata:{vetit_admin:true}})).state,'restricted');
+    const approve={action:'moderate',reviewId:first.entry.id,revision:1,decision:'published',reason:null};
+    assert.equal((await write(alice,approve,staff)).state,'not_found');
+    assert.equal((await write(owner,approve,staff)).state,'restricted'); // associated seller
+    assert.equal((await write(bob,approve)).state,'restricted');
+    assert.equal((await write(bob,approve,staff)).entry.status,'published');
+    const published=await feed();assert.equal(published.count,1);assert.equal(published.average,2);
+    assert.deepEqual(Object.keys(published.rows[0]).sort(),['comment','id','publishedAt','rating']);
+    assert.doesNotMatch(JSON.stringify(published),new RegExp(alice+'|'+item+'|'+order));
+    const bookingReview=await write(alice,submit('provider',booking,4,null));
+    assert.equal(bookingReview.entry.targetId,favouriteProvider);assert.equal((await feed('provider',favouriteProvider)).count,0);
+    assert.equal((await write(bob,{...approve,reviewId:bookingReview.entry.id},staff)).entry.status,'published');
+    assert.equal((await feed('provider',favouriteProvider)).average,4);
+    await sql("update public.markets set market_status='maintenance' where country_code='IN'");
+    try{assert.equal((await feed()).state,'not_found');assert.equal((await feed('provider',favouriteProvider)).state,'not_found');}
+    finally{await sql("update public.markets set market_status='active' where country_code='IN'");}
+    const hide={action:'moderate',reviewId:first.entry.id,revision:2,decision:'hidden',reason:'privacy'};
+    assert.equal((await write(bob,hide,staff)).entry.status,'hidden');assert.equal((await feed()).count,0);
+    const withdraw={action:'withdraw',reviewId:bookingReview.entry.id,revision:2};
+    assert.equal((await write(bob,withdraw)).state,'not_found');
+    assert.equal((await write(alice,withdraw)).entry.status,'withdrawn');assert.equal((await feed('provider',favouriteProvider)).count,0);
+    assert.equal((await write(alice,withdraw)).entry.status,'withdrawn');
+    assert.equal((await read(alice,{view:'mine'})).rows.length,2);
+    assert.equal(await sql("select count(*) from vetit_reviews.events"),'6');
+    await assert.rejects(()=>sql("set role vetit_reviews_runtime;update vetit_reviews.events set status='hidden'"),/permission denied/);
+    await assert.rejects(()=>sql("set role anon;select * from public.reviews"),/permission denied/);
+    await assert.rejects(()=>sql("set role authenticated;select * from vetit_reviews.entries"),/permission denied/);
+    await assert.rejects(()=>sql("set role anon;select public.vetit_verified_review_read('{}')"),/permission denied/);
+    await assert.rejects(()=>sql("set role vetit_reviews_runtime;update public.payments set status='refunded'"),/permission denied/);
   });
   if(process.env.VETIT_APPOINTMENT_OPERATIONS_TESTS==='1') await testAppointmentOperations(t,sql,command);
 });

@@ -1,0 +1,69 @@
+---
+import '../../styles.css';
+import SiteHeader from '../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../lib/supabase/api-auth';
+import {callProposedCommerceRpc} from '../lib/supabase/proposed-commerce-rpc';
+import {reviewEnabled,reviewQuery,reviewForm,normalizeReviewPage,normalizeReviewReceipt,nextReviewQuery,reviewQueryString,reviewErrorStatus,REVIEW_STATUS,REVIEW_REASONS,REVIEW_GUIDELINES,type ReviewPage,type ReviewQuery} from '../lib/buyer/verified-reviews.js';
+import {isSameOriginFormMutation} from '../lib/api/request-security.js';
+import {readBoundedBody} from '../lib/api/read-bounded-body';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+const enabled=reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_VERIFIED_REVIEWS);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+const staffView=Astro.url.searchParams.get('view')==='admin';
+const staff=auth.state==='authenticated'&&[true,'true'].includes(auth.user.app_metadata?.vetit_admin);
+let q:ReviewQuery={view:'mine'},page:ReviewPage|null=null,message='';
+if(!enabled){Astro.response.status=404;message='Reviews are not available.';}
+else if(auth.state==='authenticated'){
+ try{
+  if(staffView&&!staff){Astro.response.status=403;throw Error();}
+  if(Astro.request.method==='POST'){
+   if((staffView?Astro.url.search!=='?view=admin':!!Astro.url.search)||!isSameOriginFormMutation(Astro.request)||Astro.request.headers.get('content-type')?.split(';',1)[0]?.trim().toLowerCase()!=='application/x-www-form-urlencoded'){Astro.response.status=403;throw Error();}
+   const c=reviewForm(await readBoundedBody(Astro.request,4096),auth.user.id,staffView);
+   const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_verified_review_command',{p_command:c});
+   if(error)throw Error();
+   if((data as {state?:string})?.state!=='recorded'){Astro.response.status=reviewErrorStatus((data as {state?:string})?.state);throw Error();}
+   normalizeReviewReceipt(data,c,auth.user.id);return Astro.redirect(staffView?'/my-reviews?view=admin':'/my-reviews',303);
+  }
+  if(Astro.request.method!=='GET')throw Error();
+  q=Astro.url.searchParams.size?reviewQuery(Astro.url.searchParams):q;
+  const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_verified_review_read',{p_query:q});
+  if(error)throw Error();
+  if((data as {state?:string})?.state!=='available'){
+   Astro.response.status=reviewErrorStatus((data as {state?:string})?.state);
+   message=Astro.response.status===409?'You already have an active review for this product or provider.':'This review is not available. Verify your email and check the completed purchase or appointment.';
+  }else page=normalizeReviewPage(data,q,auth.user.id);
+ }catch{if(Astro.response.status===200)Astro.response.status=503;message='Review not confirmed. Refresh your reviews before trying again.';}
+}else if(auth.state==='unavailable'){Astro.response.status=503;message='Reviews are temporarily unavailable.';}
+else if(Astro.request.method!=='GET'){Astro.response.status=401;message='Sign in before writing or changing reviews.';}
+const rows=page?.view==='evidence'?(page.entry?[page.entry]:[]):page?.rows??[];
+const eligible=page?.view==='evidence'?page.eligible:null;
+const next=page?nextReviewQuery(page,q):null;
+const actor=auth.state==='authenticated'?auth.user.id:'';
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>{staffView?'Customer review moderation':'My reviews'} | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader/><main><section class="service-marketplace">
+<h1>{staffView?'Customer review moderation':'My reviews'}</h1>
+{message?<p role="status">{message}</p>:auth.state!=='authenticated'?<p><a class="button button-secondary" href={'/login?next='+encodeURIComponent(Astro.url.pathname+Astro.url.search)}>Sign in to access reviews</a></p>:page&&<>
+ {staffView?<p>Review every rating and comment for authentic experience and policy compliance. Apply the same standards to positive and negative reviews. Do not moderate your own review or a connected business. Published reviews can be hidden for policy violations.</p>:<p>Write a review from a delivered purchase in Orders or a completed appointment. One active review per account and product/provider. All reviews require independent moderation.</p>}
+ {eligible&&<form method="post" action="/my-reviews" class="seller-form"><h2>{eligible.title}</h2><p>{eligible.kind==='product'?'Verified delivered purchase':'Verified completed appointment'}</p><p>{REVIEW_GUIDELINES}</p>
+ <input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="submit"/><input type="hidden" name="kind" value={eligible.kind}/><input type="hidden" name="evidenceId" value={eligible.evidenceId}/>
+ <label>Rating (out of 5)<select name="rating" required><option value="">Choose rating</option>{[1,2,3,4,5].map(r=><option value={r}>{r} out of 5</option>)}</select></label>
+ <label>Comment (optional, 10–500 characters)<textarea name="comment" maxlength="500" rows="4"></textarea></label>
+ <label><input type="checkbox" name="guidelinesAccepted" value="yes" required/> I confirm this is my experience and accept the review guidelines.</label>
+ <button class="button button-secondary" type="submit">Submit for moderation</button>
+ </form>}
+ {!eligible&&!rows.length&&<p>No reviews on this page.</p>}
+ {rows.map(r=><article class="seller-panel" style="overflow-wrap:anywhere"><h2>{r.title??'Product or provider unavailable'}</h2><p>{r.rating} out of 5 · {REVIEW_STATUS[r.status]} · {r.kind==='product'?'Verified purchase':'Verified appointment'}</p>{r.comment&&<p>{r.comment}</p>}{r.reason&&<p>Moderation reason: {r.reason}</p>}<p>Reference {r.id}</p>
+ {staffView&&!r.own&&(r.status==='pending'||r.status==='published')&&<div>
+ {r.status==='pending'&&<form method="post" action="/my-reviews?view=admin" class="seller-form"><input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="moderate"/><input type="hidden" name="reviewId" value={r.id}/><input type="hidden" name="revision" value={r.revision}/><input type="hidden" name="decision" value="published"/><input type="hidden" name="reason" value=""/><button class="button button-secondary" type="submit">Approve publication</button></form>}
+ <form method="post" action="/my-reviews?view=admin" class="seller-form"><input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="moderate"/><input type="hidden" name="reviewId" value={r.id}/><input type="hidden" name="revision" value={r.revision}/><input type="hidden" name="decision" value={r.status==='pending'?'rejected':'hidden'}/><label>Policy reason<select name="reason" required><option value="">Choose reason</option>{REVIEW_REASONS.map(reason=><option value={reason}>{reason}</option>)}</select></label><button class="button button-secondary" type="submit">{r.status==='pending'?'Reject review':'Hide published review'}</button></form></div>}
+ {!staffView&&r.own&&r.status!=='withdrawn'&&<form method="post" action="/my-reviews"><input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="withdraw"/><input type="hidden" name="reviewId" value={r.id}/><input type="hidden" name="revision" value={r.revision}/><button class="button button-secondary" type="submit">Withdraw review</button></form>}
+ </article>)}
+ {next&&<a class="button button-secondary" href={'/my-reviews?'+reviewQueryString(next)}>Older reviews</a>}
+</>}
+{staffView?<p><a href="/admin">Back to staff workspace</a></p>:<p><a href="/my-reviews">My reviews</a> · <a href="/orders">Orders</a> · <a href="/appointments">Appointments</a> · <a href="/account">Account</a></p>}
+</section></main></div><script src="../../script.js"></script></body></html>

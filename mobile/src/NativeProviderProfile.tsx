@@ -1,12 +1,13 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {AppState,Pressable,Text,View} from 'react-native';
+import {NativePublicReviews} from './NativePublicReviews';
 import {requestProviderProfile,type PublicProviderProfile} from '../../src/lib/services/provider-profile.js';
 import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
 import {formatWorkspaceMoney} from '../../src/lib/marketplace/workspace-copy.js';
 
 type Phase='loading'|'ready'|'not_found'|'error'|'paused';
 const weekdays=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-export function NativeProviderProfile({businessId,apiBaseUrl,testApiOrigin,language='en',onClose,renderBooking,onFavourite}:{businessId:string;apiBaseUrl:string;testApiOrigin:string;language?:string;onClose:()=>void;onFavourite?:()=>void;renderBooking?:(serviceId:string,close:()=>void)=>React.ReactNode}){
+export function NativeProviderProfile({businessId,apiBaseUrl,testApiOrigin,language='en',onClose,renderBooking,onFavourite,reviews=false}:{businessId:string;apiBaseUrl:string;testApiOrigin:string;language?:string;onClose:()=>void;onFavourite?:()=>void;reviews?:boolean;renderBooking?:(serviceId:string,close:()=>void)=>React.ReactNode}){
  const source=businessId+'|'+apiBaseUrl+'|'+testApiOrigin;
  const [saved,setSaved]=useState<{source:string;phase:Phase;data:PublicProviderProfile|null}>({source,phase:'loading',data:null});
  const state=saved.source===source?saved:{source,phase:'loading' as const,data:null};
@@ -65,7 +66,7 @@ export function NativeProviderProfile({businessId,apiBaseUrl,testApiOrigin,langu
     {chosen?.source===source&&chosen.id===item.id&&renderBooking?.(item.id,()=>setChosen(null))}
    </View>)}
    {data.truncated&&<Text>Showing a limited set of published service details.</Text>}
-   <Text>Weekly hours do not confirm appointment availability. Ratings and reviews are not available yet.</Text>
+   <Text>Weekly hours do not confirm appointment availability.</Text>{reviews?<NativePublicReviews kind="provider" targetId={businessId} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin}/>:<Text>Ratings and reviews are not available yet.</Text>}
    {button('Refresh provider details',()=>setRevision(r=>r+1))}
   </>}
  </View>;

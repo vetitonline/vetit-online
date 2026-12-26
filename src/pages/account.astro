@@ -5,6 +5,7 @@ import SiteHeader from '../components/SiteHeader.astro';
 import { authenticateApiRequest } from '../lib/supabase/api-auth';
 import {paymentNotificationsEnabled} from '../lib/buyer/payment-notifications.js';
 import {orderNotificationsEnabled} from '../lib/buyer/order-notifications.js';
+import {reviewEnabled} from '../lib/buyer/verified-reviews.js';
 import {favouritesEnabled} from '../lib/buyer/favourites.js';
 import {communityEnabled} from '../lib/community/community.js';
 import {supportEnabled} from '../lib/support/intake.js';
@@ -30,6 +31,7 @@ const customer = [
   { label: 'Appointment notifications', href: '/appointments#appointment-notifications', icon: '♧' },
   ...(orderNotificationsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_ORDER_NOTIFICATIONS)?[{label:'Order notifications',href:'/orders/notifications',icon:'♧'}]:[]),
   ...(paymentNotificationsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_PAYMENT_NOTIFICATIONS)?[{label:'Payment and refund notifications',href:'/orders/payment-notifications',icon:'♧'}]:[]),
+  ...(reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_VERIFIED_REVIEWS)?[{label:"My reviews",href:"/my-reviews",icon:"★"}]:[]),
   ...(favouritesEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_FAVOURITES)?[{label:"Favourites",href:"/favourites",icon:"♡"}]:[]),
   ...(communityEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_COMMUNITY)?[{label:'Vetit Community',href:'/community',icon:'♧'}]:[]),
   ...(supportIntake?[{label:'Support requests',href:'/support',icon:'?' }]:[]),

@@ -6,6 +6,16 @@ on:
       - codex/development-readiness-2026-10-21
     paths:
       - '.github/workflows/payment-commerce-rehearsal.yml'
+      - 'src/lib/buyer/verified-reviews.*'
+      - 'src/lib/marketplace/verified-reviews.ts'
+      - 'src/pages/my-reviews.astro'
+      - 'src/pages/reviews.astro'
+      - 'src/pages/api/reviews.ts'
+      - 'src/pages/api/buyer/reviews.ts'
+      - 'mobile/src/NativeVerifiedReviews.tsx'
+      - 'mobile/src/NativePublicReviews.tsx'
+      - 'supabase/test-project/verified-customer-reviews.proposal.sql'
+      - 'tests/verified-customer-reviews.test.mjs'
       - 'src/lib/buyer/favourites.*'
       - 'src/pages/favourites.astro'
       - 'src/pages/api/buyer/favourites.ts'
@@ -346,6 +356,8 @@ jobs:
         run: node --test tests/marketplace-pages.test.mjs
       - name: Item return intake web, API and native component contracts
         run: node --test tests/customer-return-intake.test.mjs
+      - name: Verified experience review contracts and native components
+        run: node --test tests/verified-customer-reviews.test.mjs
       - name: Customer favourites contracts and native components
         run: node --test tests/customer-favourites.test.mjs
       - name: Moderated community pilot contracts and native components

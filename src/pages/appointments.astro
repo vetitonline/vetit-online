@@ -1,6 +1,8 @@
 ---
 import '../../styles.css';
 import SiteHeader from '../components/SiteHeader.astro';
+import {reviewEnabled} from '../lib/buyer/verified-reviews.js';
+const reviewPilot=reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_VERIFIED_REVIEWS);
 const returnPath = Astro.url.pathname + Astro.url.search;
 ---
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Appointments | Vetit Online</title></head>
@@ -23,7 +25,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
       <p data-waitlist-status role="status" aria-live="polite"></p>
     </form>
   </section>
-  <section id="appointment-customer" hidden><h2>Bookings and history</h2><div id="appointment-bookings"></div>
+  <section id="appointment-customer" hidden><h2>Bookings and history</h2><div id="appointment-bookings" data-review-pilot={String(reviewPilot)}></div>
     <div id="appointment-reschedule-panel" hidden>
       <h3>Reschedule appointment</h3><p id="appointment-reschedule-current"></p><p>Your agreed service price and saved terms stay unchanged. A replacement time is not reserved until the change is verified.</p>
       <form id="appointment-reschedule-calendar">
@@ -94,6 +96,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
   .appointment-workspace [hidden] { display:none!important; }
 </style>
 <script>
+  import {reviewEvidenceHref} from '../lib/buyer/verified-reviews.js';
   import {projectAppointmentFinance,appointmentFinanceLines} from "../lib/services/appointment-finance.js";
   import { getAppointmentDashboard, getAppointmentPolicy, sendAppointmentCommand } from '../lib/services/appointment-lifecycle-client.js';
   import type { AppointmentDashboard, Booking } from '../lib/services/appointment-lifecycle-client.js';
@@ -228,6 +231,7 @@ const returnPath = Astro.url.pathname + Astro.url.search;
     if(selectedBusiness&&data.actorId){try{providerRecords=projectProviderBookings(data,data.actorId,selectedBusiness);}catch{/* no provider actions on inconsistent scope */}}
     const bookings = el('bookings'); bookings.replaceChildren(); if (!data.bookings.length) text(bookings,'No booking history found.');
     data.bookings.forEach(b => { const c = card(bookings); text(c,`${date(b.requested_start)} – ${date(b.requested_end)} · ${b.status}`); text(c,`Booking ${b.id} · Agreed price ${formatAppointmentAmount(b.price_minor,b.currency_code)}`);
+      if(!selectedBusiness&&customerOfferRecords&&bookings.dataset?.reviewPilot==='true'&&b.status==='completed'){const review=document.createElement('a');review.href=reviewEvidenceHref('provider',b.id);review.textContent='Check review eligibility';c.append(review);}
       const finance=projectAppointmentFinance(data,b);
       appointmentFinanceLines(finance).forEach(line=>text(c,line));
       if (['requested','confirmed'].includes(b.status)) {

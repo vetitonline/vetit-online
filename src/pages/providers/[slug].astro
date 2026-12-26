@@ -4,6 +4,7 @@ import { formatPrice } from '../../lib/marketplace/featured-products';
 import {getPublicProviderProfile} from '../../lib/marketplace/provider-profile';
 import type {PublicProviderProfile} from '../../lib/services/provider-profile.js';
 import {ProviderProfileError} from '../../lib/services/provider-profile.js';
+import {reviewEnabled,publicReviewHref} from '../../lib/buyer/verified-reviews.js';
 import {favouritesEnabled,favouriteTargetHref} from '../../lib/buyer/favourites.js';
 import SiteHeader from '../../components/SiteHeader.astro';
 
@@ -45,7 +46,7 @@ const timeText = (value: string) => value.slice(0, 5);
         return <article class="service-listing-card"><div><h3>{listing.title}</h3><p>{listing.category}</p>{listing.duration && <p>{listing.duration} minutes</p>}<div class="provider-hours">{hours.length ? hours.map((rule) => <p>{weekdays[rule.weekday]} · {timeText(rule.start_local_time)}–{timeText(rule.end_local_time)} ({rule.timezone})</p>) : <p>Opening hours not listed.</p>}</div></div><div class="service-listing-meta"><strong>{formatPrice(listing.amountMinor, listing.currencyCode)}</strong>{listing.appointmentRequired&&<a class="button button-secondary small-button" href={`/appointments?service=${encodeURIComponent(listing.id)}`}>Appointments and waiting list</a>}</div></article>;
       })}</div> : <p>No public service listings are available for this provider yet.</p>}</section>
       {truncated&&<p class="service-booking-note">Showing a limited set of published service details.</p>}<p class="service-booking-note">Weekly hours are not confirmed appointment availability.</p>
-      <p class="service-booking-note">Provider ratings and reviews are not available yet.</p><p class="service-booking-note">Appointment management requires sign-in and an enabled provider policy. This profile does not confirm an appointment.</p>
+      {reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_VERIFIED_REVIEWS)?<a class="button button-secondary small-button" href={publicReviewHref("provider",business.id)}>Verified appointment reviews</a>:<p class="service-booking-note">Provider ratings and reviews are not available yet.</p>}<p class="service-booking-note">Appointment management requires sign-in and an enabled provider policy. This profile does not confirm an appointment.</p>
     </> : <p class="product-empty-state">This provider profile was not found or is not public.</p>}
     <a class="button button-secondary small-button" href="/services">Browse services</a>
   </section></main>

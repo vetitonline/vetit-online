@@ -1,6 +1,8 @@
 ---
 import '../../styles.css';
 import SiteHeader from '../components/SiteHeader.astro';
+import {reviewEnabled} from '../lib/buyer/verified-reviews.js';
+const reviewPilot=reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_VERIFIED_REVIEWS);
 ---
 <!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Orders | Vetit Online</title></head>
 <body><div class="page-shell"><SiteHeader/><main class="product-showcase order-workspace">
@@ -11,12 +13,13 @@ import SiteHeader from '../components/SiteHeader.astro';
   <p id="orders-status" role="status" aria-live="polite"></p>
   <nav aria-label="Order navigation"><a id="orders-back" href="/orders">All orders</a> · <a id="orders-shop" href="/products">Browse products</a></nav>
   <p><a id="orders-signin" href="/login?next=%2Forders" hidden>Sign in</a></p>
-  <div id="orders-content"></div>
+  <div id="orders-content" data-review-pilot={String(reviewPilot)}></div>
   <button class="button button-secondary" id="orders-refresh" type="button" hidden>Refresh</button>
   <button class="button button-secondary" id="orders-retry" type="button" hidden>Retry</button>
   <button class="button button-primary" id="orders-more" type="button" hidden>Load more</button>
 </main></div>
 <script>
+  import {reviewEvidenceHref} from '../lib/buyer/verified-reviews.js';
   import {returnCopy,returnReasons,returnReceiptMessage,createReturnIntake,type ReturnReason} from '../lib/buyer/return-intake.js';
   import {cancellationCopy,cancellationRequestMessage,cancellationReasons,createCancellationIntake,type CancellationReason} from '../lib/buyer/cancellation-intake.js';
   import {buyerParcelLines} from '../lib/buyer/order-parcels.js';
@@ -75,7 +78,7 @@ import SiteHeader from '../components/SiteHeader.astro';
     if(payment){paragraph(content,payment.title,'h2');paragraph(content,payment.status);paragraph(content,payment.note);}
     paragraph(content,copy.items,'h2');
     if (!items.length) paragraph(content,copy.noItems);
-    items.forEach(item => { const card = paragraph(content,'','article'); card.className = 'seller-panel'; paragraph(card,item.title_snapshot,'h3'); paragraph(card,`${copy.qty}: ${item.quantity} × ${money(item.unit_price_minor,item.currency_code)} = ${money(item.quantity * item.unit_price_minor,item.currency_code)}`); });
+    items.forEach(item => { const card = paragraph(content,'','article'); card.className = 'seller-panel'; paragraph(card,item.title_snapshot,'h3'); paragraph(card,`${copy.qty}: ${item.quantity} × ${money(item.unit_price_minor,item.currency_code)} = ${money(item.quantity * item.unit_price_minor,item.currency_code)}`); if(content.dataset?.reviewPilot==='true'&&fulfilments.some(f=>f.status==='delivered'&&f.contents?.items.some(line=>line.orderItemId===item.id))){const review=document.createElement('a');review.href=reviewEvidenceHref('product',item.id);review.textContent='Check review eligibility';card.append(review);} });
     paragraph(content,copy.tracking,'h2');
     if (!fulfilments.length) paragraph(content,copy.noTracking);
     fulfilments.forEach(item => { const card = paragraph(content,'','article'); card.className = 'seller-panel'; paragraph(card,orderStatusLabel(item.status,language.value),'h3');

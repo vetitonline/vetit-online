@@ -8,7 +8,7 @@ import {createNativeBuyerOrders} from './buyer-orders.js';
 import type {NativeModerationSession} from './moderation-session.js';
 import type {OrderWorkspaceState} from '../../src/lib/buyer/order-workspace.js';
 import {workspaceCopy,orderStatusLabel,formatWorkspaceMoney,recordedPaymentCopy} from '../../src/lib/marketplace/workspace-copy.js';
-export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en',initialOrderId}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string;initialOrderId?:string}){
+export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en',initialOrderId,onReview}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string;initialOrderId?:string;onReview?:(id:string)=>void}){
  const copy=workspaceCopy(language);
  const date=(value:string)=>new Date(value).toLocaleString(language==='hi'?'hi-IN':'en-IN');
  const blank:OrderWorkspaceState={phase:'idle',mode:'list',orders:[],detail:null,nextCursor:null};
@@ -36,7 +36,7 @@ export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en
    <Text>{copy.tax}: {formatWorkspaceMoney(state.detail.order.tax_minor,state.detail.order.currency_code,language)}</Text>
    <Text>{copy.total}: {formatWorkspaceMoney(state.detail.order.total_minor,state.detail.order.currency_code,language)}</Text>
    {payment&&<View><Text accessibilityRole="header">{payment.title}</Text><Text>{payment.status}</Text><Text>{payment.note}</Text></View>}
-   <Text>{copy.items}</Text>{state.detail.items.length?state.detail.items.map(item=><Text key={item.id}>{item.title_snapshot} · {copy.qty}: {item.quantity} × {formatWorkspaceMoney(item.unit_price_minor,item.currency_code,language)} = {formatWorkspaceMoney(item.quantity*item.unit_price_minor,item.currency_code,language)}</Text>):<Text>{copy.noItems}</Text>}
+   <Text>{copy.items}</Text>{state.detail.items.length?state.detail.items.map(item=><View key={item.id}><Text>{item.title_snapshot} · {copy.qty}: {item.quantity} × {formatWorkspaceMoney(item.unit_price_minor,item.currency_code,language)} = {formatWorkspaceMoney(item.quantity*item.unit_price_minor,item.currency_code,language)}</Text>{onReview&&state.detail?.fulfilments.some(f=>f.status==='delivered'&&f.contents?.items.some(line=>line.orderItemId===item.id))&&button('Check review eligibility',()=>onReview(item.id))}</View>):<Text>{copy.noItems}</Text>}
    <Text>{copy.tracking}</Text>{state.detail.fulfilments.length?state.detail.fulfilments.map(item=>{const lines=buyerParcelLines(item,state.detail!.items);return <View key={item.id} style={{gap:4}}><Text>{orderStatusLabel(item.status,language)}</Text>{item.shipped_at&&<Text>{copy.shipped}: {date(item.shipped_at)}</Text>}
     {item.delivered_at&&<Text>{copy.delivered}: {date(item.delivered_at)}</Text>}
     {item.carrier&&<Text>{copy.carrier}: {item.carrier}</Text>}{item.tracking_reference&&<Text>{copy.reference}: {item.tracking_reference}</Text>}

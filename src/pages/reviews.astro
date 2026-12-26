@@ -1,0 +1,29 @@
+---
+import '../../styles.css';
+import SiteHeader from '../components/SiteHeader.astro';
+import {getPublicVerifiedReviews} from '../lib/marketplace/verified-reviews';
+import {reviewEnabled,publicReviewQuery,nextReviewQuery,reviewQueryString,type PublicReviewPage,type PublicReviewQuery} from '../lib/buyer/verified-reviews.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','no-store');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_VERIFIED_REVIEWS);
+let page:PublicReviewPage|null=null,q:PublicReviewQuery|null=null;
+if(!enabled)Astro.response.status=404;
+else {
+ try{q=publicReviewQuery(Astro.url.searchParams);const result=await getPublicVerifiedReviews(q);Astro.response.status=result.status;page=result.data;}
+ catch{Astro.response.status=400;}
+}
+const next=page&&q?nextReviewQuery(page,q):null;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Verified customer reviews | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader/><main><section class="service-marketplace">
+<h1>Verified customer reviews</h1>
+{page?<><p>{page.count?page.average?.toFixed(1)+' out of 5 · '+page.count+' approved '+(page.count===1?'review':'reviews'):'No approved reviews yet.'}</p>
+<p>Reviews reflect individual experiences, not professional veterinary advice. {page.kind==='product'?'Verified delivered purchases.':'Verified completed appointments.'}</p>
+{page.rows.map(r=><article class="seller-panel" style="overflow-wrap:anywhere"><strong>{r.rating} out of 5 · {page.kind==='product'?'Verified purchase':'Verified appointment'}</strong>{r.comment&&<p>{r.comment}</p>}<p>{new Date(r.publishedAt).toLocaleDateString('en-IN')} · Reference {r.id}</p></article>)}
+{next&&<a class="button button-secondary" href={'/reviews?'+reviewQueryString(next)}>Older reviews</a>}
+<p>To report a review, include its reference in a <a href="/support">support request</a>.</p>
+<a class="button button-secondary" href={page.kind==='product'?'/products/'+page.targetId:'/providers/'+page.targetId}>Back to {page.kind}</a>
+</>:<p role="status">Reviews are unavailable.</p>}
+<p><a href="/my-reviews">My reviews</a></p>
+</section></main></div><script src="../../script.js"></script></body></html>
