@@ -9,6 +9,7 @@ import SellerReviewStatus from '../../components/seller/SellerReviewStatus.astro
 import InitialStock from '../../components/seller/InitialStock.astro';
 import {allowTestInitialStock} from '../../lib/seller/initial-stock.js';
 import InventoryAdjustment from '../../components/seller/InventoryAdjustment.astro';
+import {stockHealthEnabled} from '../../lib/seller/stock-health.js';
 import {allowTestInventoryActions} from '../../lib/seller/inventory-actions.js';
 import DispatchAddress from '../../components/seller/DispatchAddress.astro';
 import {allowTestDispatchAddress,canRevealDispatchAddress} from '../../lib/seller/dispatch-address.js';
@@ -88,6 +89,7 @@ const businessNames = new Map((dashboard?.businesses ?? []).map(business => [bus
       <p class="seller-security-note">Vetit’s database policies check your signed-in account and active business membership on every seller operation. A seller profile never grants Vetit administrator access.</p>
       {operations && <section id="seller-operations" class="seller-panel">
         <h2>Inventory and fulfilment</h2>
+        {stockHealthEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_STOCK_HEALTH)&&<p><a class="button button-secondary" href="/seller/stock-health">Stock health and low-stock thresholds</a></p>}
         <h3>Recorded stock</h3>
         {!inventoryActions && <p>Stock adjustments are not enabled in this environment.</p>}
         {operations.inventory.state === 'available' ? <>

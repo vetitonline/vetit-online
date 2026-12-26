@@ -39,10 +39,14 @@ const fixtures = `
   insert into public.listing_prices(listing_id,market_code,currency_code,amount_minor) values ('${service}','IN','INR',25000);
 `;
 const returnCategory='d1000000-0000-4000-8000-000000000001',returnProduct='d1000000-0000-4000-8000-000000000002',returnVariant='d1000000-0000-4000-8000-000000000003';
+const stockForeignBusiness='d7800000-0000-4000-8000-000000000001',stockForeignListing='d7800000-0000-4000-8000-000000000002',stockForeignVariant='d7800000-0000-4000-8000-000000000003',stockInactiveVariant='d7800000-0000-4000-8000-000000000004';
 const returnCatalogueFixture=`
  insert into public.categories(id,name,slug,kind) values ('${returnCategory}','Disposable return products','disposable-return-products','product');
  insert into public.listings(id,business_id,category_id,kind,title,slug,moderation_status) values ('${returnProduct}','${business}','${returnCategory}','product','Disposable return product','disposable-return-product','draft');
  insert into public.product_variants(id,listing_id,seller_sku) values ('${returnVariant}','${returnProduct}','RETURN-TEST');
+ insert into public.businesses(id,display_name,verification_status) values ('${stockForeignBusiness}','Other disposable stock shop','verified');
+ insert into public.listings(id,business_id,category_id,kind,title,slug,moderation_status) values ('${stockForeignListing}','${stockForeignBusiness}','${returnCategory}','product','Other disposable stock product','other-disposable-stock-product','draft');
+ insert into public.product_variants(id,listing_id,seller_sku,active_status) values ('${stockForeignVariant}','${stockForeignListing}','FOREIGN-STOCK-TEST',true),('${stockInactiveVariant}','${stockForeignListing}','INACTIVE-STOCK-TEST',false);
 `;
 const favouriteProduct='d5000000-0000-4000-8000-000000000001',favouriteProvider='d5000000-0000-4000-8000-000000000002';
 const reviewService='d5000000-0000-4000-8000-000000000003';
@@ -887,6 +891,41 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     await assert.rejects(()=>sql("set role authenticated;select * from vetit_animals.reminders"),/permission denied/);
     await assert.rejects(()=>sql("set role anon;select public.vetit_my_animal_reminders()"),/permission denied/);
     await assert.rejects(()=>sql("set role vetit_animals_runtime;update public.bookings set status='completed'"),/permission denied/);
+  });
+  if(fullMarketplace) await t.test('seller stock health: bounded attention and all pages, role scope, reviewed threshold audit and race',async()=>{
+    await sql(await readFile(new URL('../supabase/test-project/seller-stock-health.proposal.sql',import.meta.url),'utf8'));
+    const stockId=n=>'d7900000-0000-4000-8000-'+String(n).padStart(12,'0');
+    await sql(`insert into public.business_memberships(business_id,profile_id,member_role) values ('${stockForeignBusiness}','${charlie}','owner'),('${business}','${bob}','fulfillment_manager');
+      insert into public.inventory_levels(id,business_id,product_variant_id,stock_location,quantity_on_hand,quantity_reserved,low_stock_threshold,updated_at)
+       select ('d7900000-0000-4000-8000-'||lpad(g::text,12,'0'))::uuid,'${business}','${returnVariant}','loc-'||g,
+       10,case when g=1 then 10 when g=2 then 7 else 0 end,case when g in (1,3) then null when g=2 then 3 else 10 end,'2026-12-01T00:00:00Z' from generate_series(1,30) g;
+      insert into public.inventory_levels(id,business_id,product_variant_id,stock_location,quantity_on_hand,quantity_reserved,low_stock_threshold)
+       values ('${stockId(31)}','${stockForeignBusiness}','${stockForeignVariant}',null,0,0,null),
+              ('${stockId(32)}','${business}','${stockForeignVariant}','mismatched-business',0,0,null),
+              ('${stockId(33)}','${stockForeignBusiness}','${stockInactiveVariant}',null,0,0,null);`);
+    const rpc=async(actor,call,claims={})=>JSON.parse(await sql(`set role authenticated; set request.jwt.claim.sub='${actor}';set request.jwt.claims='${JSON.stringify(claims)}';select public.${call};`));
+    const read=(actor,view='attention',after=null,claims={})=>rpc(actor,`vetit_seller_stock_health('${view}',${after?"'"+after+"'":'null'})`,claims);
+    const save=(actor,row,threshold)=>rpc(actor,`vetit_set_stock_threshold('${row.id}',${row.threshold??'null'},'${row.updatedAt}',${threshold??'null'})`);
+    const first=await read(owner),second=await read(owner,'attention',first.nextAfter);
+    assert.equal(first.rows.length,25);assert.equal(first.nextAfter,first.rows[24].id);
+    assert.equal(second.rows.length,4);assert.equal(second.nextAfter,null);
+    const ids=[...first.rows,...second.rows].map(r=>r.id);assert.equal(new Set(ids).size,29);assert.ok(!ids.includes(stockId(3))&&!ids.includes(stockId(31))&&!ids.includes(stockId(32)));
+    const all=await read(owner,'all'),tail=await read(owner,'all',all.nextAfter);assert.equal(all.rows.length+tail.rows.length,30);
+    assert.equal(all.rows[0].status,'out');assert.equal(all.rows[1].unreserved,3);assert.equal(all.rows[1].status,'low');assert.equal(all.rows[2].status,'unconfigured');
+    assert.deepEqual((await read(charlie)).rows.map(r=>r.id),[stockId(31)]);assert.equal((await read(alice)).state,'restricted');assert.equal((await read(manager)).state,'restricted');
+    assert.equal((await read(bob)).rows.length,25);await assert.rejects(()=>read(owner,'all',null,{is_anonymous:true}),/Authentication required/);
+    const row=all.rows.find(r=>r.id===stockId(3));await assert.rejects(()=>save(charlie,row,10),/access denied/i);await assert.rejects(()=>save(manager,row,10),/access denied/i);await assert.rejects(()=>save(owner,row,10000001),/Invalid threshold/);
+    const saved=await save(bob,row,10);assert.equal(saved.threshold,10);assert.equal(saved.actorId,bob);
+    await assert.rejects(()=>save(owner,row,5),/Stock changed/);
+    const changed=(await read(owner,'all')).rows.find(r=>r.id===row.id);assert.equal(changed.status,'low');assert.equal(changed.onHand,10);assert.equal(changed.reserved,0);
+    const race=await Promise.allSettled([save(owner,changed,5),save(bob,changed,null)]);assert.equal(race.filter(r=>r.status==='fulfilled').length,1);
+    assert.equal(await sql(`select count(*) from vetit_stock_health.threshold_events where stock_id='${row.id}';`),'2');
+    assert.equal(await sql(`select quantity_on_hand||':'||quantity_reserved from public.inventory_levels where id='${row.id}';`),'10:0');
+    assert.equal(await sql(`select count(*) from public.inventory_movements where inventory_level_id='${row.id}';`),'0');
+    assert.deepEqual((await read(charlie,'all')).rows.map(r=>r.id),[stockId(31)]);
+    await assert.rejects(()=>sql("set role authenticated;select * from vetit_stock_health.threshold_events"),/permission denied/);
+    await assert.rejects(()=>sql("set role anon;select public.vetit_seller_stock_health('all',null)"),/permission denied/);
+    await sql(`delete from public.business_memberships where (business_id='${business}' and profile_id='${bob}') or (business_id='${stockForeignBusiness}' and profile_id='${charlie}')`);
   });
   if(process.env.VETIT_APPOINTMENT_OPERATIONS_TESTS==='1') await testAppointmentOperations(t,sql,command);
 });

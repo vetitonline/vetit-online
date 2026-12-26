@@ -69,3 +69,5 @@ Test bundle. This is navigation smoke, not populated-catalogue acceptance.
 Run the physical iPhone checks manually; on a supported configured Android
 device the flow can be run with Maestro. No hosted/device execution has been
 confirmed by the local contract test.
+
+Seller stock health: after the disposable SQL proposal and signed-in Test acceptance are explicitly approved, set server `VETIT_TEST_STOCK_HEALTH=true` and verified Test native build `EXPO_PUBLIC_VETIT_TEST_STOCK_HEALTH=true`. Both are disabled by default. Dashboard indicators use recorded unreserved stock and individually selected thresholds; no external alert or quantity mutation.

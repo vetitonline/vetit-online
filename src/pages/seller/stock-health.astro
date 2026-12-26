@@ -1,0 +1,54 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
+import {readBoundedBody} from '../../lib/api/read-bounded-body';
+import {isSameOriginFormMutation} from '../../lib/api/request-security.js';
+import {stockHealthEnabled,stockHealthQuery,stockHealthQueryString,stockHealthCopy,stockThresholdForm,stockThresholdArgs,normalizeStockThresholdReceipt,normalizeStockHealthPage,stockHealthErrorStatus,type StockHealthQuery,type StockHealthPage} from '../../lib/seller/stock-health.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=stockHealthEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_STOCK_HEALTH);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+const c=stockHealthCopy('en');
+let q:StockHealthQuery={view:'attention',after:null},page:StockHealthPage|null=null,notice='',bad=false;
+if(!enabled){Astro.response.status=404;notice='Stock health is not available.';bad=true;}
+else if(auth.state==='authenticated'){
+ try{
+  if(Astro.request.method==='POST'){
+   if(Astro.url.searchParams.size||!isSameOriginFormMutation(Astro.request)||Astro.request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()!=='application/x-www-form-urlencoded'){Astro.response.status=403;throw Error();}
+   let command;try{command=stockThresholdForm(await readBoundedBody(Astro.request,2048),auth.user.id);}catch{Astro.response.status=400;throw Error();}
+   const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_set_stock_threshold',stockThresholdArgs(command));
+   if(error){Astro.response.status=stockHealthErrorStatus(error);throw Error();}
+   normalizeStockThresholdReceipt(data,command,auth.user.id);notice=c.saved;q={view:'all',after:null};
+  }else if(Astro.request.method==='GET'){try{q=stockHealthQuery(Astro.url.searchParams);}catch{Astro.response.status=400;throw Error();}}
+  else{Astro.response.status=405;throw Error();}
+  const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_seller_stock_health',{p_view:q.view,p_after_id:q.after});
+  if(error)throw Error();page=normalizeStockHealthPage(data,q,auth.user.id);
+ }catch{if(Astro.response.status===200)Astro.response.status=503;notice=notice?notice+' '+c.error:c.error;bad=true;}
+}else if(auth.state==='unavailable'){Astro.response.status=503;notice=c.error;bad=true;}
+else if(Astro.request.method!=='GET'){Astro.response.status=401;notice='Sign in before changing stock thresholds.';bad=true;}
+const actor=auth.state==='authenticated'?auth.user.id:'';
+---
+<!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Stock health | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader sellerMode/><main class="seller-page"><section class="seller-panel">
+<h1>{c.heading}</h1>
+{notice&&<p role={bad?'alert':'status'}>{notice}</p>}
+{enabled&&auth.state==='unauthenticated'&&<p><a href="/login?next=%2Fseller%2Fstock-health">Sign in to view stock health</a></p>}
+{page&&<><p>{c.intro}</p><nav aria-label="Stock view">{(['attention','all'] as const).map(view=><a class="button button-secondary small-button" aria-current={q.view===view?'page':undefined} href={'/seller/stock-health?'+stockHealthQueryString({view,after:null})}>{c[view]}</a>)}</nav>
+ {page.state==='restricted'?<p>{c.restricted}</p>:<>{!page.rows.length&&<p>{c.empty}</p>}
+ {page.rows.map(row=><article class="seller-panel" style="margin-block:12px;overflow-wrap:anywhere">
+  <h2>{row.title} · {row.sku}</h2><p>{row.businessName} · {row.location??c.defaultLocation}</p>
+  <p><strong>{c[row.status]}</strong> · {c.onHand}: {row.onHand} · {c.reserved}: {row.reserved} · {c.unreserved}: {row.unreserved}</p>
+  <form method="post" action="/seller/stock-health"><input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="stockId" value={row.id}/><input type="hidden" name="expectedThreshold" value={row.threshold??''}/><input type="hidden" name="expectedUpdatedAt" value={row.updatedAt}/><input type="hidden" name="confirmed" value="yes"/>
+   <label>{c.threshold} <input name="threshold" inputmode="numeric" pattern="[0-9]{1,8}" value={row.threshold??''} aria-label={c.threshold+' '+row.sku}/></label> <button class="button button-secondary small-button" type="submit">{c.save}</button>
+  </form>
+ </article>)}
+ {page.nextAfter&&<a class="button button-secondary" href={'/seller/stock-health?'+stockHealthQueryString({view:q.view,after:page.nextAfter})}>{c.next}</a>}
+ </>}
+ <p><a href={'/seller/stock-health?'+stockHealthQueryString({view:q.view,after:null})}>{c.refresh}</a></p>
+</>}
+<p><a href="/seller#seller-operations">Back to seller inventory</a></p>
+</section></main></div><script src="../../../script.js"></script></body></html>

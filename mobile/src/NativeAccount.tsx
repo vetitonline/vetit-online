@@ -27,6 +27,7 @@ import {NativeSellerOnboarding} from './NativeSellerOnboarding';
 import {NativeProviderSetup} from './NativeProviderSetup';
 import {NativeProviderActivation} from './NativeProviderActivation';
 import {NativeProviderServices} from './NativeProviderServices';
+import {NativeStockHealth} from './NativeStockHealth';
 import {NativeSellerOperations} from './NativeSellerOperations';
 import type {NativeIdentity} from './moderation-session.js';
 
@@ -65,10 +66,10 @@ function AccountRow({label, icon, onPress, id, disabled = false}: {
   </Pressable>;
 }
 
-export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin, webOrigin, language, openWeb, testBuildRevision, legalPreview=false,deletionIntake=false,supportIntake=false,orderNotifications=false,paymentNotifications=false,community=false,animals=false,animalReminders=false,reviews=false,favourites=false,favouriteTarget,onOpenFavourite,onBuyAgain,onAddWholeOrder}: {
+export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin, webOrigin, language, openWeb, testBuildRevision, legalPreview=false,deletionIntake=false,supportIntake=false,orderNotifications=false,paymentNotifications=false,community=false,animals=false,animalReminders=false,reviews=false,favourites=false,favouriteTarget,onOpenFavourite,onBuyAgain,onAddWholeOrder,stockHealth=false}: {
   screen: AccountScreen | null; onNavigate: (screen: AccountScreen | null) => void;
   native?: NativeModerationProps; moderation?: ModerationWorkspaceProps;
-  apiOrigin: string; webOrigin: string; language: 'en' | 'hi'; openWeb: (path: string) => void; testBuildRevision?: string|null; legalPreview?: boolean; deletionIntake?:boolean; supportIntake?:boolean; orderNotifications?:boolean; paymentNotifications?:boolean; community?:boolean; animals?:boolean; animalReminders?:boolean; reviews?:boolean; favourites?:boolean; favouriteTarget?:FavouriteTarget|null; onOpenFavourite?:(target:FavouriteTarget)=>void; onBuyAgain?:(target:RepeatTarget)=>void; onAddWholeOrder?:(quote:CheckoutQuoteResponse)=>boolean;
+  apiOrigin: string; webOrigin: string; language: 'en' | 'hi'; openWeb: (path: string) => void; testBuildRevision?: string|null; legalPreview?: boolean; deletionIntake?:boolean; supportIntake?:boolean; orderNotifications?:boolean; paymentNotifications?:boolean; community?:boolean; animals?:boolean; animalReminders?:boolean; reviews?:boolean; favourites?:boolean; favouriteTarget?:FavouriteTarget|null; onOpenFavourite?:(target:FavouriteTarget)=>void; onBuyAgain?:(target:RepeatTarget)=>void; onAddWholeOrder?:(quote:CheckoutQuoteResponse)=>boolean; stockHealth?:boolean;
 }) {
   const [reminderProfile,setReminderProfile]=useState<string|null>(null);
   const [reviewEvidence,setReviewEvidence]=useState<ReviewEvidence|null>(null);
@@ -172,6 +173,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
         renderReview={native?.client&&native.requestId&&identity&&session?business=><ModerationWorkspace key={identity.userId+':seller:'+business.id} client={native.client} requestId={native.requestId} getSession={session.getSession} sessionUserId={identity.userId} kind="seller" subject={business.id} language={language} reviewer={false} readOnly={business.verificationStatus==='verified'}/>:undefined} />}
       {nativeProps && <AccountRow label={hi?'सेवा प्रदाता पंजीकरण':'Set up service provider'} onPress={()=>onNavigate('provider')} />}
       {nativeProps && <NativeSellerOperations key={identity?.userId} {...nativeProps} refreshToken={sellerRefresh} />}
+      {stockHealth&&nativeProps&&<NativeStockHealth key={'stock-health:'+identity?.userId} {...nativeProps} refreshToken={sellerRefresh}/>}
     </>}
     {nativeProps && (visibleScreen === 'seller' || sellerOwner === identity?.userId) &&
       <View style={visibleScreen === 'seller' ? undefined : styles.hidden}>

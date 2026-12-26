@@ -202,3 +202,10 @@ test('care reminders allow only signed GET or POST without query scope',()=>{
  assert.equal(status(path+'?ownerId='+id,'POST',bearer),400);
  assert.equal(status(path,'DELETE',bearer),404);
 });
+
+test('stock health gateway permits only signed exact view/cursor and queryless threshold updates',()=>{
+ const path='/api/seller/stock-health';
+ for(const q of ['', '?view=attention','?view=all&after='+id]){assert.equal(status(path+q,'GET',bearer),undefined);assert.equal(status(path+q,'GET',{}),401);}
+ for(const q of ['?view=all&view=attention','?view=all&businessId='+id,'?after='+id,'?view=all&after=bad'])assert.equal(status(path+q,'GET',bearer),400);
+ assert.equal(status(path,'POST',bearer),undefined);assert.equal(status(path,'POST',{}),401);assert.equal(status(path+'?view=all','POST',bearer),400);assert.equal(status(path,'PATCH',bearer),404);
+});

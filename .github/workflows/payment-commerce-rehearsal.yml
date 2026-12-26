@@ -6,6 +6,12 @@ on:
       - codex/development-readiness-2026-10-21
     paths:
       - '.github/workflows/payment-commerce-rehearsal.yml'
+      - 'src/lib/seller/stock-health.*'
+      - 'src/pages/seller/stock-health.astro'
+      - 'src/pages/api/seller/stock-health.ts'
+      - 'mobile/src/NativeStockHealth.tsx'
+      - 'supabase/test-project/seller-stock-health.proposal.sql'
+      - 'tests/seller-stock-health.test.mjs'
       - 'src/lib/buyer/animal-reminders.*'
       - 'src/pages/animal-reminders.astro'
       - 'src/pages/api/account/animal-reminders.ts'
@@ -374,6 +380,8 @@ jobs:
         run: node --test tests/marketplace-pages.test.mjs
       - name: Item return intake web, API and native component contracts
         run: node --test tests/customer-return-intake.test.mjs
+      - name: Seller stock health and reviewed threshold contracts
+        run: node --test tests/seller-stock-health.test.mjs
       - name: Private care reminder contracts and native components
         run: node --test tests/customer-animal-reminders.test.mjs
       - name: Private animal profile contracts and native components

@@ -1,3 +1,4 @@
+import {stockHealthQuery} from '../seller/stock-health.js';
 import {parseBearerAccessToken} from '../supabase/auth-token.js';
 import {parsePaymentNotificationQuery} from '../buyer/payment-notifications.js';
 import {parseOrderNotificationQuery} from '../buyer/order-notifications.js';
@@ -39,6 +40,7 @@ const signedMethods = new Map<string,readonly string[]>([
   ['/api/seller/provider-activation',['GET','POST']],
   ['/api/seller/provider-services',['GET','POST','PATCH']],
   ['/api/seller/operations',['GET']],
+  ['/api/seller/stock-health',['GET','POST']],
   ['/api/seller/dispatch-address',['GET']],
   ['/api/seller/fulfilments',['POST']],
   ['/api/seller/inventory',['POST']],
@@ -96,6 +98,7 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
     const id=url.searchParams.get('fulfilmentId');
     if(url.searchParams.size!==1||id===null||!uuid.test(id))return reject(400,'Invalid dispatch request');
   }
+  if(path==='/api/seller/stock-health'){try{if(method==='GET')stockHealthQuery(url.searchParams);else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid stock health request');}}
   if(path==='/api/seller/inventory'&&url.search)return reject(400,'Invalid stock adjustment request');
   if(path==='/api/seller/provider-activation'){
     const p=url.searchParams,view=p.get('view'),id=p.get('request');
