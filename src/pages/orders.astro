@@ -19,6 +19,7 @@ const reviewPilot=reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.
   <button class="button button-primary" id="orders-more" type="button" hidden>Load more</button>
 </main></div>
 <script>
+  import {repeatTarget,repeatHref,repeatCopy} from '../lib/buyer/order-repeat.js';
   import {reviewEvidenceHref} from '../lib/buyer/verified-reviews.js';
   import {returnCopy,returnReasons,returnReceiptMessage,createReturnIntake,type ReturnReason} from '../lib/buyer/return-intake.js';
   import {cancellationCopy,cancellationRequestMessage,cancellationReasons,createCancellationIntake,type CancellationReason} from '../lib/buyer/cancellation-intake.js';
@@ -78,7 +79,7 @@ const reviewPilot=reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.
     if(payment){paragraph(content,payment.title,'h2');paragraph(content,payment.status);paragraph(content,payment.note);}
     paragraph(content,copy.items,'h2');
     if (!items.length) paragraph(content,copy.noItems);
-    items.forEach(item => { const card = paragraph(content,'','article'); card.className = 'seller-panel'; paragraph(card,item.title_snapshot,'h3'); paragraph(card,`${copy.qty}: ${item.quantity} × ${money(item.unit_price_minor,item.currency_code)} = ${money(item.quantity * item.unit_price_minor,item.currency_code)}`); if(content.dataset?.reviewPilot==='true'&&fulfilments.some(f=>f.status==='delivered'&&f.contents?.items.some(line=>line.orderItemId===item.id))){const review=document.createElement('a');review.href=reviewEvidenceHref('product',item.id);review.textContent='Check review eligibility';card.append(review);} });
+    items.forEach(item => { const card = paragraph(content,'','article'); card.className = 'seller-panel'; paragraph(card,item.title_snapshot,'h3'); paragraph(card,`${copy.qty}: ${item.quantity} × ${money(item.unit_price_minor,item.currency_code)} = ${money(item.quantity * item.unit_price_minor,item.currency_code)}`); const target=repeatTarget(order,item);if(target){const again=document.createElement('a');again.href=repeatHref(target)!;again.rel='noreferrer';again.textContent=repeatCopy(language.value).action;again.className='button button-secondary small-button';card.append(again);} if(content.dataset?.reviewPilot==='true'&&fulfilments.some(f=>f.status==='delivered'&&f.contents?.items.some(line=>line.orderItemId===item.id))){const review=document.createElement('a');review.href=reviewEvidenceHref('product',item.id);review.textContent='Check review eligibility';card.append(review);} });
     paragraph(content,copy.tracking,'h2');
     if (!fulfilments.length) paragraph(content,copy.noTracking);
     fulfilments.forEach(item => { const card = paragraph(content,'','article'); card.className = 'seller-panel'; paragraph(card,orderStatusLabel(item.status,language.value),'h3');

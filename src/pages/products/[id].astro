@@ -4,6 +4,7 @@ import { formatProductPrice } from '../../lib/marketplace/featured-products';
 import {readPublicCatalog} from '../../lib/marketplace/catalog-reader';
 import {buildProductsUrl} from '../../lib/marketplace/catalog-client.js';
 import SiteHeader from '../../components/SiteHeader.astro';
+import {readRepeatTarget,repeatOption,repeatCopy,repeatOptionMessage} from '../../lib/buyer/order-repeat.js';
 import {reviewEnabled,publicReviewHref} from '../../lib/buyer/verified-reviews.js';
 import {favouritesEnabled,favouriteTargetHref} from '../../lib/buyer/favourites.js';
 import ProductImage from '../../components/marketplace/ProductImage.astro';
@@ -11,7 +12,10 @@ import ProductImage from '../../components/marketplace/ProductImage.astro';
 const productId = Astro.params.id ?? '';
 const response=await readPublicCatalog(Astro.request,Astro.cookies,new URLSearchParams({product:productId,pageSize:'1'}));
 const result=response.body;
-const product=result.products[0]??null;
+const repeat=readRepeatTarget(productId,Astro.url.searchParams);
+const candidate=result.products[0]??null;
+const product=repeat&&candidate?.id.toLowerCase()!==repeat.listingId?null:candidate;
+const previousOption=repeatOption(product,repeat);
 const variants=product?.variants ?? [];
 if(!product)Astro.response.status=result.state==='error'||result.state==='unconfigured'?503:404;
 ---
@@ -39,6 +43,7 @@ if(!product)Astro.response.status=result.state==='error'||result.state==='unconf
           <p class="product-detail-seller">Sold by {product.sellerName}</p>
           <p class="product-detail-price">{formatProductPrice(product)}</p>
           <p class="product-detail-availability">Availability: Active published marketplace listing. Stock quantity is not provided.</p>
+          {previousOption&&<div class="catalog-data-note" role="status"><p>{repeatOptionMessage(previousOption,'en')}</p><p>{repeatCopy('en').intro}</p></div>}
           <div class="product-description"><h2>Product details</h2><p>{product.description.trim() || 'The seller has not provided a product description.'}</p></div>
           <div class="product-detail-actions" data-cart-product data-product-id={product.id} data-product-title={product.title} data-product-category={product.category} data-product-seller={product.sellerName} data-product-image={product.imageUrl ?? ''} data-product-price-paise={product.priceMinor ?? ''}>
             {variants.length > 0 && <label>Product option <select data-product-variant>

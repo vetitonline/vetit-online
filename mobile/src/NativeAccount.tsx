@@ -7,6 +7,7 @@ import {NativeAnimalProfiles} from './NativeAnimalProfiles';
 import {NativeVerifiedReviews} from './NativeVerifiedReviews';
 import type {ReviewEvidence} from '../../src/lib/buyer/verified-reviews.js';
 import {NativeFavourites} from './NativeFavourites';
+import type {RepeatTarget} from '../../src/lib/buyer/order-repeat.js';
 import type {FavouriteTarget} from '../../src/lib/buyer/favourites.js';
 import {NativeCommunity} from './NativeCommunity';
 import {NativeSupport} from './NativeSupport';
@@ -63,10 +64,10 @@ function AccountRow({label, icon, onPress, id, disabled = false}: {
   </Pressable>;
 }
 
-export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin, webOrigin, language, openWeb, testBuildRevision, legalPreview=false,deletionIntake=false,supportIntake=false,orderNotifications=false,paymentNotifications=false,community=false,animals=false,animalReminders=false,reviews=false,favourites=false,favouriteTarget,onOpenFavourite}: {
+export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin, webOrigin, language, openWeb, testBuildRevision, legalPreview=false,deletionIntake=false,supportIntake=false,orderNotifications=false,paymentNotifications=false,community=false,animals=false,animalReminders=false,reviews=false,favourites=false,favouriteTarget,onOpenFavourite,onBuyAgain}: {
   screen: AccountScreen | null; onNavigate: (screen: AccountScreen | null) => void;
   native?: NativeModerationProps; moderation?: ModerationWorkspaceProps;
-  apiOrigin: string; webOrigin: string; language: 'en' | 'hi'; openWeb: (path: string) => void; testBuildRevision?: string|null; legalPreview?: boolean; deletionIntake?:boolean; supportIntake?:boolean; orderNotifications?:boolean; paymentNotifications?:boolean; community?:boolean; animals?:boolean; animalReminders?:boolean; reviews?:boolean; favourites?:boolean; favouriteTarget?:FavouriteTarget|null; onOpenFavourite?:(target:FavouriteTarget)=>void;
+  apiOrigin: string; webOrigin: string; language: 'en' | 'hi'; openWeb: (path: string) => void; testBuildRevision?: string|null; legalPreview?: boolean; deletionIntake?:boolean; supportIntake?:boolean; orderNotifications?:boolean; paymentNotifications?:boolean; community?:boolean; animals?:boolean; animalReminders?:boolean; reviews?:boolean; favourites?:boolean; favouriteTarget?:FavouriteTarget|null; onOpenFavourite?:(target:FavouriteTarget)=>void; onBuyAgain?:(target:RepeatTarget)=>void;
 }) {
   const [reminderProfile,setReminderProfile]=useState<string|null>(null);
   const [reviewEvidence,setReviewEvidence]=useState<ReviewEvidence|null>(null);
@@ -153,7 +154,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
     </>}
     {visibleScreen === 'addresses' && (nativeProps ? <NativeAddressBook key={identity?.userId} {...nativeProps} />
       : native ? signInRow() : openRow(hi ? 'पते ऑनलाइन देखें' : 'View addresses online', '/addresses'))}
-    {visibleScreen === 'orders' && (nativeProps ? <NativeBuyerOrders key={identity?.userId} {...nativeProps} onReview={reviews?id=>{setReviewEvidence({kind:'product',evidenceId:id});onNavigate('my-reviews');}:undefined} />
+    {visibleScreen === 'orders' && (nativeProps ? <NativeBuyerOrders key={identity?.userId} {...nativeProps} onBuyAgain={onBuyAgain} onReview={reviews?id=>{setReviewEvidence({kind:'product',evidenceId:id});onNavigate('my-reviews');}:undefined} />
       : native ? signInRow() : openRow(hi ? 'ऑर्डर ऑनलाइन देखें' : 'View orders online', `/orders?lang=${language}`))}
     {visibleScreen==='order-notifications'&&(nativeProps?<NativeOrderNotifications key={identity?.userId} {...nativeProps}/>:native?signInRow():openRow(hi?'ऑर्डर सूचनाएँ ऑनलाइन':'View order notifications online','/orders/notifications'))}
     {visibleScreen==='payment-notifications'&&(nativeProps?<NativePaymentNotifications key={identity?.userId} {...nativeProps}/>:native?signInRow():openRow(hi?'भुगतान और रिफंड सूचनाएँ ऑनलाइन':'View payment and refund notifications online','/orders/payment-notifications'))}

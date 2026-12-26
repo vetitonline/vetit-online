@@ -3,13 +3,15 @@ import {AppState,Pressable,Text,View} from 'react-native';
 import {NativeReturnIntake} from './NativeReturnIntake';
 import {returnCopy} from '../../src/lib/buyer/return-intake.js';
 import {NativeCancellationIntake} from './NativeCancellationIntake';
+import {repeatTarget,repeatCopy,type RepeatTarget} from '../../src/lib/buyer/order-repeat.js';
 import {buyerParcelLines} from '../../src/lib/buyer/order-parcels.js';
 import {createNativeBuyerOrders} from './buyer-orders.js';
 import type {NativeModerationSession} from './moderation-session.js';
 import type {OrderWorkspaceState} from '../../src/lib/buyer/order-workspace.js';
 import {workspaceCopy,orderStatusLabel,formatWorkspaceMoney,recordedPaymentCopy} from '../../src/lib/marketplace/workspace-copy.js';
-export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en',initialOrderId,onReview}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string;initialOrderId?:string;onReview?:(id:string)=>void}){
+export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en',initialOrderId,onReview,onBuyAgain}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string;initialOrderId?:string;onReview?:(id:string)=>void;onBuyAgain?:(target:RepeatTarget)=>void}){
  const copy=workspaceCopy(language);
+ const owner=session.snapshot()?.userId;
  const date=(value:string)=>new Date(value).toLocaleString(language==='hi'?'hi-IN':'en-IN');
  const blank:OrderWorkspaceState={phase:'idle',mode:'list',orders:[],detail:null,nextCursor:null};
  const sourceKey=apiBaseUrl+'|'+testApiOrigin+'|'+(initialOrderId??'');
@@ -36,7 +38,7 @@ export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en
    <Text>{copy.tax}: {formatWorkspaceMoney(state.detail.order.tax_minor,state.detail.order.currency_code,language)}</Text>
    <Text>{copy.total}: {formatWorkspaceMoney(state.detail.order.total_minor,state.detail.order.currency_code,language)}</Text>
    {payment&&<View><Text accessibilityRole="header">{payment.title}</Text><Text>{payment.status}</Text><Text>{payment.note}</Text></View>}
-   <Text>{copy.items}</Text>{state.detail.items.length?state.detail.items.map(item=><View key={item.id}><Text>{item.title_snapshot} · {copy.qty}: {item.quantity} × {formatWorkspaceMoney(item.unit_price_minor,item.currency_code,language)} = {formatWorkspaceMoney(item.quantity*item.unit_price_minor,item.currency_code,language)}</Text>{onReview&&state.detail?.fulfilments.some(f=>f.status==='delivered'&&f.contents?.items.some(line=>line.orderItemId===item.id))&&button('Check review eligibility',()=>onReview(item.id))}</View>):<Text>{copy.noItems}</Text>}
+   <Text>{copy.items}</Text>{state.detail.items.length?state.detail.items.map(item=>{const target=repeatTarget(state.detail!.order,item);return <View key={item.id}><Text>{item.title_snapshot} · {copy.qty}: {item.quantity} × {formatWorkspaceMoney(item.unit_price_minor,item.currency_code,language)} = {formatWorkspaceMoney(item.quantity*item.unit_price_minor,item.currency_code,language)}</Text>{onBuyAgain&&target&&button(repeatCopy(language).action,()=>{if(owner&&session.snapshot()?.userId===owner)onBuyAgain(target);})}{onReview&&state.detail?.fulfilments.some(f=>f.status==='delivered'&&f.contents?.items.some(line=>line.orderItemId===item.id))&&button('Check review eligibility',()=>onReview(item.id))}</View>;}):<Text>{copy.noItems}</Text>}
    <Text>{copy.tracking}</Text>{state.detail.fulfilments.length?state.detail.fulfilments.map(item=>{const lines=buyerParcelLines(item,state.detail!.items);return <View key={item.id} style={{gap:4}}><Text>{orderStatusLabel(item.status,language)}</Text>{item.shipped_at&&<Text>{copy.shipped}: {date(item.shipped_at)}</Text>}
     {item.delivered_at&&<Text>{copy.delivered}: {date(item.delivered_at)}</Text>}
     {item.carrier&&<Text>{copy.carrier}: {item.carrier}</Text>}{item.tracking_reference&&<Text>{copy.reference}: {item.tracking_reference}</Text>}

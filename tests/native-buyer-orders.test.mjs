@@ -49,3 +49,12 @@ for(const OS of ['ios','android'])test('native order detail exposes a return for
  const forms=ui.nodes().filter(n=>n.type==='NativeReturnIntake');assert.equal(forms.length,1);assert.equal(forms[0].props.row.orderItemId,item);assert.equal(forms[0].props.title,'Bedding');assert.equal(forms[0].props.orderId,id);
  s.change(other);ui.render();assert.equal(ui.nodes().filter(n=>n.type==='NativeReturnIntake').length,0);ui.unmount();
 });
+
+for(const OS of ['ios','android'])test('buy again opens only the prior public product/option, not a cart or payment command on '+OS,async()=>{
+ const s=session(),line={id,listing_id:other,product_variant_id:id,title_snapshot:'Old product',quantity:4,unit_price_minor:2500,currency_code:'INR'};
+ const opens=[],read=async input=>input.orderId?{order,items:[line],fulfilments:[],truncated:false}:history;
+ const ui=mountNativeComponent('NativeBuyerOrders.tsx','NativeBuyerOrders',{...options,session:s,language:'en',onBuyAgain:t=>opens.push(t)},{'./buyer-orders.js':{createNativeBuyerOrders:input=>createNativeBuyerOrders({...input,read})}},{Platform:{OS}});
+ await drainNativeTasks();ui.render();ui.button('View order').props.onPress();await drainNativeTasks();ui.render();
+ const action=ui.button('Buy again');assert.ok(action);action.props.onPress();assert.deepEqual(opens,[{listingId:other,variantId:id}]);
+ s.change(other);action.props.onPress();assert.equal(opens.length,1);ui.render();assert.equal(ui.button('Buy again'),undefined);ui.unmount();
+});

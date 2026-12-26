@@ -1,0 +1,10 @@
+import type {OrderSummary,OrderItem} from './order-contract.js';
+import type {FeaturedProduct} from '../marketplace/catalog-types.js';
+export type RepeatTarget={listingId:string;variantId:string|null};
+export type RepeatOption={state:'unavailable'|'standard'}|{state:'option';label:string};
+export function repeatTarget(order:OrderSummary,item:OrderItem):RepeatTarget|null;
+export function repeatHref(value:RepeatTarget):string|null;
+export function readRepeatTarget(listingId:string,params:URLSearchParams):RepeatTarget|null;
+export function repeatOption(product:FeaturedProduct|null,value:RepeatTarget|null):RepeatOption|null;
+export function repeatCopy(language:string):{action:string;intro:string;unavailable:string;standard:string;option:string};
+export function repeatOptionMessage(option:RepeatOption|null,language:string):string|null;
