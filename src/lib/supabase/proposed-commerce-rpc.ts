@@ -43,8 +43,9 @@ type ProposedCommerceRpcs = {
   vetit_my_support_cases: { args:Record<string,never>; returns:unknown };
   vetit_submit_support_case: { args:{p_client_request_id:string;p_topic:string;p_message:string}; returns:unknown };
   vetit_followup_support_case: { args:{p_case_id:string;p_expected_version:number;p_message:string}; returns:unknown };
+  vetit_staff_assign_support_case: { args:import('../support/intake.js').SupportAssignmentArgs; returns:unknown };
   vetit_staff_update_support_case: { args:import('../support/intake.js').StaffSupportArgs; returns:unknown };
-  vetit_admin_support_queue: { args:{p_after_at:string|null;p_after_id:string|null;p_view:'active'|'resolved'}; returns:unknown };
+  vetit_admin_support_queue: { args:{p_after_at:string|null;p_after_id:string|null;p_view:import('../support/intake.js').SupportQueueView}; returns:unknown };
   vetit_my_deletion_request_status: { args:Record<string,never>; returns:unknown };
   vetit_request_account_deletion: { args:{p_confirmation:string;p_previous_request_id:string|null}; returns:unknown };
   vetit_withdraw_account_deletion: { args:{p_request_id:string;p_confirmation:string}; returns:unknown };

@@ -47,15 +47,60 @@ export function normalizeSupportHistory(v,actor){
  if(new Set(rows.map(r=>r.caseId)).size!==rows.length||new Set(rows.map(r=>r.clientRequestId)).size!==rows.length)throw Error('Invalid history');
  return{state:'available',accountId:id(actor),rows};
 }
+export const SUPPORT_QUEUE_VIEWS=Object.freeze(['active','mine','unassigned','escalated','resolved']);
+export function normalizeSupportAssignment(v){
+ if(!v||!['unassigned','mine','other'].includes(v.ownership)||!Number.isInteger(v.version)||v.version<0||v.version>2147483647||v.version===0&&v.ownership!=='unassigned')throw Error('Invalid assignment');
+ return{version:v.version,ownership:v.ownership};
+}
+export const supportAssignmentLabel=a=>a.ownership==='mine'?'Assigned to you':a.ownership==='other'?'Assigned to another staff member':'Unassigned';
+export function supportAssignmentAction(assignment,status,ownCase,supervisor){
+ if(ownCase||assignment.version>=2147483647)return null;
+ if(assignment.ownership==='mine')return 'release';
+ if(assignment.ownership==='other')return supervisor?'supervisor_release':null;
+ return status==='resolved'?null:'claim';
+}
+const assignmentVersion=(raw,min=0,max=2147483647)=>{
+ if(typeof raw!=='string'||!/^(0|[1-9]\d{0,9})$/.test(raw)||Number(raw)<min||Number(raw)>max)throw Error('Invalid assignment version');
+ return Number(raw);
+};
+export async function reviewSupportAssignmentForm(request,auth,enabled,readBody,invoke){
+ const result=(status,state)=>({status,state});
+ if(!enabled||auth.state==='unavailable')return result(503,'unavailable');
+ if(auth.state!=='authenticated'||![true,'true'].includes(auth.user.app_metadata?.vetit_admin))return result(403,'restricted');
+ if(request.method!=='POST'||!isSameOriginMutation(request,{allowBearer:false}))return result(403,'restricted');
+ if(request.headers.get('content-type')?.split(';',1)[0]?.trim().toLowerCase()!=='application/x-www-form-urlencoded')return result(415,'invalid_request');
+ let args;
+ try{
+  if(new URL(request.url).searchParams.size)throw Error();
+  const body=new URLSearchParams(await readBody(request,8192));
+  if(body.size!==6||[...body.keys()].sort().join(',')!=='action,caseId,confirmed,expectedActor,expectedAssignmentVersion,reason'||body.get('confirmed')!=='yes')throw Error();
+  if(body.get('expectedActor')!==auth.user.id)return result(401,'restricted');
+  const action=body.get('action'),rawReason=body.get('reason');
+  if(!['claim','release','supervisor_release'].includes(action))throw Error();
+  if(action==='supervisor_release'&&![true,'true'].includes(auth.user.app_metadata?.vetit_support_supervisor))return result(403,'restricted');
+  if(action!=='supervisor_release'&&rawReason!=='')throw Error();
+  args={p_case_id:id(body.get('caseId')),p_expected_assignment_version:assignmentVersion(body.get('expectedAssignmentVersion'),0,2147483646),p_action:action,p_reason:action==='supervisor_release'?note(rawReason):null};
+ }catch{return result(400,'invalid_request');}
+ try{
+  const {data,error}=await invoke(args);
+  if(error)return result(503,'unavailable');
+  if(data?.state==='restricted')return result(403,'restricted');
+  if(data?.state==='not_found')return result(404,'not_found');
+  if(['stale','assigned','invalid_transition'].includes(data?.state))return result(409,data.state);
+  const a=normalizeSupportAssignment(data?.assignment);
+  if(data?.state!=='updated'||id(data.caseId)!==args.p_case_id||id(data.actorId)!==id(auth.user.id)||data.previousVersion!==args.p_expected_assignment_version||data.action!==args.p_action||a.version!==args.p_expected_assignment_version+1||a.ownership!==(args.p_action==='claim'?'mine':'unassigned'))throw Error();
+  return{...result(200,'updated'),caseId:args.p_case_id};
+ }catch{return result(503,'unavailable');}
+}
 export function normalizeSupportQueue(v){
  if(v?.state!=='available'||!Array.isArray(v.rows)||v.rows.length>25||typeof v.more!=='boolean'||v.more&&v.rows.length!==25)throw Error('Invalid queue');
- const rows=v.rows.map(r=>({caseId:id(r.caseId),accountId:id(r.accountId),topic:topic(r.topic),message:note(r.message),createdAt:timestamp(r.createdAt),...normalizeSupportProgress(r,true)}));
+ const rows=v.rows.map(r=>({caseId:id(r.caseId),accountId:id(r.accountId),topic:topic(r.topic),message:note(r.message),createdAt:timestamp(r.createdAt),assignment:normalizeSupportAssignment(r.assignment),...normalizeSupportProgress(r,true)}));
  if(new Set(rows.map(r=>r.caseId)).size!==rows.length)throw Error('Invalid queue');
  return{rows,more:v.more};
 }
 export function supportCursor(p){
  const view=p.get('view')??'active';
- if(!['active','resolved'].includes(view)||p.getAll('view').length>1)throw Error('Invalid view');
+ if(!SUPPORT_QUEUE_VIEWS.includes(view)||p.getAll('view').length>1)throw Error('Invalid view');
  const count=p.size-(p.has('view')?1:0);
  if(count===0)return{p_after_at:null,p_after_id:null,p_view:view};
  if(count!==2||p.getAll('afterAt').length!==1||p.getAll('afterId').length!==1)throw Error('Invalid cursor');
@@ -72,18 +117,18 @@ export async function reviewSupportForm(request,auth,enabled,readBody,invoke){
  try{
   if(new URL(request.url).searchParams.size)throw Error();
   const body=new URLSearchParams(await readBody(request,8192));
-  if(body.size!==6||[...body.keys()].sort().join(',')!=='caseId,confirmed,expectedActor,message,previousEventId,status'||body.get('confirmed')!=='yes')throw Error();
+  if(body.size!==7||[...body.keys()].sort().join(',')!=='assignmentVersion,caseId,confirmed,expectedActor,message,previousEventId,status'||body.get('confirmed')!=='yes')throw Error();
   if(body.get('expectedActor')!==auth.user.id)return result(401,'restricted');
   const status=body.get('status');if(!['acknowledged','escalated','resolved'].includes(status))throw Error();
-  args={p_case_id:id(body.get('caseId')),p_previous_event_id:body.get('previousEventId')===''?null:id(body.get('previousEventId')),p_status:status,p_message:note(body.get('message'))};
+  args={p_case_id:id(body.get('caseId')),p_previous_event_id:body.get('previousEventId')===''?null:id(body.get('previousEventId')),p_status:status,p_message:note(body.get('message')),p_assignment_version:assignmentVersion(body.get('assignmentVersion'),1)};
  }catch{return result(400,'invalid_request');}
  try{
   const {data,error}=await invoke(args);
   if(error)return result(503,'unavailable');
   if(data?.state==='restricted')return result(403,'restricted');
   if(data?.state==='not_found')return result(404,'not_found');
-  if(['stale','invalid_transition'].includes(data?.state))return result(409,data.state);
-  if(data?.state!=='updated'||id(data.caseId)!==args.p_case_id||(data.previousEventId===null?null:id(data.previousEventId))!==args.p_previous_event_id)throw Error();
+  if(['stale','invalid_transition','assignment_required','assigned_elsewhere'].includes(data?.state))return result(409,data.state);
+  if(data?.state!=='updated'||id(data.caseId)!==args.p_case_id||data.assignmentVersion!==args.p_assignment_version||(data.previousEventId===null?null:id(data.previousEventId))!==args.p_previous_event_id)throw Error();
   const progress=normalizeSupportProgress(data,true);
   if(progress.caseStatus!==args.p_status||progress.latestUpdate?.message!==args.p_message||progress.latestUpdate?.eventId===args.p_previous_event_id)throw Error();
   return {...result(200,'updated'),view:args.p_status==='resolved'?'resolved':'active'};

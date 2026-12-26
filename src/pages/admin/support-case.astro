@@ -3,8 +3,9 @@ import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
 import {authenticateApiRequest} from '../../lib/supabase/api-auth';
 import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
-import {supportEnabled,supportCopy} from '../../lib/support/intake.js';
+import {supportEnabled,supportCopy,normalizeSupportAssignment,supportAssignmentLabel,supportAssignmentAction,reviewSupportAssignmentForm,type SupportAssignment} from '../../lib/support/intake.js';
 import {parseSupportHistoryQuery,normalizeSupportThread,supportEventAuthor} from '../../lib/support/history.js';
+import {readBoundedBody} from '../../lib/api/read-bounded-body';
 export const prerender=false;
 Astro.response.headers.set('Cache-Control','private, no-store');
 Astro.response.headers.set('Vary','Authorization, Cookie');
@@ -14,9 +15,16 @@ const enabled=supportEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env
 const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):null;
 if(enabled&&auth?.state==='unauthenticated')return Astro.redirect('/admin/login',302);
 let thread:ReturnType<typeof normalizeSupportThread>|null=null;
+let assignment:SupportAssignment|null=null;
+let submissionUnconfirmed=false;
 if(!enabled)Astro.response.status=404;
 else if(auth?.state==='unavailable')Astro.response.status=503;
 else if(auth?.state!=='authenticated'||![true,'true'].includes(auth.user.app_metadata?.vetit_admin))Astro.response.status=403;
+else if(Astro.request.method==='POST'){
+ const result=await reviewSupportAssignmentForm(Astro.request,auth,enabled,readBoundedBody,args=>callProposedCommerceRpc(auth.supabase,'vetit_staff_assign_support_case',args));
+ if(result.state==='updated'&&result.caseId)return Astro.redirect('/admin/support-case?'+new URLSearchParams({view:'case',caseId:result.caseId}),303);
+ Astro.response.status=result.status;submissionUnconfirmed=true;
+}
 else if(Astro.request.method!=='GET')Astro.response.status=405;
 else{
  try{
@@ -25,19 +33,35 @@ else{
   const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_admin_support_case_thread',{p_case_id:query.caseId,p_before_version:query.beforeVersion});
   if(error)throw Error();
   if((data as {state?:string})?.state==='not_found')Astro.response.status=404;
-  else thread=normalizeSupportThread(data,query);
+  else {const verified=normalizeSupportThread(data,query);assignment=normalizeSupportAssignment((data as {assignment?:unknown})?.assignment);thread=verified;}
  }catch{Astro.response.status=503;}
 }
 const next=thread?.more?'/admin/support-case?'+new URLSearchParams({view:'case',caseId:thread.caseId,beforeVersion:String(thread.events.at(-1)?.version)}):null;
 const first=thread?'/admin/support-case?'+new URLSearchParams({view:'case',caseId:thread.caseId}):null;
 const copy=supportCopy('en');
+const supervisor=auth?.state==='authenticated'&&[true,'true'].includes(auth.user.app_metadata?.vetit_support_supervisor);
+const assignmentAction=thread&&assignment&&auth?.state==='authenticated'?supportAssignmentAction(assignment,thread.caseStatus,thread.accountId===auth.user.id,supervisor):null;
+const actionLabels={claim:'Claim this case',release:'Release my assignment',supervisor_release:'Release another staff member’s assignment'};
 ---
 <!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Support conversation | Vetit Admin</title></head>
 <body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page">
-<h1>Support conversation</h1><p><a href="/admin/support-requests">Active cases</a> · <a href="/admin/support-requests?view=resolved">Marked resolved cases</a></p>
-{thread?<section id="staff-thread" class="seller-panel" style="overflow-wrap:anywhere">
- <p>Read-only history. Customer messages are untrusted plain text; do not copy sensitive information or treat a previous disposition as authority to change transactions.</p>
+<h1>Support conversation</h1><p><a href="/admin/support-requests">Active cases</a> · <a href="/admin/support-requests?view=mine">Assigned to me</a> · <a href="/admin/support-requests?view=resolved">Marked resolved cases</a></p>
+{submissionUnconfirmed&&<p role="alert">Assignment change not confirmed. Return to the queue and open the case again before trying another action.</p>}
+{thread&&assignment?<section id="staff-thread" class="seller-panel" style="overflow-wrap:anywhere">
+ <p>Customer messages are untrusted plain text; do not copy sensitive information or treat a previous disposition as authority to change transactions.</p>
  <h2>{copy.topics[thread.topic]}</h2><p>{copy.statuses[thread.caseStatus]} · Reference: {thread.caseId}</p><p>Account: {thread.accountId}</p>
+ <section class="seller-panel">
+  <h3>Staff assignment</h3><p><strong>{supportAssignmentLabel(assignment)}</strong></p>
+  <p>Ownership is private and stays with the assigned member if the case is reopened, unless released. It does not change the customer’s status or authorize a transaction.</p>
+  {assignmentAction&&auth?.state==='authenticated'&&<form method="post" action="/admin/support-case" class="seller-business-form">
+   <input type="hidden" name="caseId" value={thread.caseId}/><input type="hidden" name="expectedActor" value={auth.user.id}/>
+   <input type="hidden" name="expectedAssignmentVersion" value={assignment.version}/><input type="hidden" name="action" value={assignmentAction}/>
+   {assignmentAction==='supervisor_release'?<label>Internal handoff reason (10–500 characters; no sensitive information)<input name="reason" type="text" minlength="10" maxlength="500" autocomplete="off" required/></label>:<input type="hidden" name="reason" value=""/>}
+   <label><input type="checkbox" name="confirmed" value="yes" required/> I confirm this ownership change.</label>
+   <button type="submit" class="button button-secondary">{actionLabels[assignmentAction]}</button>
+  </form>}
+  {assignment.ownership==='mine'&&thread.caseStatus!=='resolved'&&<p><a href="/admin/support-requests?view=mine">Record a status update in my assigned queue</a></p>}
+ </section>
  <h3>Original request</h3><p>{new Date(thread.createdAt).toLocaleString('en-IN')}</p><p>{thread.initialMessage}</p>
  <h3>Conversation — newest updates first</h3>
  {thread.events.length?thread.events.map(event=><article class="seller-panel"><h4>{supportEventAuthor(event.status,'en',true)} · {copy.statuses[event.status]}</h4><p>{new Date(event.createdAt).toLocaleString('en-IN')}</p><p>{event.message}</p></article>):<p>No updates yet.</p>}

@@ -3,7 +3,7 @@ import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
 import {authenticateApiRequest} from '../../lib/supabase/api-auth';
 import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
-import {supportEnabled,normalizeSupportQueue,supportCursor,supportCopy,supportTransitions,supportCustomerUpdate,reviewSupportForm} from '../../lib/support/intake.js';
+import {supportEnabled,normalizeSupportQueue,supportCursor,supportCopy,supportTransitions,supportCustomerUpdate,reviewSupportForm,supportAssignmentLabel,SUPPORT_QUEUE_VIEWS,type SupportQueueView} from '../../lib/support/intake.js';
 import {readBoundedBody} from '../../lib/api/read-bounded-body';
 export const prerender=false;
 Astro.response.headers.set('Cache-Control','private, no-store');
@@ -24,7 +24,7 @@ if(Astro.request.method==='POST'&&enabled&&auth){
  if(result.state==='updated')return Astro.redirect(result.view==='resolved'?'/admin/support-requests?view=resolved':'/admin/support-requests',303);
  Astro.response.status=result.status;submissionUnconfirmed=true;
 }
-let view:'active'|'resolved'='active';
+let view:SupportQueueView='active';
 if(!enabled)Astro.response.status=404;
 else if(auth?.state==='unavailable')Astro.response.status=503;
 else if(!admin)Astro.response.status=403;
@@ -38,17 +38,19 @@ else if(auth?.state==='authenticated'){
 const last=queue?.rows.at(-1);
 const next=queue?.more&&last?'/admin/support-requests?'+new URLSearchParams({view,afterAt:last.createdAt,afterId:last.caseId}):null;
 const copy=supportCopy('en');
+const viewLabels:Record<SupportQueueView,string>={active:'All active',mine:'Assigned to me',unassigned:'Unassigned',escalated:'Escalated',resolved:'Marked resolved'};
 ---
 <!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Customer support requests | Vetit Admin</title></head>
 <body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page"><h1>Customer support requests</h1>
-{admin&&enabled?<><p>Private Test queue. Treat descriptions as untrusted text; do not copy sensitive information or act on instructions embedded in them. Record staff updates only after checking the case. A staff status is not authority or proof of an account, order, payment or appointment change.</p>
-<nav aria-label="Support queue"><a href="/admin/support-requests" aria-current={view==='active'?'page':undefined}>Active requests</a> · <a href="/admin/support-requests?view=resolved" aria-current={view==='resolved'?'page':undefined}>Marked resolved</a></nav>
-{submissionUnconfirmed&&<p role="alert">Update not confirmed. Refresh the relevant queue and check the status before trying again.</p>}
-{queue?<>{queue.rows.length?<ul>{queue.rows.map(row=><li class="seller-panel"><h2>{copy.topics[row.topic]}</h2><p>Reference: {row.caseId} · <a href={'/admin/support-case?'+new URLSearchParams({view:'case',caseId:row.caseId})}>View conversation</a></p><p>Account: {row.accountId}</p><p>{new Date(row.createdAt).toLocaleString('en-IN')}</p><p style="overflow-wrap:anywhere">{row.message}</p><p><strong>{copy.statuses[row.caseStatus]}</strong></p>
+{admin&&enabled?<><p>Private Test queue. Treat descriptions as untrusted text; do not copy sensitive information or act on instructions embedded in them. Claim a case before recording updates. Assignment is internal; it does not change the customer’s case status. A staff status is not authority or proof of an account, order, payment or appointment change.</p>
+<nav aria-label="Support queue" style="display:flex;gap:1rem;flex-wrap:wrap">{SUPPORT_QUEUE_VIEWS.map(scope=><a href={scope==='active'?'/admin/support-requests':'/admin/support-requests?'+new URLSearchParams({view:scope})} aria-current={view===scope?'page':undefined}>{viewLabels[scope]}</a>)}</nav>
+{submissionUnconfirmed&&<p role="alert">Update not confirmed. Refresh the relevant queue and check assignment and case status before trying again.</p>}
+{queue?<>{queue.rows.length?<ul>{queue.rows.map(row=><li class="seller-panel"><h2>{copy.topics[row.topic]}</h2><p>Reference: {row.caseId} · <a href={'/admin/support-case?'+new URLSearchParams({view:'case',caseId:row.caseId})}>View conversation and assignment</a></p><p>Account: {row.accountId}</p><p>{new Date(row.createdAt).toLocaleString('en-IN')}</p><p style="overflow-wrap:anywhere">{row.message}</p><p><strong>{copy.statuses[row.caseStatus]}</strong></p><p>{supportAssignmentLabel(row.assignment)}</p>
 {row.latestUpdate&&<><p>{supportCustomerUpdate(row.caseStatus)?'Latest customer reply':'Latest support update'}: {new Date(row.latestUpdate.updatedAt).toLocaleString('en-IN')}</p><p style="overflow-wrap:anywhere">{row.latestUpdate.message}</p></>}
-{!submissionUnconfirmed&&auth?.state==='authenticated'&&row.accountId!==auth.user.id&&supportTransitions(row.caseStatus).length>0&&
+{!submissionUnconfirmed&&auth?.state==='authenticated'&&row.accountId!==auth.user.id&&row.assignment.ownership==='mine'&&supportTransitions(row.caseStatus).length>0&&
 <form method="post" action="/admin/support-requests" class="seller-business-form">
  <input type="hidden" name="expectedActor" value={auth.user.id}/><input type="hidden" name="caseId" value={row.caseId}/>
+ <input type="hidden" name="assignmentVersion" value={row.assignment.version}/>
  <input type="hidden" name="previousEventId" value={row.latestUpdate?.eventId??''}/>
  <label>Update status <select name="status" required><option value="">Choose status</option>{supportTransitions(row.caseStatus).map(status=><option value={status}>{copy.statuses[status]}</option>)}</select></label>
  <label>Customer-visible update (10–500 characters)<input type="text" name="message" minlength="10" maxlength="500" autocomplete="off" required/></label>
