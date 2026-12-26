@@ -1,0 +1,17 @@
+type Auth=any;
+type RpcReply={data:unknown;error:unknown};
+export type PolicyScope={variantId:string;listingId:string;businessId:string;categoryId:string;categorySlug:string;title:string;sku:string;marketCode:'IN';currencyCode:'INR'};
+export type PolicyTerms={classification:string;changeMind:string;windowDays:number|null;automationEnabled:boolean;autoLimitMinor:number|null;policyReference:string};
+export type PolicyDraft={variant_id:string;revision_id:string;revision_no:number;scope:PolicyScope;classification:string;change_mind:string;window_days:number|null;automation_enabled:boolean;auto_limit_minor:number|null;policy_reference:string;author_id:string;recorded_at:string};
+export type PolicyReview={revision_id:string;reviewer_id:string;decision:'approved_candidate'|'rejected_candidate';review_reference:string;recorded_at:string};
+export type PolicyWorkspace={state:'available';scope:PolicyScope;scopeToken:string;latest:PolicyDraft|null;review:PolicyReview|null;draftCurrent:boolean;candidateCurrent:boolean};
+export type PolicyReadArgs={p_variant_id:string};
+type CommonArgs={p_variant_id:string;p_scope_token:string;p_expected_actor:string};
+export type PolicySaveArgs=CommonArgs&{p_expected_revision:string|null;p_request_id:string;p_classification:string;p_change_mind:string;p_window_days:number|null;p_automation_enabled:boolean;p_auto_limit_minor:number|null;p_policy_reference:string};
+export type PolicyReviewArgs=CommonArgs&{p_revision_id:string;p_decision:string;p_review_reference:string};
+export function returnPolicyRegistryEnabled(origin:unknown,flag:unknown):boolean;
+export function isReturnPolicyAdmin(auth:Auth):boolean;
+export function validPolicyUuid(v:unknown):v is string;
+export function validatePolicyTerms(v:PolicyTerms,categorySlug:unknown):PolicyTerms;
+export function normalizeReturnPolicyWorkspace(data:unknown,variantId:string):PolicyWorkspace|null;
+export function submitReturnPolicyForm(request:Request,auth:Auth,enabled:boolean,readBody:(request:Request,max:number)=>Promise<string>,read:(args:PolicyReadArgs)=>Promise<RpcReply>,save:(args:PolicySaveArgs)=>Promise<RpcReply>,review:(args:PolicyReviewArgs)=>Promise<RpcReply>):Promise<{status:number;state:string;variantId:string|null}>;

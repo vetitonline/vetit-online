@@ -1,0 +1,80 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {randomUUID} from 'node:crypto';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
+import {readBoundedBody} from '../../lib/api/read-bounded-body';
+import {returnPolicyRegistryEnabled,isReturnPolicyAdmin,validPolicyUuid,normalizeReturnPolicyWorkspace,submitReturnPolicyForm,type PolicyWorkspace} from '../../lib/commerce/product-return-policy.js';
+import {returnCategorySignal} from '../../lib/commerce/return-policy-screening.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=returnPolicyRegistryEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_POLICY_REGISTRY);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+if(enabled&&auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
+const admin=isReturnPolicyAdmin(auth);
+let page:PolicyWorkspace|null=null,problem='';
+let variantId=Astro.url.searchParams.get('variant')??'';
+if(!enabled)Astro.response.status=404;
+else if(auth.state==='unavailable')Astro.response.status=503;
+else if(!admin)Astro.response.status=403;
+else if(auth.state==='authenticated'){
+ const read=(args:{p_variant_id:string})=>callProposedCommerceRpc(auth.supabase,'vetit_return_policy_workspace',args);
+ if(Astro.request.method==='POST'){
+  const result=await submitReturnPolicyForm(Astro.request,auth,enabled,readBoundedBody,read,
+   args=>callProposedCommerceRpc(auth.supabase,'vetit_save_return_policy_draft',args),
+   args=>callProposedCommerceRpc(auth.supabase,'vetit_review_return_policy',args));
+  variantId=result.variantId??'';
+  if(result.status===303)return Astro.redirect('/admin/return-policies?variant='+encodeURIComponent(variantId),303);
+  Astro.response.status=result.status;
+  problem=result.state==='conflict'?'The catalogue or policy revision changed. Review the current record before submitting again.':result.state==='uncertain'?'The save could not be confirmed. Load the current record before retrying.':'The policy action was not accepted.';
+ }else if(Astro.request.method!=='GET'){Astro.response.status=405;problem='Method not allowed.';}
+ else if(variantId){
+  if(!validPolicyUuid(variantId)||Astro.url.searchParams.getAll('variant').length!==1){Astro.response.status=400;problem='Enter an exact product variant ID.';}
+  else try{
+   const {data,error}=await read({p_variant_id:variantId});if(error)throw Error();
+   page=normalizeReturnPolicyWorkspace(data,variantId);
+   if(!page){Astro.response.status=404;problem='Product variant not found.';}
+  }catch{Astro.response.status=503;problem='Policy workspace unavailable. No policy was changed.';}
+ }
+}
+const latest=page?.latest;
+const ordinary=returnCategorySignal(page?.scope.categorySlug)==='ordinary_candidate';
+const labels={ordinary_nonregulated:'Ordinary non-regulated',sealed_consumable:'Sealed food, feed or consumable',sensitive_health:'Health, hygiene or sensitive',restricted:'Restricted or specialist handling',unclassified:'Unclassified'};
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Product return policies | Vetit Admin</title></head><body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page">
+<h1>Product return policies — India</h1>
+{enabled&&admin&&auth.state==='authenticated'?<>
+<p><a href="/admin">Marketplace controls</a> · <a href="/admin/return-requests">Item return requests</a></p>
+<p><strong>Policy planning only.</strong> No terms are published and no refund, claim rejection, collection or stock action is authorised by this workspace. Product-problem claims always retain the support route.</p>
+<form method="get" action="/admin/return-policies" class="seller-form"><label>Exact product variant ID <input name="variant" type="text" value={variantId.slice(0,36)} maxlength="36" required/></label><button class="button button-secondary" type="submit">Load variant</button></form>
+{problem&&<p role="alert">{problem}</p>}
+{page&&<>
+<section class="seller-panel"><h2>{page.scope.title}</h2><dl><dt>Seller SKU</dt><dd>{page.scope.sku}</dd><dt>Category</dt><dd>{page.scope.categorySlug}</dd><dt>Listing</dt><dd>{page.scope.listingId}</dd><dt>Seller business</dt><dd>{page.scope.businessId}</dd></dl>
+<p>{ordinary?'Potential ordinary category. Exact product review remains required.':'Routine automated refund candidates are disabled for this category.'}</p>
+{latest?<><h3>Latest policy revision {latest.revision_no}</h3>
+<p>{page.candidateCurrent?'Reviewed candidate — not published':!page.draftCurrent?'Catalogue changed — new review required':page.review?.decision==='rejected_candidate'?'Rejected candidate':'Awaiting independent review'}</p>
+<dl><dt>Revision ID</dt><dd>{latest.revision_id}</dd><dt>Classification</dt><dd>{latest.classification}</dd><dt>Change-of-mind handling</dt><dd>{latest.change_mind}</dd><dt>Window</dt><dd>{latest.window_days===null?'Not specified':latest.window_days+' days'}</dd><dt>Routine change-of-mind automation candidate</dt><dd>{latest.automation_enabled?'Proposed; maximum '+latest.auto_limit_minor+' paise':'Disabled'}</dd><dt>Policy document reference</dt><dd>{latest.policy_reference}</dd>{page.review&&<><dt>Qualified review reference</dt><dd>{page.review.review_reference}</dd></>}</dl>
+</>:<p>No policy recorded. Use support review until approved terms are available.</p>}
+</section>
+{latest&&page.draftCurrent&&!page.review&&latest.author_id!==auth.user.id&&<section class="seller-panel"><h2>Independent candidate review</h2><form method="post" action="/admin/return-policies" class="seller-form">
+<input type="hidden" name="action" value="review"/><input type="hidden" name="variantId" value={page.scope.variantId}/><input type="hidden" name="scopeToken" value={page.scopeToken}/><input type="hidden" name="expectedRevision" value={latest.revision_id}/><input type="hidden" name="expectedActor" value={auth.user.id}/>
+<label>Decision<select name="decision" required><option value="">Select decision</option><option value="approved_candidate">Approve candidate for future release review</option><option value="rejected_candidate">Reject candidate</option></select></label>
+<label>Qualified policy review document reference<input name="reviewReference" required maxlength="64" pattern="[A-Z0-9][A-Z0-9._-]{2,63}"/></label><label><input type="checkbox" name="confirmed" value="yes" required/>I reviewed this exact variant, evidence and terms. This does not publish or activate the policy.</label><button class="button" type="submit">Record review</button></form></section>}
+{latest&&page.draftCurrent&&!page.review&&latest.author_id===auth.user.id&&<p>A different authorised administrator must record the review.</p>}
+<section class="seller-panel"><h2>Save a new policy candidate</h2><form method="post" action="/admin/return-policies" class="seller-form">
+<input type="hidden" name="action" value="draft"/><input type="hidden" name="variantId" value={page.scope.variantId}/><input type="hidden" name="scopeToken" value={page.scopeToken}/><input type="hidden" name="expectedRevision" value={latest?.revision_id??''}/><input type="hidden" name="expectedActor" value={auth.user.id}/><input type="hidden" name="requestId" value={randomUUID()}/>
+<label>Product classification<select name="classification" required>{Object.entries(labels).reverse().map(([value,label])=><option value={value}>{label}</option>)}</select></label>
+<label>Change-of-mind handling<select name="changeMind" required><option value="support_review">Support / specialist review</option><option value="sealed_only">Sealed-only, subject to review</option>{ordinary&&<option value="window">Explicit return window</option>}</select></label>
+<label>Proposed days from delivery (leave blank for support review)<input type="number" min="1" max="365" step="1" name="windowDays"/></label>
+<label>Routine change-of-mind refund candidate<select name="automationEnabled"><option value="no">Disabled</option>{ordinary&&<option value="yes">Proposed — requires independent review</option>}</select></label>
+<label>Proposed maximum merchandise refund, in paise (blank when disabled)<input name="autoLimitMinor" inputmode="numeric" pattern="[1-9][0-9]{0,15}"/></label>
+<label>Policy document version reference<input name="policyReference" required maxlength="64" pattern="[A-Z0-9][A-Z0-9._-]{2,63}"/></label>
+<label><input type="checkbox" name="confirmed" value="yes" required/>Save this exact variant as a new unpublished candidate.</label>
+<button class="button" type="submit">Save policy candidate</button></form></section>
+</>}
+</>:<p>{!enabled?'This Test-only workspace is disabled.':auth.state==='unavailable'?'Administration is temporarily unavailable.':'Administrator access required.'}</p>}
+</main></div></body></html>

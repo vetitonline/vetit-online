@@ -1,0 +1,70 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {returnPolicyRegistryEnabled,isReturnPolicyAdmin,validatePolicyTerms,normalizeReturnPolicyWorkspace,submitReturnPolicyForm} from '../src/lib/commerce/product-return-policy.js';
+import {TEST_SUPABASE_ORIGIN} from '../src/lib/supabase/test-endpoints.js';
+const actor='10000000-0000-4000-8000-000000000001',variant='10000000-0000-4000-8000-000000000002',revision='10000000-0000-4000-8000-000000000003',reviewer='10000000-0000-4000-8000-000000000004';
+const scope={variantId:variant,listingId:'10000000-0000-4000-8000-000000000005',businessId:actor,categoryId:'10000000-0000-4000-8000-000000000006',categorySlug:'pet-toys',title:'Toy',sku:'TOY-1',marketCode:'IN',currencyCode:'INR'};
+const scopeToken='e'.repeat(64);
+const auth={state:'authenticated',user:{id:actor,app_metadata:{vetit_admin:true}}};
+const empty={state:'available',scope,scopeToken,latest:null,review:null,draftCurrent:false,candidateCurrent:false};
+const terms={classification:'ordinary_nonregulated',changeMind:'window',windowDays:10,automationEnabled:true,autoLimitMinor:1000,policyReference:'TEST-DOCUMENT'};
+const draft={variant_id:variant,revision_id:revision,revision_no:1,scope,classification:terms.classification,change_mind:terms.changeMind,window_days:terms.windowDays,automation_enabled:terms.automationEnabled,auto_limit_minor:terms.autoLimitMinor,policy_reference:terms.policyReference,author_id:actor};
+const saved={...empty,latest:draft,draftCurrent:true};
+const fields={action:'draft',variantId:variant,scopeToken,expectedRevision:'',requestId:revision,expectedActor:actor,confirmed:'yes',classification:terms.classification,changeMind:terms.changeMind,windowDays:String(terms.windowDays),automationEnabled:'yes',autoLimitMinor:String(terms.autoLimitMinor),policyReference:terms.policyReference};
+const request=(fields,origin='https://vetit.example')=>new Request('https://vetit.example/admin/return-policies',{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields)});
+const reply=data=>({data,error:null});
+const readBody=r=>r.text();
+test('registry requires the exact Test origin and trusted non-anonymous staff',()=>{
+ assert.equal(returnPolicyRegistryEnabled(TEST_SUPABASE_ORIGIN,'true'),true);
+ for(const flag of [true,'false',undefined])assert.equal(returnPolicyRegistryEnabled(TEST_SUPABASE_ORIGIN,flag),false);
+ assert.equal(returnPolicyRegistryEnabled(TEST_SUPABASE_ORIGIN+'/','true'),false);
+ assert.equal(isReturnPolicyAdmin({...auth,user:{...auth.user,is_anonymous:true}}),false);
+ assert.equal(isReturnPolicyAdmin({state:'authenticated',user:{id:actor,user_metadata:{vetit_admin:true}}}),false);
+});
+test('no automatic route for unknown, consumable or sensitive categories or classes',()=>{
+ assert.equal(validatePolicyTerms(terms,'pet-toys'),terms);
+ for(const slug of ['pet-health','dog-food','unknown','PET-TOYS',null])assert.throws(()=>validatePolicyTerms(terms,slug));
+ for(const classification of ['sealed_consumable','sensitive_health','restricted','unclassified'])assert.throws(()=>validatePolicyTerms({...terms,classification},'pet-toys'));
+ for(const mutant of [{windowDays:null},{windowDays:0},{autoLimitMinor:null},{autoLimitMinor:0},{autoLimitMinor:1.1},{autoLimitMinor:2**53},{automationEnabled:false},{policyReference:''}])assert.throws(()=>validatePolicyTerms({...terms,...mutant},'pet-toys'));
+ assert.doesNotThrow(()=>validatePolicyTerms({classification:'sensitive_health',changeMind:'support_review',windowDays:null,automationEnabled:false,autoLimitMinor:null,policyReference:'TEST-SAFE'},'pet-health'));
+});
+test('workspace fails closed on mismatched scope, invalid review or fabricated current approval',()=>{
+ assert.equal(normalizeReturnPolicyWorkspace(empty,variant),empty);
+ assert.equal(normalizeReturnPolicyWorkspace(saved,variant),saved);
+ for(const v of [{...empty,scope:{...scope,variantId:actor}},{...saved,candidateCurrent:true},{...saved,review:{revision_id:revision,reviewer_id:actor,decision:'approved_candidate',review_reference:'TEST-REVIEW'}}])assert.throws(()=>normalizeReturnPolicyWorkspace(v,variant));
+ assert.throws(()=>normalizeReturnPolicyWorkspace({...saved,latest:{...draft,auto_limit_minor:0}},variant));
+});
+test('draft form validates exact scope, actor, amount, CSRF and confirms durable receipt',async()=>{
+ let writes=0,reads=0;
+ const read=async()=>reply(++reads===1?empty:saved);
+ const save=async args=>{writes++;assert.equal(args.p_request_id,revision);assert.equal(args.p_auto_limit_minor,1000);return reply({state:'saved',revisionId:revision});};
+ const review=()=>assert.fail('unexpected review');
+ assert.equal((await submitReturnPolicyForm(request(fields),auth,true,readBody,read,save,review)).status,303);
+ assert.equal(writes,1);
+ for(const [f,origin] of [[{...fields,expectedActor:reviewer},undefined],[fields,'https://evil.example'],[{...fields,autoLimitMinor:'1.5'},undefined],[{...fields,unexpected:'yes'},undefined],[{...fields,confirmed:'no'},undefined]])assert.ok((await submitReturnPolicyForm(request(f,origin),auth,true,readBody,read,save,review)).status>=400);
+ assert.equal(writes,1);
+ const stale=await submitReturnPolicyForm(request(fields),auth,true,readBody,async()=>reply({...empty,scopeToken:'f'.repeat(64)}),save,review);
+ assert.equal(stale.status,409);
+ const wrong=await submitReturnPolicyForm(request(fields),auth,true,readBody,async()=>reply(empty),save,review);
+ assert.equal(wrong.state,'uncertain');
+});
+test('a separate reviewer must approve a current revision; no payment or publication call',async()=>{
+ const reviewAuth={...auth,user:{...auth.user,id:reviewer}},reviewFields={action:'review',variantId:variant,scopeToken,expectedRevision:revision,expectedActor:reviewer,confirmed:'yes',decision:'approved_candidate',reviewReference:'TEST-REVIEW'};
+ let reads=0,reviewCalls=0;
+ const approved={...saved,review:{revision_id:revision,reviewer_id:reviewer,decision:'approved_candidate',review_reference:'TEST-REVIEW'},candidateCurrent:true};
+ const read=async()=>reply(++reads===1?saved:approved);
+ const call=async args=>{reviewCalls++;assert.equal(args.p_revision_id,revision);return reply({state:'reviewed',revisionId:revision});};
+ const noSave=()=>assert.fail('unexpected draft');
+ assert.equal((await submitReturnPolicyForm(request(reviewFields),reviewAuth,true,readBody,read,noSave,call)).status,303);
+ assert.equal((await submitReturnPolicyForm(request({...reviewFields,expectedActor:actor}),auth,true,readBody,async()=>reply(saved),noSave,call)).status,409);
+ assert.equal(reviewCalls,1);
+});
+test('SQL allowlist mirrors shared ordinary category, no financial or stock mutation',()=>{
+ const sql=readFileSync(new URL('../supabase/test-project/product-return-policies.proposal.sql',import.meta.url),'utf8');
+ const js=readFileSync(new URL('../src/lib/commerce/return-policy-screening.js',import.meta.url),'utf8');
+ assert.equal(sql.match(/s in \(([^)]+)\)/)[1],js.match(/ordinary_candidate:\[([^\]]+)\]/)[1]);
+ assert.match(sql,/Disposable loopback marketplace database required/);
+ assert.doesNotMatch(sql,/(insert into|update|delete from) public\.(payments|orders|order_items|inventory_movements|product_variants)/i);
+ assert.doesNotMatch(sql,/grant (?:[^;]*,)?(?:update|delete) on vetit_return_policy/i);
+});
