@@ -604,7 +604,7 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     const order='d2000000-0000-4000-8000-000000000001',foreign='d2000000-0000-4000-8000-000000000002';
     const item='d3000000-0000-4000-8000-000000000001',bad='d3000000-0000-4000-8000-000000000002',foreignItem='d3000000-0000-4000-8000-000000000003';
     const delivered='d4000000-0000-4000-8000-000000000001',packed='d4000000-0000-4000-8000-000000000002',foreignParcel='d4000000-0000-4000-8000-000000000003';
-    await sql(`
+    await sql(`begin;
       insert into public.orders(id,customer_profile_id,market_code,order_status,currency_code,subtotal_minor,total_minor,delivery_address_snapshot) values
        ('${order}','${alice}','IN','processing','INR',4000,4000,'{"address":"PRIVATE_RETURN_ADDRESS"}'),
        ('${foreign}','${bob}','IN','fulfilled','INR',1000,1000,'{"address":"PRIVATE_FOREIGN_ADDRESS"}');
@@ -618,6 +618,7 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
        ('${foreignParcel}','${foreign}','${business}','delivered',now()-interval '2 days',now()-interval '1 day');
       insert into public.fulfilment_items(fulfilment_id,order_item_id,quantity_shipped) values
        ('${delivered}','${item}',2),('${packed}','${item}',1),('${foreignParcel}','${bad}',1),('${foreignParcel}','${foreignItem}',1);
+      commit;
     `);
     const rpc=async(actor,fn,args,claims={})=>JSON.parse(await sql(`set role authenticated; set request.jwt.claim.sub='${actor}';set request.jwt.claims='${JSON.stringify(claims)}';select public.${fn}(${args});`));
     const administrator={app_metadata:{vetit_admin:true}},fake={user_metadata:{vetit_admin:true}};
