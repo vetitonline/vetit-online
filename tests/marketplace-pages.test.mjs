@@ -203,8 +203,14 @@ test('actual checkout exposes sign-in state without raw server error disclosure'
 test('actual web return decision displays next steps, not another submit or private policy evidence',async()=>{
  const item='10000000-0000-4000-8000-000000000025',requestId='10000000-0000-4000-8000-000000000026';
  const line={id:item,business_id:id,listing_id:'10000000-0000-4000-8000-000000000027',product_variant_id:'10000000-0000-4000-8000-000000000028',title_snapshot:'Animal bedding',quantity:2,unit_price_minor:6275,currency_code:'INR'};
- for(const [outcome,reason,pattern] of [['arrange_return','policy_eligible',/Approved to arrange your return.*refund has not been approved/],['declined','policy_ineligible',/Return request declined.*customer support/]]){
-  const request={requestId,orderId:id,orderItemId:item,quantity:2,reason:'damaged',requestedAt:'2026-12-26T10:00:00Z',review:{disposition:'refer_for_return_validation',reviewedAt:'2026-12-26T10:10:00Z'},decision:{outcome,reason,decidedAt:'2026-12-26T10:20:00Z',decisionActor:'PRIVATE_ACTOR'},decisionPolicyReference:'PRIVATE_POLICY'};
+ const approvedProgress={method:'dropoff_instructions',recordedAt:'2026-12-26T10:30:00Z'};
+ for(const [outcome,reason,pattern,progress={}] of [
+  ['arrange_return','policy_eligible',/Approved to arrange your return.*refund has not been approved/],
+  ['declined','policy_ineligible',/Return request declined.*customer support/],
+  ['arrange_return','policy_eligible',/recorded issuing return drop-off instructions/,{arrangement:approvedProgress,instructionReference:'PRIVATE_POLICY'}],
+  ['arrange_return','policy_eligible',/recorded as received and inspected.*refund has not been approved/,{arrangement:approvedProgress,inspection:{quantityReceived:2,recordedAt:'2026-12-26T10:40:00Z'},inspectionReference:'PRIVATE_POLICY'}]
+ ]){
+  const request={requestId,orderId:id,orderItemId:item,quantity:2,reason:'damaged',requestedAt:'2026-12-26T10:00:00Z',review:{disposition:'refer_for_return_validation',reviewedAt:'2026-12-26T10:10:00Z'},decision:{outcome,reason,decidedAt:'2026-12-26T10:20:00Z',decisionActor:'PRIVATE_ACTOR'},decisionPolicyReference:'PRIVATE_POLICY',...progress};
   const detail={apiVersion:1,state:'available',order,items:[line],fulfilments:[],truncated:false,returns:{state:'available',orderId:id,rows:[{orderItemId:item,recordedDeliveredQuantity:2,request}]}};
   const page=await mount('src/pages/orders.astro',orderDependencies(async()=>Response.json(detail)),'?orderId='+id);
   const content=page.elements.get('orders-content');

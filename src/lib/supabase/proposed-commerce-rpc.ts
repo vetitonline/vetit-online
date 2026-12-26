@@ -16,6 +16,7 @@ type ProposedCommerceRpcs = {
   vetit_set_favourite:{args:{p_command:import("../buyer/favourites.js").FavouriteCommand};returns:unknown};
   vetit_buyer_return_intakes:{args:import('../buyer/return-intake.js').ReturnReadArgs;returns:unknown};
   vetit_request_item_return:{args:import('../buyer/return-intake.js').ReturnWriteArgs;returns:unknown};
+  vetit_record_return_progress:{args:import('../buyer/return-intake.js').ReturnProgressArgs;returns:unknown};
   vetit_decide_item_return:{args:import('../buyer/return-intake.js').ReturnDecisionArgs;returns:unknown};
   vetit_review_item_return:{args:import('../buyer/return-intake.js').ReturnReviewArgs;returns:unknown};
   vetit_return_intake_queue:{args:import('../buyer/return-intake.js').ReturnCursor;returns:unknown};

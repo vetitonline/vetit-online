@@ -53,6 +53,7 @@ on:
       - 'mobile/src/NativeReturnIntake.tsx'
       - 'supabase/test-project/customer-item-return-intake.proposal.sql'
       - 'supabase/test-project/customer-return-decision.proposal.sql'
+      - 'supabase/test-project/customer-return-progress.proposal.sql'
       - 'tests/customer-return-intake.test.mjs'
       - 'src/lib/community/**'
       - 'src/pages/community.astro'

@@ -162,3 +162,61 @@ test('native return receipt uses refreshed server decision instead of older loca
  props.row={...row,request:{...decided,quantity:1}};ui.render();
  assert.match(ui.text(),/Approved to arrange your return/);assert.doesNotMatch(ui.text(),/Request received. Awaiting review/);ui.unmount();
 });
+
+const arrangement={method:'collection_instructions',recordedAt:'2026-12-26T10:30:00.123456Z'};
+const inspection={quantityReceived:2,recordedAt:'2026-12-26T10:40:00.123456Z'};
+const arranged={...decided,arrangement},inspected={...arranged,inspection};
+const arrangementAudit={decisionPolicyReference:'INDIA-V1',instructionReference:'EVIDENCE-INSTRUCTIONS-1'};
+const inspectionAudit={inspectionReference:'EVIDENCE-INSPECTION-1',inspectionDisposition:'do_not_restock',inspectionPolicyReference:'INSPECTION-V1'};
+test('return progress gate requires all exact Test flags; buyer projection validates sequence and strips private evidence',async()=>{
+ assert.equal(R.allowTestReturnProgress(TEST_SUPABASE_ORIGIN,'true','true','true'),true);
+ for(const args of [[origin,'true','true','true'],[TEST_SUPABASE_ORIGIN,'false','true','true'],[TEST_SUPABASE_ORIGIN,'true','false','true'],[TEST_SUPABASE_ORIGIN,'true','true',undefined]])assert.equal(R.allowTestReturnProgress(...args),false);
+ const privateReceipt={...inspected,...arrangementAudit,...inspectionAudit,inspection:{...inspection,staffActor:'PRIVATE_STAFF',disposition:'do_not_restock'}};
+ assert.deepEqual(R.normalizeReturnReceipt(privateReceipt,order,item),inspected);
+ assert.deepEqual((await (await R.returnIntakeResponse(get(),auth,true,async()=>({data:status(privateReceipt)}))).json()).data,status(inspected));
+ const staffQueue=R.normalizeReturnQueue({state:'available',more:false,rows:[{...privateReceipt,recordedDeliveredQuantity:2,own:false}]});
+ assert.equal(staffQueue.rows[0].instructionReference,'EVIDENCE-INSTRUCTIONS-1');assert.equal(staffQueue.rows[0].inspectionDisposition,'do_not_restock');assert.equal(staffQueue.rows[0].inspection.staffActor,undefined);
+ for(const bad of [
+  {...inspected,arrangement:undefined},{...inspected,decision:{...approved,outcome:'declined',reason:'policy_ineligible'}},
+  {...inspected,inspection:{...inspection,quantityReceived:1}},{...inspected,inspection:{...inspection,recordedAt:approved.decidedAt}},
+  {...arranged,arrangement:{...arrangement,method:'carrier_collected'}},{...arranged,arrangement:{...arrangement,recordedAt:referred.reviewedAt}}
+ ])assert.throws(()=>R.normalizeReturnReceipt(bad,order,item));
+ assert.throws(()=>R.normalizeReturnQueue({state:'available',more:false,rows:[{...inspected,...arrangementAudit,recordedDeliveredQuantity:2,own:false}]}));
+ assert.match(R.returnReceiptMessage(arranged,'en'),/recorded issuing.*Pickup has not been confirmed/);
+ assert.match(R.returnReceiptMessage(inspected,'en'),/recorded as received and inspected.*refund has not been approved/);
+ assert.notEqual(R.returnReceiptMessage(inspected,'hi'),R.returnReceiptMessage(inspected,'en'));
+});
+test('staff progress form requires actual stage, evidence, exact expected timestamp/quantity and matching receipts',async()=>{
+ const form={expectedActor:actor,requestId,orderId:order,orderItemId:item,quantity:'2',expectedAt:approved.decidedAt,stage:'arrange',detail:'collection_instructions',reference:arrangementAudit.instructionReference,policyReference:'INDIA-V1',confirmed:'yes'};
+ const make=(body=form,headers={},search='?progress=1')=>new Request(origin+'/admin/return-requests'+search,{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded',...headers},body:new URLSearchParams(body)});
+ let calls=0;const read=async(r,max)=>{assert.equal(max,2048);return r.text();};
+ const invoke=async args=>{calls++;assert.deepEqual(args,{p_order_id:order,p_item_id:item,p_request_id:requestId,p_expected_actor:actor,p_quantity:2,p_expected_at:approved.decidedAt,p_stage:'arrange',p_detail:'collection_instructions',p_reference:arrangementAudit.instructionReference,p_policy_reference:'INDIA-V1',p_confirmed:true});return {data:{state:'recorded',...arranged,...arrangementAudit}};};
+ for(const [r,a,e,code] of [
+  [make(),auth,true,403],[make(),staff,false,503],[make(),{state:'authenticated',user:{id:actor,user_metadata:{vetit_admin:true}}},true,403],
+  [make({...form,expectedActor:other}),staff,true,401],[make({...form,stage:'refund'}),staff,true,400],[make({...form,detail:'carrier_collected'}),staff,true,400],
+  [make({...form,quantity:'02'}),staff,true,400],[make({...form,reference:'person@example.invalid'}),staff,true,400],[make({...form,confirmed:'no'}),staff,true,400],
+  [make({...form,extra:'true'}),staff,true,400],[make(form,{origin:'https://foreign.invalid'}),staff,true,403],[make(form,{},'?progress=1&decision=1'),staff,true,400]
+ ])assert.equal((await R.recordReturnProgressForm(r,a,e,read,invoke)).status,code);
+ assert.equal(calls,0);assert.equal((await R.recordReturnProgressForm(make(),staff,true,read,invoke)).state,'recorded');assert.equal(calls,1);
+ const inspect={...form,stage:'inspect',detail:'do_not_restock',expectedAt:arrangement.recordedAt,reference:inspectionAudit.inspectionReference,policyReference:inspectionAudit.inspectionPolicyReference};
+ const response={state:'recorded',...inspected,...arrangementAudit,...inspectionAudit};
+ assert.equal((await R.recordReturnProgressForm(make(inspect),staff,true,read,async args=>{assert.equal(args.p_stage,'inspect');assert.equal(args.p_expected_at,arrangement.recordedAt);return {data:response};})).state,'recorded');
+ for(const bad of [{...response,inspectionReference:'DIFFERENT'},{...response,inspectionDisposition:'specialist_review'},{...response,inspection:{...inspection,quantityReceived:1}},{...response,arrangement:{...arrangement,recordedAt:approved.decidedAt}}])assert.equal((await R.recordReturnProgressForm(make(inspect),staff,true,read,async()=>({data:bad}))).status,503);
+ assert.equal((await R.recordReturnProgressForm(make(inspect),staff,true,read,async()=>({data:{state:'conflict'}}))).status,409);
+});
+for(const OS of ['ios','android'])test('actual native return status shows issued instructions and physical inspection without private evidence or refund '+OS,()=>{
+ const session={snapshot:()=>({userId:actor}),getSession:async()=>({userId:actor,accessToken:'synthetic'}),subscribe:()=>()=>{}};
+ for(const [r,pattern] of [[arranged,/recorded issuing return collection instructions.*Pickup has not been confirmed/],[inspected,/recorded as received and inspected.*refund has not been approved/]]){
+  const ui=mountNativeComponent('NativeReturnIntake.tsx','NativeReturnIntake',{row:{...row,request:{...r,...arrangementAudit,...inspectionAudit}},orderId:order,title:'Animal bedding',session,apiBaseUrl:origin,testApiOrigin:origin},{},{Platform:{OS}});
+  assert.match(ui.text(),pattern);assert.doesNotMatch(ui.text(),/Send return request|EVIDENCE-|INSPECTION-V1/);ui.unmount();
+ }
+});
+test('return progress staff form is default-off, guarded and has no direct money or inventory mutation',()=>{
+ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+ const sql=read('supabase/test-project/customer-return-progress.proposal.sql');
+ assert.match(sql,/Disposable loopback marketplace database required/);assert.match(sql,/pg_advisory_xact_lock/);assert.match(sql,/inspections.quantity_received=r.quantity/);
+ assert.doesNotMatch(sql,/\b(update|insert into|delete from) public\.(orders|payments|inventory_levels|fulfilments)\b/i);
+ assert.match(read('.env.example'),/VETIT_TEST_RETURN_PROGRESS=false/);
+ assert.match(read('src/pages/admin/return-requests.astro'),/recordReturnProgressForm/);
+ assert.match(read('src/pages/admin/return-requests.astro'),/Quantity physically received/);
+});

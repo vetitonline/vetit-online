@@ -3,7 +3,7 @@ import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
 import {authenticateApiRequest} from '../../lib/supabase/api-auth';
 import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
-import {allowTestReturnIntake,returnCopy,returnQueueCursor,normalizeReturnQueue,reviewReturnForm,allowTestReturnDecisions,decideReturnForm,returnReceiptMessage,type ReturnQueue} from '../../lib/buyer/return-intake.js';
+import {allowTestReturnIntake,returnCopy,returnQueueCursor,normalizeReturnQueue,reviewReturnForm,allowTestReturnDecisions,decideReturnForm,returnReceiptMessage,allowTestReturnProgress,recordReturnProgressForm,type ReturnQueue} from '../../lib/buyer/return-intake.js';
 import {readBoundedBody} from '../../lib/api/read-bounded-body';
 export const prerender=false;
 Astro.response.headers.set('Cache-Control','private, no-store');
@@ -12,19 +12,24 @@ Astro.response.headers.set('Referrer-Policy','no-referrer');
 Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
 const enabled=allowTestReturnIntake(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_INTAKE);
 const decisionsEnabled=allowTestReturnDecisions(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_INTAKE,import.meta.env.VETIT_TEST_RETURN_DECISIONS);
+const progressEnabled=allowTestReturnProgress(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_INTAKE,import.meta.env.VETIT_TEST_RETURN_DECISIONS,import.meta.env.VETIT_TEST_RETURN_PROGRESS);
 const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
 if(enabled&&auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
 const staff=auth.state==='authenticated'&&[true,'true'].includes(auth.user.app_metadata?.vetit_admin);
 let queue:ReturnQueue|null=null,uncertain=false;
 if(Astro.request.method==='POST'&&enabled&&staff){
- const result=Astro.url.searchParams.has('decision')
+ const result=Astro.url.searchParams.has('progress')
+  ?await recordReturnProgressForm(Astro.request,auth,progressEnabled,readBoundedBody,async args=>{
+    if(auth.state!=='authenticated')return {data:null,error:true};return callProposedCommerceRpc(auth.supabase,'vetit_record_return_progress',args);
+  })
+  :Astro.url.searchParams.has('decision')
   ?await decideReturnForm(Astro.request,auth,decisionsEnabled,readBoundedBody,async args=>{
     if(auth.state!=='authenticated')return {data:null,error:true};return callProposedCommerceRpc(auth.supabase,'vetit_decide_item_return',args);
   })
   :await reviewReturnForm(Astro.request,auth,enabled,readBoundedBody,async args=>{
     if(auth.state!=='authenticated')return {data:null,error:true};return callProposedCommerceRpc(auth.supabase,'vetit_review_item_return',args);
   });
- if(result.state==='reviewed'||result.state==='decided')return Astro.redirect('/admin/return-requests',303);
+ if(result.state==='reviewed'||result.state==='decided'||result.state==='recorded')return Astro.redirect('/admin/return-requests',303);
  Astro.response.status=result.status;uncertain=true;
 }
 if(!enabled)Astro.response.status=404;
@@ -65,5 +70,30 @@ const copy=returnCopy('en');
   <label><input type="checkbox" name="confirmed" value="yes" required/> I reviewed the exact quantity and applicable approved policy, and confirm this decision.</label>
   <button class="button button-secondary" type="submit">Record return decision</button>
  </form>}
+{row.arrangement&&<div class="seller-panel"><p><strong>Instructions recorded as issued:</strong> {row.arrangement.method==='collection_instructions'?'Collection instructions':'Drop-off instructions'} · {new Date(row.arrangement.recordedAt).toLocaleString('en-IN')}</p><p>Instruction evidence: {row.instructionReference}. This is not a carrier pickup confirmation.</p></div>}
+{row.inspection&&<div class="seller-panel"><p><strong>Physical receipt and inspection recorded:</strong> {row.inspection.quantityReceived} units · {new Date(row.inspection.recordedAt).toLocaleString('en-IN')}</p><p>Disposition: {row.inspectionDisposition==='stock_review_candidate'?'Candidate for separate stock review':row.inspectionDisposition==='do_not_restock'?'Do not restock':'Specialist review required'}</p><p>Inspection evidence: {row.inspectionReference} · Policy reference: {row.inspectionPolicyReference}. No refund or restock performed.</p></div>}
+{progressEnabled&&row.decision?.outcome==='arrange_return'&&!row.own&&!uncertain&&!row.inspection&&row.recordedDeliveredQuantity>=row.quantity&&auth.state==='authenticated'&&
+ <form method="post" action="/admin/return-requests?progress=1" class="seller-form">
+  <input type="hidden" name="expectedActor" value={auth.user.id}/><input type="hidden" name="requestId" value={row.requestId}/><input type="hidden" name="orderId" value={row.orderId}/><input type="hidden" name="orderItemId" value={row.orderItemId}/>
+  {row.arrangement?<><h2>Record physical receipt and inspection</h2>
+   <p>Only record this after checking physical receipt, the exact item and full approved quantity against the original request, and the applicable inspection policy. Partial quantities, uncertain condition or conflicting evidence must be referred to support.</p>
+   <input type="hidden" name="expectedAt" value={row.arrangement.recordedAt}/><input type="hidden" name="stage" value="inspect"/>
+   <label>Quantity physically received <input name="quantity" type="number" required min={row.quantity} max={row.quantity} step="1"/></label>
+   <label>Inspection disposition <select name="detail" required><option value="">Choose a disposition</option><option value="stock_review_candidate">Candidate for separate stock review, not restocked</option><option value="do_not_restock">Do not restock</option><option value="specialist_review">Specialist review required</option></select></label>
+   <label>Approved inspection policy version <input name="policyReference" required minlength="3" maxlength="64" pattern="[A-Z0-9][A-Z0-9._\-]{2,63}" autocomplete="off"/></label>
+   <label>Unique inspection evidence reference <input name="reference" required minlength="3" maxlength="64" pattern="[A-Z0-9][A-Z0-9._\-]{2,63}" autocomplete="off"/></label>
+   <label><input type="checkbox" name="confirmed" value="yes" required/> I confirm the full quantity was physically received and inspected under the approved policy. This record does not authorise any stock movement or refund.</label>
+   <button class="button button-secondary" type="submit">Record inspection</button>
+  </>:<><h2>Record issued return instructions</h2>
+   <p>Use this only after verified support has provided actual collection or drop-off instructions to the customer. Do not invent a collection booking, place or carrier event.</p>
+   <input type="hidden" name="expectedAt" value={row.decision.decidedAt}/><input type="hidden" name="stage" value="arrange"/><input type="hidden" name="quantity" value={row.quantity}/><input type="hidden" name="policyReference" value={row.decisionPolicyReference}/>
+   <label>Instructions issued <select name="detail" required><option value="">Select actual instructions issued</option><option value="collection_instructions">Collection instructions issued</option><option value="dropoff_instructions">Drop-off instructions issued</option></select></label>
+   <label>Unique instruction evidence reference <input name="reference" required minlength="3" maxlength="64" pattern="[A-Z0-9][A-Z0-9._\-]{2,63}" autocomplete="off"/></label>
+   <p>Use only a non-personal internal evidence identifier; no address or customer information.</p>
+   <label><input type="checkbox" name="confirmed" value="yes" required/> I confirm these instructions were actually issued through verified support for the approved item and quantity.</label>
+   <button class="button button-secondary" type="submit">Record instructions</button>
+  </>}
+ </form>}
+{row.decision?.outcome==='arrange_return'&&!row.inspection&&row.recordedDeliveredQuantity<row.quantity&&<p role="status">The recorded delivery evidence no longer supports the full return quantity. Refer this case to support; do not create a new instruction or inspection record.</p>}
 </li>)}</ul>:<p>No return requests on this page.</p>}{next&&<p><a href={next}>Next requests</a></p>}</>:<p role="alert">Return request queue unavailable.</p>}</>:<p role="alert">Return request queue unavailable or access denied.</p>}
 <p><a href="/admin">Return to administration</a></p></main></div></body></html>
