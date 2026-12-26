@@ -3,6 +3,9 @@ import type { Database } from './database.types';
 
 /** RPC contracts supplied by local, unapplied Test-only commerce proposals. */
 type ProposedCommerceRpcs = {
+  vetit_admin_pricing_drafts: {args:{p_before_revision:number|null};returns:unknown};
+  vetit_admin_pricing_draft: {args:{p_request_id:string};returns:unknown};
+  vetit_admin_save_pricing_draft: {args:import('../finance/commercial-pricing-drafts.js').PricingDraftRpcArgs;returns:unknown};
   vetit_test_checkout_hold: {
     args: import('../commerce/checkout-hold.js').HoldRpcArgs;
     returns: unknown;

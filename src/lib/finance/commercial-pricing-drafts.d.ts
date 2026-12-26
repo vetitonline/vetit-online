@@ -1,0 +1,13 @@
+export type PricingTerms={launchDays:number;essentialsBps:number|null;accessoriesBps:number|null;nonclinicalServicesBps:number|null;subscriptionMinor:number|null;advertisingMinor:number|null};
+export type PricingDraft=PricingTerms&{scope:'draft_only';market:'IN';currency:'INR';requestId:string;revision:number;savedBy:string;savedAt:string};
+export type PricingDraftPage={currentRevision:number;rows:PricingDraft[];more:boolean};
+export type PricingDraftRpcArgs={p_request_id:string;p_expected_revision:number;p_launch_days:number;p_essentials_bps:number|null;p_accessories_bps:number|null;p_nonclinical_services_bps:number|null;p_subscription_minor:number|null;p_advertising_minor:number|null};
+type Auth={state:'authenticated';user:{id:string;app_metadata?:Record<string,unknown>}}|{state:'unavailable'|'unauthenticated'};
+export function pricingDraftsEnabled(origin:unknown,flag:unknown):boolean;
+export function isPricingAdmin(auth:unknown):boolean;
+export const initialPricingDraft:Readonly<PricingTerms>;
+export function pricingDraftTerms(v:unknown):PricingTerms;
+export function draftDecimal(value:number|null):string;
+export function pricingDraftCursor(p:URLSearchParams):number|null;
+export function normalizePricingDrafts(v:unknown,before?:number|null):PricingDraftPage;
+export function savePricingDraftForm(request:Request,auth:Auth,enabled:boolean,readBody:(request:Request,max:number)=>Promise<string>,write:(command:PricingDraftRpcArgs)=>Promise<{data:unknown;error:unknown}>,readExact:(id:string)=>Promise<{data:unknown;error:unknown}>):Promise<{status:number;state:string}>;

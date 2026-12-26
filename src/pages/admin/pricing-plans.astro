@@ -1,0 +1,74 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {randomUUID} from 'node:crypto';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
+import {readBoundedBody} from '../../lib/api/read-bounded-body';
+import {pricingDraftsEnabled,isPricingAdmin,initialPricingDraft,draftDecimal,pricingDraftCursor,normalizePricingDrafts,savePricingDraftForm,type PricingDraftPage} from '../../lib/finance/commercial-pricing-drafts.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=pricingDraftsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_PRICING_DRAFTS);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+if(enabled&&auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
+const admin=isPricingAdmin(auth);
+let page:PricingDraftPage|null=null,problem='',before:number|null=null;
+if(!enabled)Astro.response.status=404;
+else if(auth.state==='unavailable')Astro.response.status=503;
+else if(!admin)Astro.response.status=403;
+else if(auth.state==='authenticated'){
+ if(Astro.request.method==='POST'){
+  const posted=await savePricingDraftForm(Astro.request,auth,enabled,readBoundedBody,
+   args=>callProposedCommerceRpc(auth.supabase,'vetit_admin_save_pricing_draft',args),
+   async id=>{
+    const verified=await authenticateApiRequest(Astro.request,Astro.cookies);
+    if(verified.state!=='authenticated'||!isPricingAdmin(verified)||verified.user.id!==auth.user.id)return{data:null,error:true};
+    return callProposedCommerceRpc(verified.supabase,'vetit_admin_pricing_draft',{p_request_id:id});
+   });
+  if(posted.state==='saved')return Astro.redirect('/admin/pricing-plans',303);
+  Astro.response.status=posted.status;
+  problem=posted.state==='conflict'?'Another revision was saved. Refresh and review it before making a new draft.':posted.state==='uncertain'?'Save not confirmed. Refresh the draft history before submitting again.':'The draft was not accepted. Refresh before submitting again.';
+ }else if(Astro.request.method!=='GET'){Astro.response.status=405;problem='Method not allowed.';}
+ if(Astro.request.method==='GET')try{
+  before=pricingDraftCursor(Astro.url.searchParams);
+  const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_admin_pricing_drafts',{p_before_revision:before});
+  if(error)throw Error();
+  page=normalizePricingDrafts(data,before);
+ }catch{Astro.response.status=503;problem='Draft history is unavailable. No pricing change was made.';}
+}
+const latest=before===null?page?.rows[0]:null;
+const terms=latest??initialPricingDraft;
+const fieldList=[
+ {name:'essentialsPercent',label:'Pet and livestock essentials commission (%)',value:terms.essentialsBps,max:20},
+ {name:'accessoriesPercent',label:'Accessories and other products commission (%)',value:terms.accessoriesBps,max:20},
+ {name:'nonclinicalServicesPercent',label:'Grooming, boarding and daycare commission (%)',value:terms.nonclinicalServicesBps,max:20},
+ {name:'monthlySubscription',label:'Optional seller subscription (₹ per month)',value:terms.subscriptionMinor,max:10000},
+ {name:'dailyAdvertising',label:'Optional promoted listing charge (₹ per day)',value:terms.advertisingMinor,max:10000},
+];
+const valueLabel=(value:number|null,suffix:string)=>value===null?'Undecided':draftDecimal(value)+suffix;
+const last=page?.rows.at(-1);
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Commercial pricing drafts | Vetit Admin</title></head>
+<body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page pricing-plans">
+<h1>Commercial pricing drafts — India</h1>
+{enabled&&admin?<><p><strong>Planning only — no charges will be activated by this screen.</strong> No launch date, commission, payment deduction, billing, subscription, or advertising charge is scheduled.</p>
+<section class="seller-panel"><h2>Launch strategy</h2><ul><li>Customer platform and registration fee: ₹0</li><li>Seller registration and listings: ₹0</li><li>Introductory sales and service commission: 0%</li><li>Veterinary booking platform fee: ₹0 pending professional review</li></ul><p>Product prices, delivery, taxes and actual processing costs are separate. Future fees require owner approval, policy review and a separate audited activation workflow.</p></section>
+{problem&&<p role="alert">{problem}</p>}
+{page&&before===null&&auth.state==='authenticated'&&<section class="seller-panel"><h2>Propose a new revision</h2><form action="/admin/pricing-plans" method="post" class="seller-form">
+<input type="hidden" name="expectedActor" value={auth.user.id}/><input type="hidden" name="expectedRevision" value={page.currentRevision}/><input type="hidden" name="requestId" value={randomUUID()}/>
+<label>Proposed introductory period (days from launch)<input name="launchDays" type="number" min="1" max="365" step="1" value={terms.launchDays} required/></label>
+<p>Rates below are possible future terms, not active prices. Leave any amount empty if undecided.</p>
+{fieldList.map(f=><label>{f.label}<input name={f.name} type="number" min="0" max={f.max} step="0.01" value={draftDecimal(f.value)} inputmode="decimal"/></label>)}
+<label><input type="checkbox" name="confirmed" value="yes" required/> Save this proposal as a private draft only. I understand it cannot charge anyone.</label>
+<button type="submit" class="button button-primary">Save draft revision</button>
+</form></section>}
+{page&&<section class="seller-panel"><h2>Draft history</h2>{page.rows.length?<ul>{page.rows.map(r=><li class="pricing-revision"><strong>Revision {r.revision}</strong> · {new Date(r.savedAt).toLocaleString('en-IN')}<p>Saved by: {r.savedBy}</p><dl><dt>Introductory period</dt><dd>{r.launchDays} days</dd><dt>Essentials</dt><dd>{valueLabel(r.essentialsBps,'%')}</dd><dt>Accessories</dt><dd>{valueLabel(r.accessoriesBps,'%')}</dd><dt>Nonclinical services</dt><dd>{valueLabel(r.nonclinicalServicesBps,'%')}</dd><dt>Monthly subscription</dt><dd>{valueLabel(r.subscriptionMinor,' INR')}</dd><dt>Daily advertising</dt><dd>{valueLabel(r.advertisingMinor,' INR')}</dd></dl></li>)}</ul>:<p>No saved proposals yet.</p>}
+{page.more&&last&&<p><a href={'/admin/pricing-plans?'+new URLSearchParams({beforeRevision:String(last.revision)})}>Older revisions</a></p>}
+{before!==null&&<p><a href="/admin/pricing-plans">Latest revision and editor</a></p>}</section>}
+{problem&&<p><a href="/admin/pricing-plans">Refresh draft history</a></p>}
+</>:<p role="alert">{!enabled?'Pricing planning is not enabled in this environment.':auth.state==='unavailable'?'Account verification is unavailable.':'Administrator access required.'}</p>}
+<p><a href="/admin">Return to administration</a></p></main></div></body></html>
+<style>.pricing-plans{max-width:64rem;margin:auto;padding:1rem}.pricing-plans .seller-panel{margin:1rem 0}.pricing-plans .seller-form{display:grid;gap:1rem;max-width:36rem}.pricing-plans .seller-form label{display:block}.pricing-plans input[type='number']{display:block;width:100%;min-height:44px}.pricing-revision{margin:1rem 0;overflow-wrap:anywhere}.pricing-revision dl{display:grid;grid-template-columns:minmax(8rem,1fr) minmax(5rem,1fr);gap:.4rem}.pricing-revision dd{margin:0;font-weight:600}.pricing-plans :focus-visible{outline:2px solid #6339a8;outline-offset:3px}</style>

@@ -1,6 +1,7 @@
 ---
 import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
+import {pricingDraftsEnabled} from '../../lib/finance/commercial-pricing-drafts.js';
 import {supportEnabled} from '../../lib/support/intake.js';
 import {allowTestDeletionIntake} from '../../lib/legal/account-deletion.js';
 import {allowTestCancellationIntake} from '../../lib/buyer/cancellation-intake.js';
@@ -26,7 +27,7 @@ const matches = searchCategoryPaths(taxonomy?.categories ?? [], search);
     {isAdmin ? <>
       <div class="product-heading"><div><span class="section-label dark-label"><span></span>Vetit administration</span><h1>Marketplace controls</h1><p>Protected foundation for the Vetit master taxonomy and marketplace moderation.</p></div></div>
       <p class="admin-notice">This panel is gated by the trusted <code>app_metadata.vetit_admin</code> claim. Categories are managed through protected backend permissions; seller accounts can select categories when creating listings but cannot change the master taxonomy.</p>
-      <p><a href="/admin/orders">Order overview</a>{allowTestCancellationIntake(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_CANCELLATION_INTAKE)&&<> · <a href="/admin/cancellation-requests">Cancellation requests</a></>}{allowTestDeletionIntake(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_ACCOUNT_DELETION_INTAKE)&&<> · <a href="/admin/account-deletion-requests">Account deletion requests</a></>}{supportEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_SUPPORT_INTAKE)&&<> · <a href="/admin/support-requests">Support requests</a></>}</p>
+      <p><a href="/admin/orders">Order overview</a>{pricingDraftsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_PRICING_DRAFTS)&&<> · <a href="/admin/pricing-plans">Commercial pricing drafts</a></>}{allowTestCancellationIntake(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_CANCELLATION_INTAKE)&&<> · <a href="/admin/cancellation-requests">Cancellation requests</a></>}{allowTestDeletionIntake(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_ACCOUNT_DELETION_INTAKE)&&<> · <a href="/admin/account-deletion-requests">Account deletion requests</a></>}{supportEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_SUPPORT_INTAKE)&&<> · <a href="/admin/support-requests">Support requests</a></>}</p>
       <section class="admin-category-list" aria-label="Current master categories">
         <h2>Master category overview</h2>
         <p><a href="/admin/categories/manage">Manage categories and create private drafts</a></p>
