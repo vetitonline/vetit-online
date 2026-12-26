@@ -92,3 +92,19 @@ for(const platform of ['ios','android'])test(`Native departure reviews and close
  await settle();ui.button('Leave waiting list').props.onPress();ui.render();assert.match(ui.text(),/releases any held offer/);assert.equal(writes,0);ui.button('Confirm appointment change').props.onPress();await settle();
  assert.equal(writes,1);assert.match(ui.text(),/Change verified in refreshed records/);assert.equal(ui.button('Accept offer'),undefined);assert.equal(ui.button('Leave waiting list'),undefined);assert.ok(ui.button('Cancel appointment'));assert.deepEqual(ui.openedLinks,[]);ui.unmount();
 });
+
+for(const platform of ['ios','android'])test(`Provider-reported refund evidence is read-only and review replaces stale evidence on ${platform}`,async()=>{
+ const cancelled={...row,status:'cancelled',appointment_slot_id:null,lifecycle_revision:2};
+ const finance={bookingId:booking,revision:2,currency:'INR',paymentState:'refunded',amountMinor:10000,refund:{action:'refund',status:'completed',requestedMinor:10000,retainedMinor:0},reviewRequired:false,providerRefund:{status:'processed',amountMinor:10000}};
+ let value={bookings:[cancelled],waitlist:[],offers:[],finance:[finance],truncated:false},writes=0;
+ const session={snapshot:()=>({userId:actor}),getSession:async()=>({userId:actor,accessToken:'synthetic'}),subscribe:()=>()=>{}};
+ const modules={'../../src/lib/services/appointment-slots.js':appointmentSlots,'./customer-appointments.js':{customerAppointmentActions,createCustomerAppointments:options=>createCustomerAppointments({...options,read:async()=>value,send:async()=>{writes++;}})}};
+ const ui=mountNativeComponent('NativeCustomerAppointments.tsx','NativeCustomerAppointments',{session,apiBaseUrl:origin,testApiOrigin:origin,language:'en'},modules,{Platform:{OS:platform}});
+ const settle=async()=>{for(let i=0;i<3;i++)await drainNativeTasks();ui.render();};
+ await settle();
+ assert.match(ui.text(),/Provider-reported refund processed/);assert.match(ui.text(),/does not confirm a bank payment or refund/);
+ assert.equal(ui.button('Cancel appointment'),undefined);assert.equal(writes,0);
+ value={...value,finance:[{...finance,paymentState:'review_required',amountMinor:null,refund:{action:'review',status:'review_required',requestedMinor:null,retainedMinor:null},reviewRequired:true,providerRefund:undefined}]};
+ ui.appState('active');await settle();
+ assert.match(ui.text(),/Payment records require reconciliation/);assert.doesNotMatch(ui.text(),/Provider-reported refund processed/);assert.equal(writes,0);ui.unmount();
+});

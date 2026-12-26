@@ -261,6 +261,107 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
       await assert.rejects(()=>sql('set role vetit_appointment_finance_reader; select payment_id from vetit_appointments.capture_observations;'));
     }finally{await pool.end();}
   });
+  if(fullMarketplace) await t.test('appointment refund ledger verifies exact full and partial evidence without issuing money or restoring capacity',async()=>{
+    const {createAppointmentCaptureRehearsal}=await import('../src/lib/payments/appointment-capture.server.js');
+    const {createAppointmentRefundRehearsal}=await import('../src/lib/payments/appointment-refund.server.js');
+    const {INITIAL_APPOINTMENT_POLICY}=await import('../src/lib/services/appointment-lifecycle.js');
+    const {projectAppointmentFinance,normalizeAppointmentFinanceQueue}=await import('../src/lib/services/appointment-finance.js');
+    const {createHmac}=await import('node:crypto'),{Pool}=await import('pg');
+    await sql(await readFile(new URL('../supabase/test-project/appointment-refund-evidence.proposal.sql',import.meta.url),'utf8'));
+    const pool=new Pool({connectionString:connection,max:4});
+    const configuration={environment:'test',accountId:'acc_RefundRehearsal',secret:'disposable-refund-secret'},scope={provider:'razorpay',environment:'test',accountId:configuration.accountId};
+    const payments=new Map(),refunds=new Map();
+    const lookup={appointmentOrder:async(id,receipt)=>({...scope,id,receipt,status:'created',currency:'INR',amountMinor:25000,paidMinor:0,dueMinor:25000,attempts:0}),
+      payment:async id=>payments.get(id),refund:async(payment,id)=>refunds.get(id)};
+    const capture=createAppointmentCaptureRehearsal({enabled:true,databaseMode:'disposable-test',configuration,pool,lookup});
+    const adapter=createAppointmentRefundRehearsal({enabled:true,databaseMode:'disposable-test',configuration,reviewerPool:pool,workerPool:pool,lookup});
+    const signed=(event,entity,eventId)=>{
+      const rawBody=Buffer.from(JSON.stringify({entity:'event',account_id:scope.accountId,event,created_at:1760000001,payload:{[entity.entity]:{entity}}}));
+      return {rawBody,signature:createHmac('sha256',configuration.secret).update(rawBody).digest('hex'),eventId};
+    };
+    async function current(b,actor=alice){
+      const data=JSON.parse(await sql(`set role authenticated; set request.jwt.claim.sub='${actor}'; select public.appointment_lifecycle_dashboard(null);`));
+      const booking=data.bookings.find(x=>x.id===b.bookingId);return booking?projectAppointmentFinance(data,booking):null;
+    }
+    async function setup(name,basisPoints=10000){
+      if(basisPoints!==10000)await command(owner,{action:'setPolicy',serviceListingId:service,policy:{...INITIAL_APPOINTMENT_POLICY,refundBasisPoints:basisPoints}});
+      let s,b;try{s=await slot();b=await command(alice,{action:'book',slotId:s.id});}
+      finally{if(basisPoints!==10000)await command(owner,{action:'setPolicy',serviceListingId:service,policy:INITIAL_APPOINTMENT_POLICY});}
+      const orderId='order_Refund'+name,paymentId='pay_Refund'+name,refundId='rfnd_Refund'+name,amountMinor=Math.floor(25000*basisPoints/10000);
+      const prepared=await capture.prepare({bookingId:b.bookingId,customerId:alice,revision:1});
+      assert.equal(prepared.state,'prepared');assert.equal((await capture.bind({intentId:prepared.intentId,providerOrderId:orderId})).state,'bound');
+      payments.set(paymentId,{...scope,id:paymentId,orderId,currency:'INR',amountMinor:25000,amountRefundedMinor:0,status:'captured',captured:true});
+      assert.equal((await capture.recordCapture(signed('payment.captured',{entity:'payment',id:paymentId,order_id:orderId,amount:25000,currency:'INR',status:'captured',captured:true},'evt_Capture'+name))).state,'capture_recorded');
+      await command(alice,{action:'cancel',bookingId:b.bookingId});
+      assert.equal(await sql(`select refund_minor from vetit_appointments.refund_requests where booking_id='${b.bookingId}';`),String(amountMinor));
+      return {bookingId:b.bookingId,revision:2,reviewerId:owner,amountMinor,paymentId,refundId,slotId:s.id,name};
+    }
+    const bind=async(b,intentId)=>{
+      refunds.set(b.refundId,{...scope,id:b.refundId,paymentId:b.paymentId,amountMinor:b.amountMinor,currency:'INR',status:'pending'});
+      return adapter.bind({intentId,paymentId:b.paymentId,providerRefundId:b.refundId});
+    };
+    function processed(b,aggregate=b.amountMinor,refundId=b.refundId,amount=b.amountMinor,event='evt_Refund'+b.name){
+      refunds.set(refundId,{...scope,id:refundId,paymentId:b.paymentId,currency:'INR',amountMinor:amount,status:'processed'});
+      payments.set(b.paymentId,{...payments.get(b.paymentId),amountRefundedMinor:aggregate,status:aggregate===25000?'refunded':'captured'});
+      return signed('refund.processed',{entity:'refund',id:refundId,payment_id:b.paymentId,amount,currency:'INR',status:'processed'},event);
+    }
+    try{
+      const full=await setup('Full');
+      assert.equal((await adapter.reserve({...full,amountMinor:24000})).state,'review_required');
+      assert.equal((await adapter.reserve({...full,revision:1})).state,'review_required');
+      const prepared=await Promise.all([adapter.reserve(full),adapter.reserve(full)]);
+      assert.deepEqual(prepared.map(x=>x.state).sort(),['existing_intent','reserved']);assert.equal(prepared[0].intentId,prepared[1].intentId);
+      assert.equal((await bind(full,prepared[0].intentId)).state,'bound');assert.equal((await bind(full,prepared[0].intentId)).state,'already_bound');
+      const fullEvent=processed(full);
+      const outcomes=await Promise.all([adapter.recordRefund(fullEvent),adapter.recordRefund(fullEvent)]);
+      assert.deepEqual(outcomes.map(x=>x.state).sort(),['already_recorded','refund_recorded']);
+      assert.equal((await adapter.recordRefund({...fullEvent,eventId:'evt_FullReplay'})).state,'already_recorded');
+      assert.equal(await sql(`select status from public.payments where booking_id='${full.bookingId}';`),'refunded');
+      assert.equal(await sql(`select status from vetit_appointments.refund_requests where booking_id='${full.bookingId}';`),'completed');
+      assert.equal(await sql(`select count(*) from vetit_appointments.refund_observations where booking_id='${full.bookingId}';`),'1');
+      assert.equal(await sql(`select status from public.bookings where id='${full.bookingId}';`),'cancelled');
+      assert.equal(await sql(`select status from public.appointment_slots where id='${full.slotId}';`),'available');
+      let view=await current(full);assert.deepEqual(view.providerRefund,{status:'processed',amountMinor:25000});assert.equal(view.reviewRequired,false);assert.equal(await current(full,bob),null);
+      const partial=await setup('Partial',5000),reservation=await adapter.reserve(partial);
+      assert.equal(reservation.state,'reserved');assert.equal((await bind(partial,reservation.intentId)).state,'bound');
+      const partialEvent=processed(partial);
+      assert.equal((await adapter.recordRefund(partialEvent)).state,'refund_recorded');
+      assert.equal(await sql(`select status from public.payments where booking_id='${partial.bookingId}';`),'captured');
+      view=await current(partial);assert.deepEqual(view.providerRefund,{status:'processed',amountMinor:12500});assert.equal(view.refund.retainedMinor,12500);
+      // A later unknown refund/changed aggregate invalidates an otherwise
+      // recorded partial refund display, but never overwrites the evidence.
+      const additional=processed(partial,14500,'rfnd_Additional',2000,'evt_Additional');
+      assert.equal((await adapter.recordRefund(additional)).state,'review_required');
+      assert.equal((await adapter.recordRefund(partialEvent)).state,'review_required');
+      view=await current(partial);assert.equal(view.paymentState,'review_required');assert.equal(view.providerRefund,undefined);
+      assert.equal(await sql(`select count(*) from vetit_appointments.refund_observations where booking_id='${partial.bookingId}' and disposition='recorded';`),'1');
+
+      const mismatch=await setup('Mismatch'),mr=await adapter.reserve(mismatch);assert.equal((await bind(mismatch,mr.intentId)).state,'bound');
+      assert.equal((await adapter.recordRefund(processed(mismatch,20000))).state,'review_required');
+      assert.equal(await sql(`select reason from vetit_appointments.refund_observations where booking_id='${mismatch.bookingId}';`),'aggregate_mismatch');
+      assert.equal(await sql(`select status from vetit_appointments.refund_requests where booking_id='${mismatch.bookingId}';`),'review_required');
+      assert.equal(await sql(`select status from public.payments where booking_id='${mismatch.bookingId}';`),'captured');
+      assert.equal((await current(mismatch)).paymentState,'review_required');
+      // The same signed notification at a later matching aggregate cannot
+      // resolve an earlier discrepancy without explicit reviewed resolution.
+      assert.equal((await adapter.recordRefund(processed(mismatch,25000))).state,'review_required');
+      assert.equal(await sql(`select count(*) from vetit_appointments.refund_observations where booking_id='${mismatch.bookingId}' and disposition='recorded';`),'0');
+
+      const unknown=await setup('Unknown');
+      assert.equal((await adapter.recordRefund(processed(unknown))).state,'review_required');
+      assert.equal((await adapter.reserve(unknown)).state,'review_required');
+      assert.equal(await sql(`select status from vetit_appointments.refund_requests where booking_id='${unknown.bookingId}';`),'review_required');
+      assert.equal(await sql(`select reason from vetit_appointments.refund_observations where booking_id='${unknown.bookingId}';`),'unknown_binding');
+      const raw=JSON.parse(await sql(`set role authenticated; set request.jwt.claim.sub='${alice}'; set request.jwt.claims='{"app_metadata":{"vetit_admin":true}}'; select public.vetit_admin_appointment_finance_queue(null,null);`));
+      const page=normalizeAppointmentFinanceQueue(raw);assert.equal(page.rows.find(x=>x.bookingId===full.bookingId)?.providerRefund?.amountMinor,25000);
+      assert.equal(page.rows.find(x=>x.bookingId===unknown.bookingId)?.paymentState,'review_required');assert.ok(!JSON.stringify(raw).includes(unknown.refundId));
+      for(const role of ['anon','authenticated','service_role','vetit_appointment_refund_worker'])await assert.rejects(()=>sql(`set role ${role}; select vetit_appointments.reserve_refund_intent('${full.bookingId}',2,'${owner}','acc_RefundRehearsal',25000);`));
+      await assert.rejects(()=>sql(`set role vetit_appointment_refund_reviewer; select vetit_appointments.bind_refund_evidence('${prepared[0].intentId}','acc_RefundRehearsal','${full.paymentId}','${full.refundId}',25000);`));
+      await assert.rejects(()=>sql('set role vetit_appointment_refund_worker; select * from vetit_appointments.refund_observations;'));
+      await assert.rejects(()=>sql("set role vetit_appointment_refund_worker; update public.payments set status='refunded';"));
+      await assert.rejects(()=>sql('set role vetit_appointment_finance_reader; select provider_refund_id from vetit_appointments.refund_observations;'));
+    }finally{await pool.end();}
+  });
   await t.test('failed reschedule rolls back both allocations; successful move preserves identity and agreed price',async()=>{
     const original=await slot(), replacement=await slot(), busy=await slot();
     const {bookingId}=await command(alice,{action:'book',slotId:original.id}); await command(bob,{action:'book',slotId:busy.id});
