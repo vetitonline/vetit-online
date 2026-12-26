@@ -8,6 +8,7 @@ export type CheckoutQuoteLine = QuoteRequestLine & {
   lineAmountMinor: number;
   currencyCode: 'INR';
   variantLabel?: string | null;
+  returnPolicyPreview?: import('./return-policy-preview.js').ReturnPolicyPreview;
   stockAvailability?: import('./stock-review.js').StockReviewState;
 };
 export type CheckoutQuote = {

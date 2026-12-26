@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import * as checkoutHold from '../src/lib/commerce/checkout-hold.js';
 import * as stock from '../src/lib/commerce/stock-review.js';
+import * as returnPolicyPreview from '../src/lib/commerce/return-policy-preview.js';
 import * as quoteContract from '../src/lib/commerce/checkout-quote.js';
 import * as selections from '../src/lib/commerce/selection-quote.js';
 import {requestCheckoutQuote,QuoteClientError} from '../src/lib/commerce/quote-client.js';
@@ -44,14 +45,16 @@ test('partial, duplicate, foreign, changed quantity, malformed or failed RPC ret
 });
 test('actual authenticated quote route calls only the read RPC when Test flag is enabled',async()=>{
  const output=ts.transpileModule(source('src/pages/api/checkout/quote.ts').replaceAll('import.meta.env','env'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const env={PUBLIC_SUPABASE_URL:TEST_SUPABASE_ORIGIN,VETIT_TEST_CHECKOUT_STOCK_REVIEW:'true'},exports={};let calls=0,signed=true;
- const modules={'../../../lib/api/read-bounded-body':{readBoundedBody:request=>request.text()},'../../../lib/commerce/checkout-quote.js':quoteContract,'../../../lib/commerce/selection-quote.js':selections,'../../../lib/commerce/stock-review.js':stock,'../../../lib/commerce/checkout-hold.js':checkoutHold,'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>signed?{state:'authenticated',user:{id:actor},supabase:{}}:{state:'unauthenticated'}},'../../../lib/marketplace/featured-products':{getMarketplaceProducts:async()=>({state:'available',products})},'../../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(_client,name,args)=>{calls++;assert.equal(name,'review_buyer_variant_availability');assert.equal(args.p_lines.length,2);return{data:reviewedRows,error:null};}}};
+ const env={PUBLIC_SUPABASE_URL:TEST_SUPABASE_ORIGIN,VETIT_TEST_CHECKOUT_STOCK_REVIEW:'true'},exports={};let calls=0,policyCalls=0,signed=true;
+ const modules={'../../../lib/api/read-bounded-body':{readBoundedBody:request=>request.text()},'../../../lib/commerce/checkout-quote.js':quoteContract,'../../../lib/commerce/selection-quote.js':selections,'../../../lib/commerce/stock-review.js':stock,'../../../lib/commerce/return-policy-preview.js':returnPolicyPreview,'../../../lib/commerce/checkout-hold.js':checkoutHold,'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>signed?{state:'authenticated',user:{id:actor},supabase:{}}:{state:'unauthenticated'}},'../../../lib/marketplace/featured-products':{getMarketplaceProducts:async()=>({state:'available',products})},'../../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(_client,name,args)=>{if(name==='vetit_return_policy_previews'){policyCalls++;assert.equal(args.p_lines.length,2);return{data:{state:'available',rows:args.p_lines.map(l=>({listingId:l.listing_id,variantId:l.variant_id,state:'review_required'}))},error:null};}calls++;assert.equal(name,'review_buyer_variant_availability');assert.equal(args.p_lines.length,2);return{data:reviewedRows,error:null};}}};
  new Function('require','exports','env',output)(name=>modules[name],exports,env);
  const post=async()=>exports.POST({request:new Request(origin+'/api/checkout/quote',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({lines})}),cookies:{}});
  let r=await post();assert.equal(r.status,200);assert.deepEqual((await r.json()).lines.map(l=>l.stockAvailability),['available','insufficient','unverified']);assert.equal(calls,1);
  env.VETIT_TEST_CHECKOUT_STOCK_REVIEW='false';r=await post();assert.ok((await r.json()).lines.every(l=>l.stockAvailability===undefined));assert.equal(calls,1);
  env.VETIT_TEST_CHECKOUT_STOCK_REVIEW='true';env.PUBLIC_SUPABASE_URL='https://aaqnglzqcfdytythqzju.supabase.co';r=await post();assert.ok((await r.json()).lines.every(l=>l.stockAvailability===undefined));assert.equal(calls,1);
- signed=false;assert.equal((await post()).status,401);assert.equal(calls,1);
+ env.VETIT_TEST_RETURN_POLICY_RELEASES='true';r=await post();assert.ok((await r.json()).lines.every(l=>l.returnPolicyPreview===undefined));assert.equal(policyCalls,0);
+ env.PUBLIC_SUPABASE_URL=TEST_SUPABASE_ORIGIN;env.VETIT_TEST_CHECKOUT_STOCK_REVIEW='false';r=await post();assert.ok((await r.json()).lines.every(l=>l.returnPolicyPreview.state==='review_required'));assert.equal(policyCalls,1);
+ signed=false;assert.equal((await post()).status,401);assert.equal(calls,1);assert.equal(policyCalls,1);
 });
 test('shared client displays only validated states and treats legacy or base product as unconfirmed',async()=>{
  const read=body=>requestCheckoutQuote(lines,{baseUrl:origin,fetchImpl:async()=>Response.json(body)});
@@ -75,7 +78,7 @@ test('actual browser checkout script renders all stock labels and clears them wh
  const el=()=>({children:[],textContent:'',events:{},replaceChildren(){this.children=[];},append(...nodes){this.children.push(...nodes);},addEventListener(name,fn){this.events[name]=fn;}});
  const ids=new Map(['quote-status','quote-lines','quote-subtotal','quote-signin','quote-refresh'].map(id=>[id,el()]));
  const window={events:{},addEventListener(n,fn){this.events[n]=fn;},setTimeout,clearTimeout};
- const modules={'../lib/commerce/stock-review.js':stock,'../lib/commerce/quote-client.js':{requestCheckoutQuote:async input=>{assert.deepEqual(input,lines);return reviewed;},QuoteClientError},'../lib/commerce/selection-quote.js':selections,'../lib/marketplace/workspace-copy.js':{formatWorkspaceMoney}};
+ const modules={'../lib/commerce/stock-review.js':stock,'../lib/commerce/return-policy-preview.js':returnPolicyPreview,'../lib/commerce/quote-client.js':{requestCheckoutQuote:async input=>{assert.deepEqual(input,lines);return reviewed;},QuoteClientError},'../lib/commerce/selection-quote.js':selections,'../lib/marketplace/workspace-copy.js':{formatWorkspaceMoney}};
  new Function('require','exports','document','window','localStorage',output)(name=>modules[name],{},{getElementById:id=>ids.get(id),createElement:el},window,{getItem:()=>JSON.stringify(lines.map(l=>({id:l.listingId,variantId:l.variantId,quantity:l.quantity})))});
  await ids.get('quote-refresh').events.click();const dom=ids.get('quote-lines');assert.deepEqual(dom.children.map(row=>row.children[2].textContent),reviewed.lines.map(l=>stock.stockReviewLabel(l.stockAvailability)));
  window.events.storage({key:'vetit-cart-v1'});assert.equal(dom.children.length,0);assert.match(ids.get('quote-status').textContent,/cart changed/);

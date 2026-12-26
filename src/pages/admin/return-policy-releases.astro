@@ -1,0 +1,58 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {randomUUID} from 'node:crypto';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
+import {readBoundedBody} from '../../lib/api/read-bounded-body';
+import {isReturnPolicyAdmin,validPolicyUuid} from '../../lib/commerce/product-return-policy.js';
+import {returnPolicyReleaseEnabled} from '../../lib/commerce/return-policy-preview.js';
+import {canReleasePolicy,normalizeReleaseWorkspace,submitReleaseForm,type ReleaseWorkspace} from '../../lib/commerce/return-policy-release.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=returnPolicyReleaseEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_POLICY_RELEASES);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+if(enabled&&auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
+const admin=isReturnPolicyAdmin(auth);
+let page:ReleaseWorkspace|null=null,problem='',variant=Astro.url.searchParams.get('variant')??'';
+if(!enabled)Astro.response.status=404;
+else if(auth.state==='unavailable')Astro.response.status=503;
+else if(!admin)Astro.response.status=403;
+else if(auth.state==='authenticated'){
+ const read=(args:{p_variant_id:string})=>callProposedCommerceRpc(auth.supabase,'vetit_return_release_workspace',args);
+ if(Astro.request.method==='POST'){
+  const r=await submitReleaseForm(Astro.request,auth,enabled,readBoundedBody,read,args=>callProposedCommerceRpc(auth.supabase,'vetit_return_release_command',args));
+  variant=r.variantId??'';if(r.status===303)return Astro.redirect('/admin/return-policy-releases?variant='+encodeURIComponent(variant),303);
+  Astro.response.status=r.status;problem=r.state==='uncertain'?'Outcome not confirmed. Reload the record before retrying.':'The release action was not accepted. Reload the current record.';
+ }else if(Astro.request.method!=='GET'){Astro.response.status=405;problem='Method not allowed.';}
+ else if(variant){
+  if(!validPolicyUuid(variant)||Astro.url.searchParams.getAll('variant').length!==1){Astro.response.status=400;problem='Enter an exact variant ID.';}
+  else try{const {data,error}=await read({p_variant_id:variant});if(error)throw Error();page=normalizeReleaseWorkspace(data,variant);if(!page){Astro.response.status=404;problem='Variant not found.';}}catch{Astro.response.status=503;problem='Release workspace unavailable.';}
+ }
+}
+const latest=page?.latest;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Return policy disclosure releases | Vetit Admin</title></head><body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page">
+<h1>Return policy disclosure releases — India Test</h1>
+{enabled&&admin&&auth.state==='authenticated'?<>
+<p><a href="/admin/return-policies">Policy candidates</a> · <a href="/admin">Marketplace controls</a></p>
+<p>Only the exact approved wording becomes visible in the Test checkout price review. This does not activate actual terms, purchase acceptance or refunds.</p>
+<form method="get" action="/admin/return-policy-releases" class="seller-form"><label>Exact variant ID<input name="variant" value={variant.slice(0,36)} maxlength="36" required/></label><button class="button button-secondary" type="submit">Load variant</button></form>
+{problem&&<p role="alert">{problem}</p>}
+{page&&<section class="seller-panel"><h2>{page.scope?.title??'Previously recorded product'}</h2><p>SKU: {page.scope?.sku??'No longer available'}</p><p>{page.candidateCurrent?'Current approved candidate; qualified disclosure can be staged.':'A current approved candidate and eligible catalogue entry are required.'}</p>
+{latest&&<><h3>Disclosure revision {latest.release_no}</h3><p>{page.withdrawal?'Withdrawn':page.releaseCurrent?'Released to Test preview':page.decision?.decision==='rejected'?'Rejected':page.decision?'Not current':'Awaiting independent release decision'}</p><p style="white-space:pre-wrap;overflow-wrap:anywhere">{latest.disclosure_text}</p><p>Language: English (India) · reference {latest.release_reference}</p><p>Disclosure checksum: {latest.disclosure_digest}</p></>}
+{latest&&page.candidateCurrent&&latest.revision_id===page.revisionId&&!page.decision&&page.canRelease&&canReleasePolicy(auth)&&latest.author_id!==auth.user.id&&<form method="post" action="/admin/return-policy-releases" class="seller-form">
+<input type="hidden" name="variantId" value={page.variantId}/><input type="hidden" name="releaseId" value={latest.release_id}/><input type="hidden" name="expectedActor" value={auth.user.id}/><input type="hidden" name="revisionId" value={page.revisionId}/><input type="hidden" name="scopeToken" value={page.scopeToken}/><input type="hidden" name="disclosureDigest" value={latest.disclosure_digest}/>
+<label>Decision<select name="action" required><option value="">Select</option><option value="release">Approve exact disclosure for Test preview</option><option value="reject">Reject</option></select></label><label>Qualified exact-text approval reference<input name="reference" maxlength="64" required/></label><label><input type="checkbox" name="confirmed" value="yes" required/>I reviewed the exact wording and verified that it matches the approved policy, preserves product-problem reporting, and is authorised for Test review only.</label><button class="button" type="submit">Record release decision</button></form>}
+{latest&&page.decision?.decision==='released'&&!page.withdrawal&&page.canRelease&&canReleasePolicy(auth)&&<form method="post" action="/admin/return-policy-releases" class="seller-form">
+<input type="hidden" name="action" value="withdraw"/><input type="hidden" name="variantId" value={page.variantId}/><input type="hidden" name="releaseId" value={latest.release_id}/><input type="hidden" name="expectedActor" value={auth.user.id}/><input type="hidden" name="disclosureDigest" value={latest.disclosure_digest}/>
+<label>Withdrawal reference<input name="reference" maxlength="64" required/></label><label><input type="checkbox" name="confirmed" value="yes" required/>Withdraw this Test disclosure from future checkout previews. Accepted historical evidence is not rewritten.</label><button class="button button-secondary" type="submit">Withdraw disclosure</button></form>}
+{page.candidateCurrent&&<form method="post" action="/admin/return-policy-releases" class="seller-form"><h3>Stage exact wording</h3>
+<input type="hidden" name="action" value="stage"/><input type="hidden" name="variantId" value={page.variantId}/><input type="hidden" name="releaseId" value={randomUUID()}/><input type="hidden" name="expectedActor" value={auth.user.id}/><input type="hidden" name="revisionId" value={page.revisionId}/><input type="hidden" name="scopeToken" value={page.scopeToken}/><input type="hidden" name="expectedReleaseId" value={latest?.release_id??''}/><input type="hidden" name="locale" value="en-IN"/>
+<label>Exact English (India) disclosure from the reviewed policy<textarea name="disclosureText" rows="8" maxlength="8192" required></textarea></label><label>Release document version reference<input name="reference" maxlength="64" required/></label><label><input type="checkbox" name="confirmed" value="yes" required/>Stage a new unpublished version for independent review. A new version pauses previous Test previews.</label><button class="button" type="submit">Stage wording</button></form>}
+</section>}
+</>:<p>{!enabled?'This Test-only workspace is disabled.':auth.state==='unavailable'?'Administration is temporarily unavailable.':'Administrator access required.'}</p>}
+</main></div></body></html>

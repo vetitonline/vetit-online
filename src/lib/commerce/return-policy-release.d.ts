@@ -1,0 +1,11 @@
+import type {PolicyScope} from './product-return-policy.js';
+type Common={variantId:string;releaseId:string;expectedActor:string;confirmed:true;reference:string};
+export type ReleaseCommand=Common&({action:'stage';revisionId:string;scopeToken:string;expectedReleaseId:string|null;locale:'en-IN';disclosureText:string}|{action:'release'|'reject';revisionId:string;scopeToken:string;disclosureDigest:string}|{action:'withdraw';disclosureDigest:string});
+export type ReleaseWorkspace={state:'available';variantId:string;scope:PolicyScope|null;scopeToken:string|null;revisionId:string|null;candidateCurrent:boolean;canRelease:boolean;releaseCurrent:boolean;
+ latest:{release_id:string;variant_id:string;release_no:number;revision_id:string;locale:'en-IN';disclosure_text:string;disclosure_digest:string;release_reference:string;author_id:string}|null;
+ decision:{release_id:string;decision:'released'|'rejected';reviewer_id:string;approval_reference:string}|null;
+ withdrawal:{release_id:string;actor_id:string;withdrawal_reference:string}|null};
+export function canReleasePolicy(auth:unknown):boolean;
+export function normalizeReleaseWorkspace(data:unknown,variantId:string):ReleaseWorkspace|null;
+type Reply={data:unknown;error:unknown};
+export function submitReleaseForm(request:Request,auth:unknown,enabled:boolean,readBody:(request:Request,max:number)=>Promise<string>,read:(args:{p_variant_id:string})=>Promise<Reply>,write:(args:{p_command:ReleaseCommand})=>Promise<Reply>):Promise<{status:number;state:string;variantId:string|null}>;

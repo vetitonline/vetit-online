@@ -51,3 +51,11 @@ test('cart changes hide an old quote immediately and reset the native review req
  ui.button('Check current prices').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Synthetic pet food/);
  props.lines=[{listingId:id,quantity:3}];ui.render();assert.ok(!ui.text().includes('Synthetic pet food'));assert.equal(ui.button('Check current prices').props.disabled,false);ui.unmount();
 });
+
+test('native checkout uses the exact released wording, never an acceptance or payment action',async()=>{
+ const variantId='10000000-0000-4000-8000-000000000002',selected=[{listingId:id,variantId,quantity:2}];
+ const released={...quote,lines:[{...quote.lines[0],variantId,variantLabel:'Synthetic option',returnPolicyPreview:{state:'released',releaseId:'10000000-0000-4000-8000-000000000003',policyRevision:'RETURN-10000000-0000-4000-8000-000000000004',locale:'en-IN',disclosureText:'Synthetic exact terms only.',disclosureDigest:'a'.repeat(64)}}]};
+ const ui=mountNativeComponent('NativeCheckoutReview.tsx','NativeCheckoutReview',{...origin,session:session(),lines:selected,language:'en'},{'./NativeCheckoutDestination':{NativeCheckoutDestination:'NativeCheckoutDestination'},'./checkout-review.js':{createNativeCheckoutReview:input=>createNativeCheckoutReview({...input,read:async()=>released})}});
+ ui.button('Check current prices').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Synthetic exact terms only/);assert.match(ui.text(),/No purchase acceptance/);assert.equal(ui.button('Pay'),undefined);
+ ui.appState('background');assert.doesNotMatch(ui.text(),/Synthetic exact terms only/);ui.unmount();
+});

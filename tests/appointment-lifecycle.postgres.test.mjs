@@ -40,7 +40,13 @@ const fixtures = `
 `;
 const returnCategory='d1000000-0000-4000-8000-000000000001',returnProduct='d1000000-0000-4000-8000-000000000002',returnVariant='d1000000-0000-4000-8000-000000000003';
 const stockForeignBusiness='d7800000-0000-4000-8000-000000000001',stockForeignListing='d7800000-0000-4000-8000-000000000002',stockForeignVariant='d7800000-0000-4000-8000-000000000003',stockInactiveVariant='d7800000-0000-4000-8000-000000000004';
+const policyCategory='d1000000-0000-4000-8000-000000000091',policyListing='d1000000-0000-4000-8000-000000000092',policyVariant='d1000000-0000-4000-8000-000000000093';
 const returnCatalogueFixture=`
+ insert into public.categories(id,name,slug,kind) values ('${policyCategory}','Disposable release category','bird-housing','product');
+ insert into public.listings(id,business_id,category_id,kind,title,slug,moderation_status) values ('${policyListing}','${business}','${policyCategory}','product','Disposable disclosure product','disposable-release-product','published');
+ insert into public.product_variants(id,listing_id,seller_sku) values ('${policyVariant}','${policyListing}','DISCLOSURE-TEST');
+ insert into public.listing_markets(listing_id,market_code,availability_status,compliance_status) values ('${policyListing}','IN','available','approved');
+
  insert into public.categories(id,name,slug,kind) values ('${returnCategory}','Disposable return products','disposable-return-products','product');
  insert into public.listings(id,business_id,category_id,kind,title,slug,moderation_status) values ('${returnProduct}','${business}','${returnCategory}','product','Disposable return product','disposable-return-product','draft');
  insert into public.product_variants(id,listing_id,seller_sku) values ('${returnVariant}','${returnProduct}','RETURN-TEST');
@@ -842,6 +848,65 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     await assert.rejects(()=>sql("set role vetit_return_policy_runtime;update vetit_return_policy.drafts set automation_enabled=false"),/permission denied/);
     await assert.rejects(()=>sql("set role anon;select public.vetit_return_policy_workspace(null)"),/permission denied/);
     await sql(`set request.jwt.claim.sub='${owner}';set vetit.seller_action='save';update public.product_variants set seller_sku='RETURN-TEST' where id='${returnVariant}';update public.categories set slug='disposable-return-products' where id='${returnCategory}'`);
+  });
+  if(fullMarketplace) await t.test('exact disclosure release: separated actor, current public projection, supersession and withdrawal',async()=>{
+    await sql(await readFile(new URL('../supabase/test-project/product-return-policy-releases.proposal.sql',import.meta.url),'utf8'));
+    const staff={app_metadata:{vetit_admin:true}},releaser={app_metadata:{vetit_admin:true,vetit_policy_release:true}};
+    const quoted=v=>v===null?'null':typeof v==='boolean'||typeof v==='number'?String(v):"'"+v.replaceAll("'","''")+"'";
+    const rpc=async(actor,fn,args,claims=staff)=>JSON.parse(await sql(`set role authenticated;set request.jwt.claim.sub='${actor}';set request.jwt.claims='${JSON.stringify(claims)}';select public.${fn}(${args.map(quoted).join(',')});`));
+    const draft='d1000000-0000-4000-8000-000000000094',first='d1000000-0000-4000-8000-000000000095',second='d1000000-0000-4000-8000-000000000096',third='d1000000-0000-4000-8000-000000000097';
+    const read=async(actor=owner,claims=staff)=>rpc(actor,'vetit_return_release_workspace',[policyVariant],claims);
+    const command=(actor,command,claims=staff)=>rpc(actor,'vetit_return_release_command',[JSON.stringify({...command,expectedActor:actor,variantId:policyVariant,confirmed:true})],claims);
+    const list=(actor=alice,lines=[{listing_id:policyListing,variant_id:policyVariant}],claims={})=>rpc(actor,'vetit_return_policy_previews',[JSON.stringify(lines)],claims);
+    const scope=await rpc(owner,'vetit_return_policy_workspace',[policyVariant]);
+    const preview=()=>list();
+    assert.equal((await preview()).rows[0].state,'review_required');
+    assert.equal((await rpc(owner,'vetit_save_return_policy_draft',[policyVariant,null,draft,scope.scopeToken,'ordinary_nonregulated','window',14,true,1200,'SYNTHETIC-DOC',owner])).state,'saved');
+    assert.equal((await rpc(charlie,'vetit_review_return_policy',[policyVariant,draft,scope.scopeToken,'approved_candidate','SYNTHETIC-QUALIFIED',charlie])).state,'reviewed');
+    assert.equal((await read()).candidateCurrent,true);
+    const text='Synthetic Test only: change-of-mind window 14 days. Product problems can be reported to support.';
+    const stage=(id,expected=null,disclosureText=text)=>command(owner,{action:'stage',releaseId:id,revisionId:draft,scopeToken:scope.scopeToken,expectedReleaseId:expected,locale:'en-IN',disclosureText,reference:'SYNTHETIC-RELEASE'});
+    const decision=(id,hash,actor=charlie,claims=releaser,action='release')=>command(actor,{action,releaseId:id,revisionId:draft,scopeToken:scope.scopeToken,disclosureDigest:hash,reference:'SYNTHETIC-EXACT-REVIEW'},claims);
+    assert.equal((await stage(first)).state,'staged');
+    assert.equal((await preview()).rows[0].state,'review_required');
+    const staged=await read();assert.equal(staged.latest.disclosure_text,text);assert.equal(staged.releaseCurrent,false);
+    const hash=staged.latest.disclosure_digest;
+    assert.equal((await decision(first,hash,owner,releaser)).state,'restricted');
+    assert.equal((await decision(first,hash,charlie,staff)).state,'restricted');
+    assert.equal((await decision(first,hash,charlie,{app_metadata:{vetit_admin:true},user_metadata:{vetit_policy_release:true}})).state,'restricted');
+    assert.equal((await decision(first,'f'.repeat(64))).state,'conflict');
+    assert.equal((await decision(first,hash)).state,'released');
+    assert.equal((await decision(first,hash)).state,'released');
+    assert.equal((await read()).releaseCurrent,true);
+    const shown=(await preview()).rows[0];assert.deepEqual(Object.keys(shown).sort(),['disclosureDigest','disclosureText','listingId','locale','policyRevision','releaseId','state','variantId']);
+    assert.equal(shown.disclosureText,text);assert.equal(shown.disclosureDigest,hash);assert.equal(shown.releaseId,first);
+    assert.equal((await list(alice,[{listing_id:returnProduct,variant_id:policyVariant}])).rows[0].state,'review_required');
+    assert.equal((await list(alice,[{listing_id:policyListing,variant_id:policyVariant}],{is_anonymous:true})).state,'restricted');
+    assert.equal((await read(alice,{})).state,'restricted');
+    await assert.rejects(()=>sql("set role authenticated;select * from vetit_return_policy.release_drafts"),/permission denied/);
+    await assert.rejects(()=>sql("set role vetit_return_policy_preview_runtime;select author_id from vetit_return_policy.release_drafts"),/permission denied/);
+    await assert.rejects(()=>sql("set role anon;select public.vetit_return_policy_previews('[]'::jsonb)"),/permission denied/);
+    await assert.rejects(()=>sql("set role vetit_return_policy_runtime;update vetit_return_policy.release_drafts set disclosure_text='changed'"),/permission denied/);
+    // Supersession never falls back to old wording, including after rejection.
+    assert.equal((await stage(second,first,text+' Updated presentation.')).state,'staged');
+    assert.equal((await preview()).rows[0].state,'review_required');
+    assert.equal((await decision(first,hash)).state,'conflict');
+    const two=await read();assert.equal((await decision(second,two.latest.disclosure_digest,charlie,releaser,'reject')).state,'rejected');
+    assert.equal((await preview()).rows[0].state,'review_required');
+    assert.equal((await stage(third,second,text+' Replacement wording.')).state,'staged');
+    const three=await read();assert.equal((await decision(third,three.latest.disclosure_digest)).state,'released');
+    assert.equal((await preview()).rows[0].releaseId,third);
+    await sql(`update public.categories set slug='disposable-policy-reclassified' where id='${policyCategory}'`);
+    assert.equal((await preview()).rows[0].state,'review_required');
+    assert.equal((await read()).releaseCurrent,false);
+    // Withdrawal remains possible even for a stale catalogue entry.
+    const withdrawal={action:'withdraw',releaseId:third,disclosureDigest:three.latest.disclosure_digest,reference:'SYNTHETIC-WITHDRAWAL'};
+    assert.equal((await command(charlie,withdrawal,staff)).state,'restricted');
+    assert.equal((await command(charlie,withdrawal,releaser)).state,'withdrawn');
+    assert.equal((await preview()).rows[0].state,'review_required');
+    assert.equal(await sql('select count(*) from vetit_return_policy.release_drafts'),'3');
+    assert.equal(await sql('select count(*) from vetit_return_policy.release_decisions'),'3');
+    assert.equal(await sql('select count(*) from vetit_return_policy.release_withdrawals'),'1');
   });
   if(fullMarketplace) await t.test('shared favourites: own rows, public revalidation, legacy preservation and idempotent writes',async()=>{
     await sql(await readFile(new URL('../supabase/test-project/customer-favourites.proposal.sql',import.meta.url),'utf8'));

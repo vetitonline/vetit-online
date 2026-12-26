@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import * as checkoutHold from '../src/lib/commerce/checkout-hold.js';
 import * as stockReview from '../src/lib/commerce/stock-review.js';
+import * as returnPolicyPreview from '../src/lib/commerce/return-policy-preview.js';
 import * as quoteContract from '../src/lib/commerce/checkout-quote.js';
 import * as selections from '../src/lib/commerce/selection-quote.js';
 import { requestCheckoutQuote } from '../src/lib/commerce/quote-client.js';
@@ -69,7 +70,7 @@ test('web and native submit separate options through the authenticated quote rou
   const adapters = {
     '../../../lib/api/read-bounded-body': {readBoundedBody: async request => request.text()},
     '../../../lib/commerce/checkout-quote.js': quoteContract,
-    '../../../lib/commerce/stock-review.js':stockReview,'../../../lib/commerce/checkout-hold.js':checkoutHold,
+    '../../../lib/commerce/stock-review.js':stockReview,'../../../lib/commerce/return-policy-preview.js':returnPolicyPreview,'../../../lib/commerce/checkout-hold.js':checkoutHold,
     '../../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:()=>{throw Error('disabled');}},
     '../../../lib/commerce/selection-quote.js': selections,
     '../../../lib/supabase/api-auth': {authenticateApiRequest: async (request,cookies) => ({state: request.headers.get('authorization') === 'Bearer synthetic-token' || cookies.signedIn ? 'authenticated' : 'unauthenticated'})},

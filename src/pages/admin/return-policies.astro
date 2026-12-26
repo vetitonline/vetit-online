@@ -2,6 +2,7 @@
 import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
 import {randomUUID} from 'node:crypto';
+import {returnPolicyReleaseEnabled} from '../../lib/commerce/return-policy-preview.js';
 import {authenticateApiRequest} from '../../lib/supabase/api-auth';
 import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
 import {readBoundedBody} from '../../lib/api/read-bounded-body';
@@ -53,7 +54,7 @@ const labels={ordinary_nonregulated:'Ordinary non-regulated',sealed_consumable:'
 <form method="get" action="/admin/return-policies" class="seller-form"><label>Exact product variant ID <input name="variant" type="text" value={variantId.slice(0,36)} maxlength="36" required/></label><button class="button button-secondary" type="submit">Load variant</button></form>
 {problem&&<p role="alert">{problem}</p>}
 {page&&<>
-<section class="seller-panel"><h2>{page.scope.title}</h2><dl><dt>Seller SKU</dt><dd>{page.scope.sku}</dd><dt>Category</dt><dd>{page.scope.categorySlug}</dd><dt>Listing</dt><dd>{page.scope.listingId}</dd><dt>Seller business</dt><dd>{page.scope.businessId}</dd></dl>
+<section class="seller-panel"><h2>{page.scope.title}</h2>{returnPolicyReleaseEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_POLICY_RELEASES)&&<p><a href={'/admin/return-policy-releases?variant='+page.scope.variantId}>Manage exact disclosure release</a></p>}<dl><dt>Seller SKU</dt><dd>{page.scope.sku}</dd><dt>Category</dt><dd>{page.scope.categorySlug}</dd><dt>Listing</dt><dd>{page.scope.listingId}</dd><dt>Seller business</dt><dd>{page.scope.businessId}</dd></dl>
 <p>{ordinary?'Potential ordinary category. Exact product review remains required.':'Routine automated refund candidates are disabled for this category.'}</p>
 {latest?<><h3>Latest policy revision {latest.revision_no}</h3>
 <p>{page.candidateCurrent?'Reviewed candidate — not published':!page.draftCurrent?'Catalogue changed — new review required':page.review?.decision==='rejected_candidate'?'Rejected candidate':'Awaiting independent review'}</p>

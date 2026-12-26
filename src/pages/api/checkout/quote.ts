@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { readBoundedBody, RequestTooLargeError } from '../../../lib/api/read-bounded-body';
 import type { QuoteRequestLine } from '../../../lib/commerce/checkout-quote.js';
 import { CheckoutQuoteError } from '../../../lib/commerce/checkout-quote.js';
+import {returnPolicyReleaseEnabled,reviewCheckoutReturnPolicies} from '../../../lib/commerce/return-policy-preview.js';
 import {allowTestCheckoutHold} from '../../../lib/commerce/checkout-hold.js';
 import {allowTestCheckoutAvailability,reviewCheckoutStock} from '../../../lib/commerce/stock-review.js';
 import {callProposedCommerceRpc} from '../../../lib/supabase/proposed-commerce-rpc';
@@ -61,8 +62,10 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     const quote = calculateSelectionQuote({lines}, catalogue.products);
     const reviewed=allowTestCheckoutAvailability(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_CHECKOUT_STOCK_REVIEW)
       ?await reviewCheckoutStock(quote,args=>callProposedCommerceRpc(auth.supabase,'review_buyer_variant_availability',args)):quote;
+    const withPolicy=returnPolicyReleaseEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_POLICY_RELEASES)
+      ?await reviewCheckoutReturnPolicies(reviewed,args=>callProposedCommerceRpc(auth.supabase,'vetit_return_policy_previews',args)):reviewed;
     const holdReviewOwnerId=allowTestCheckoutHold(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_CHECKOUT_HOLD)?auth.user.id:undefined;
-    return json({ ...reviewed, apiVersion: 1,...(holdReviewOwnerId?{holdReviewOwnerId}:{}) }, 200);
+    return json({ ...withPolicy, apiVersion: 1,...(holdReviewOwnerId?{holdReviewOwnerId}:{}) }, 200);
   } catch (error) {
     if (error instanceof CheckoutQuoteError) {
       const status = error.code === 'listing_unavailable' ? 409 : 422;

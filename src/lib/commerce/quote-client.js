@@ -1,3 +1,4 @@
+import {normalizeReturnPolicyPreview} from './return-policy-preview.js';
 import {normalizeStockReviewState} from './stock-review.js';
 import { normalizeSelectionLines, selectionKey } from './selection-quote.js';
 export class QuoteClientError extends Error {
@@ -35,6 +36,7 @@ export async function requestCheckoutQuote(lines, { baseUrl = globalThis.locatio
       verified.push({...line, title:returned.title, category:returned.category, sellerName:returned.sellerName,
         unitAmountMinor:returned.unitAmountMinor, lineAmountMinor:returned.lineAmountMinor, currencyCode:'INR',
         ...(line.variantId ? {variantLabel:returned.variantLabel} : {}),
+        ...(returned.returnPolicyPreview!==undefined?{returnPolicyPreview:normalizeReturnPolicyPreview(returned.returnPolicyPreview,line.variantId)}:{}),
         ...(returned.stockAvailability!==undefined?{stockAvailability:normalizeStockReviewState(returned.stockAvailability,line.variantId)}:{})});
     }
     if (!Number.isSafeInteger(subtotalMinor) || subtotalMinor !== body.subtotalMinor) throw Error();

@@ -3,6 +3,9 @@ import type { Database } from './database.types';
 
 /** RPC contracts supplied by local, unapplied Test-only commerce proposals. */
 type ProposedCommerceRpcs = {
+  vetit_return_release_workspace:{args:{p_variant_id:string};returns:unknown};
+  vetit_return_release_command:{args:{p_command:import('../commerce/return-policy-release.js').ReleaseCommand};returns:unknown};
+  vetit_return_policy_previews:{args:import('../commerce/return-policy-preview.js').ReturnPolicyPreviewArgs;returns:unknown};
   vetit_return_policy_workspace:{args:import('../commerce/product-return-policy.js').PolicyReadArgs;returns:unknown};
   vetit_save_return_policy_draft:{args:import('../commerce/product-return-policy.js').PolicySaveArgs;returns:unknown};
   vetit_review_return_policy:{args:import('../commerce/product-return-policy.js').PolicyReviewArgs;returns:unknown};

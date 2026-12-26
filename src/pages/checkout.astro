@@ -22,6 +22,7 @@ import SiteHeader from '../components/SiteHeader.astro';
 <p>Delivery, tax and final total: not calculated. Any quoted subtotal is informational and can change.</p>
 </main></div>
 <script>
+  import {returnPolicyPreviewCopy} from '../lib/commerce/return-policy-preview.js';
   import { stockReviewLabel } from '../lib/commerce/stock-review.js';
   import { requestCheckoutQuote, QuoteClientError } from '../lib/commerce/quote-client.js';
   import { normalizeSelectionLines } from '../lib/commerce/selection-quote.js';
@@ -56,7 +57,16 @@ import SiteHeader from '../components/SiteHeader.astro';
         const title = document.createElement('h2'); title.textContent = item.variantLabel ? `${item.title} · ${item.variantLabel}` : item.title;
         const detail = document.createElement('p'); detail.textContent = `${item.sellerName} · ${item.quantity} × ${formatWorkspaceMoney(item.unitAmountMinor)} = ${formatWorkspaceMoney(item.lineAmountMinor)}`;
         const availability=document.createElement('p'); availability.textContent=stockReviewLabel(item.stockAvailability);
-        row.append(title,detail,availability); lines.append(row);
+        row.append(title,detail,availability);
+        if(item.returnPolicyPreview){
+          const copy=returnPolicyPreviewCopy(document.documentElement.lang),policy=item.returnPolicyPreview;
+          const section=document.createElement('section'),heading=document.createElement('h3'),label=document.createElement('p'),terms=document.createElement('p');
+          heading.textContent=copy.heading;label.textContent=policy.state==='released'?copy.released+' · '+policy.policyRevision:copy.review_required;
+          section.append(heading,label);
+          if(policy.state==='released'){terms.textContent=policy.disclosureText;terms.setAttribute('style','white-space:pre-wrap;overflow-wrap:anywhere');section.append(terms);}
+          const note=document.createElement('p');note.textContent=copy.note;section.append(note);row.append(section);
+        }
+        lines.append(row);
       });
       subtotal.textContent = `Current items subtotal / वस्तुओं का मूल्य: ${formatWorkspaceMoney(quote.subtotalMinor)}`;
       notifyHold(quote);

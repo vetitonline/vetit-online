@@ -218,3 +218,11 @@ test('actual web return decision displays next steps, not another submit or priv
   page.document.hidden=true;page.events.visibilitychange();assert.doesNotMatch(content.textContent,pattern);
  }
 });
+
+test('web checkout renders released disclosure as text only and clears it on cart change',async()=>{
+ const variantId='10000000-0000-4000-8000-000000000002',terms='<b>Synthetic terms only</b>';
+ const body={apiVersion:1,state:'quote_only',marketCode:'IN',currencyCode:'INR',lines:[{listingId:id,variantId,variantLabel:'Synthetic option',quantity:1,title:'Product',category:'Toys',sellerName:'Seller',unitAmountMinor:12550,lineAmountMinor:12550,currencyCode:'INR',returnPolicyPreview:{state:'released',releaseId:'10000000-0000-4000-8000-000000000003',policyRevision:'RETURN-10000000-0000-4000-8000-000000000004',locale:'en-IN',disclosureText:terms,disclosureDigest:'a'.repeat(64)}}],subtotalMinor:12550,deliveryMinor:null,feesMinor:null,totalMinor:null,checkoutEnabled:false};
+ const page=await mount('src/pages/checkout.astro',quoteDependencies(async()=>Response.json(body)),'',JSON.stringify([{id,variantId,quantity:1}]));
+ await page.elements.get('quote-refresh').emit('click');assert.ok(page.elements.get('quote-lines').textContent.includes(terms));assert.match(page.elements.get('quote-lines').textContent,/No purchase acceptance/);assert.equal(page.elements.get('quote-payment').disabled,true);
+ page.events.storage({key:'vetit-cart-v1'});assert.equal(page.elements.get('quote-lines').textContent,'');
+});
