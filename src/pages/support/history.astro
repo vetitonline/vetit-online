@@ -19,23 +19,23 @@ else if(auth?.state==='unavailable')Astro.response.status=503;
 {auth?.state==='authenticated'?<section id="history-workspace">
  <p id="history-status" role="status" aria-live="polite">Checking support history…</p>
  <div id="history-content"></div>
- <div class="history-actions"><button type="button" id="history-list" class="button button-secondary">All cases</button><button type="button" id="history-newest" class="button button-secondary" hidden>Newest messages</button><button type="button" id="history-older" class="button button-secondary" hidden>Older records</button></div>
+ <div class="history-actions"><button type="button" id="history-list" class="button button-secondary">All cases</button><button type="button" id="history-recheck" class="button button-secondary" hidden>Check this case</button><button type="button" id="history-newest" class="button button-secondary" hidden>Newest messages</button><button type="button" id="history-older" class="button button-secondary" hidden>Older records</button></div>
 </section>:auth?.state==='unavailable'?<p role="alert">Account verification is unavailable.</p>:<p><a href="/login?next=%2Fsupport%2Fhistory" class="button button-primary">Sign in to view your case history</a></p>}
 </>:<><h1>Page not available</h1><p>This feature is not enabled in this environment.</p></>}
 </main></div></body></html>
-<style>.support-history{max-width:46rem;margin:2rem auto;padding:0 1rem 2rem;line-height:1.6;overflow-wrap:anywhere}.history-actions{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem}.support-history [hidden]{display:none!important}.support-history :focus-visible{outline:2px solid #6339a8;outline-offset:3px}</style>
+<style>.support-history{max-width:46rem;margin:2rem auto;padding:0 1rem 2rem;line-height:1.6;overflow-wrap:anywhere}.history-actions{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem}.history-reply{display:grid;gap:.6rem;margin:1rem 0}.history-reply input[type=text]{width:100%;padding:.65rem}.support-history [hidden]{display:none!important}.support-history :focus-visible{outline:2px solid #6339a8;outline-offset:3px}</style>
 <script>
-import {supportCopy} from '../../lib/support/intake.js';
-import {createSupportHistoryWorkspace,supportEventAuthor,type SupportHistoryState} from '../../lib/support/history.js';
+import {supportCopy,supportMessageValid} from '../../lib/support/intake.js';
+import {createSupportHistoryWorkspace,supportEventAuthor,historyFollowupAllowed,type SupportHistoryState} from '../../lib/support/history.js';
 const workspace=document.getElementById('history-workspace');
 if(workspace){
- const status=document.getElementById('history-status')!,content=document.getElementById('history-content')!,list=document.getElementById('history-list') as HTMLButtonElement,newest=document.getElementById('history-newest') as HTMLButtonElement,older=document.getElementById('history-older') as HTMLButtonElement;
+ const status=document.getElementById('history-status')!,content=document.getElementById('history-content')!,list=document.getElementById('history-list') as HTMLButtonElement,newest=document.getElementById('history-newest') as HTMLButtonElement,older=document.getElementById('history-older') as HTMLButtonElement,recheck=document.getElementById('history-recheck') as HTMLButtonElement;
  const copy=supportCopy('en');
  const add=(tag:string,value:string,parent:HTMLElement=content)=>{const node=document.createElement(tag);node.textContent=value;parent.append(node);return node;};
  const date=(v:string)=>new Date(v).toLocaleString('en-IN');
  const render=(state:SupportHistoryState)=>{
-  content.replaceChildren();older.hidden=true;newest.hidden=true;list.disabled=state.phase==='loading';
-  status.textContent=state.phase==='loading'?'Checking support history…':state.phase==='unavailable'?'History unavailable. Select All cases to try again.':'';
+  content.replaceChildren();older.hidden=true;newest.hidden=true;recheck.hidden=state.phase!=='uncertain';list.disabled=state.phase==='loading'||state.phase==='submitting';
+  status.textContent=state.phase==='loading'?'Checking support history…':state.phase==='submitting'?copy.sending:state.phase==='uncertain'?'Follow-up not confirmed. Check this case before sending another reply.':state.phase==='unavailable'?'History unavailable. Select All cases to try again.':'';
   if(state.phase!=='ready')return;
   const page=state.page;older.hidden=!page.more;
   if(page.kind==='list'){
@@ -44,8 +44,20 @@ if(workspace){
     const button=add('button','View case conversation',card) as HTMLButtonElement;button.type='button';button.className='button button-secondary';button.setAttribute('aria-label','View conversation for '+row.caseId);button.addEventListener('click',()=>void host.open(row.caseId));
    }
   }else{
-   status.textContent='Case conversation — newest updates first';newest.hidden=false;
+   status.textContent=state.notice==='sent'?'Follow-up confirmed in the conversation.':state.notice==='limited'?copy.limited:'Case conversation — newest updates first';newest.hidden=false;
    older.textContent='Older messages';add('h2',copy.topics[page.topic]);add('p',copy.statuses[page.caseStatus]+' · '+page.caseId);add('h3','Original request');add('p',date(page.createdAt));add('p',page.initialMessage);
+   if(historyFollowupAllowed(page)){
+    const box=document.createElement('section');box.className='history-reply seller-panel';content.append(box);
+    const action=page.caseStatus==='resolved'?copy.reopen:copy.followup;
+    add('h3',action,box);add('p',copy.notice,box);
+    const label=add('label',copy.message,box);label.setAttribute('for','case-reply-message');
+    const input=document.createElement('input');input.type='text';input.id='case-reply-message';input.maxLength=500;input.autocomplete='off';box.append(input);
+    const confirmLabel=document.createElement('label'),confirmed=document.createElement('input');confirmed.type='checkbox';confirmLabel.append(confirmed);add('span',page.caseStatus==='resolved'?' I confirm I want to reopen this support case.':' I confirm I want to send this reply to support.',confirmLabel);box.append(confirmLabel);
+    const button=add('button',action,box) as HTMLButtonElement;button.type='button';button.className='button button-primary';button.disabled=true;
+    const sync=()=>{button.disabled=!confirmed.checked||!supportMessageValid(input.value);};
+    input.addEventListener('input',()=>{confirmed.checked=false;sync();});confirmed.addEventListener('change',sync);
+    button.addEventListener('click',()=>{if(!button.disabled&&confirmed.checked&&supportMessageValid(input.value))void host.followup(page.caseId,page.caseVersion,input.value,true);});
+   }
    add('h3','Conversation');
    if(!page.events.length)add('p','No updates yet.');
    for(const event of page.events){const card=document.createElement('section');card.className='seller-panel';content.append(card);add('h4',supportEventAuthor(event.status,'en')+' · '+copy.statuses[event.status],card);add('p',date(event.createdAt),card);add('p',event.message,card);}
@@ -57,7 +69,7 @@ if(workspace){
   if(!response.ok||response.redirected)throw Error('Session unavailable');
   const body=await response.json();if(body?.apiVersion!==1||body.state!=='available'||typeof body.userId!=='string')throw Error('Session unavailable');return{userId:body.userId};
  }});
- list.addEventListener('click',()=>void host.list());newest.addEventListener('click',()=>void host.newest());older.addEventListener('click',()=>void host.older());
+ list.addEventListener('click',()=>void host.list());newest.addEventListener('click',()=>void host.newest());older.addEventListener('click',()=>void host.older());recheck.addEventListener('click',()=>void host.recheck());
  document.addEventListener('visibilitychange',()=>{if(document.hidden)host.clear();else void host.list();});window.addEventListener('pagehide',()=>host.clear());
  window.addEventListener('pageshow',event=>{if(event.persisted&&!document.hidden)void host.list();});if(!document.hidden)void host.list();
 }

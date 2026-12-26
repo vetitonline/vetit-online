@@ -22,6 +22,7 @@ export function supportTransitions(state:SupportCaseStatus):StaffStatus[];
 export function supportFollowupAllowed(state:SupportCaseStatus):boolean;
 export function supportCustomerUpdate(state:SupportCaseStatus):boolean;
 export function supportFollowupCommand(v:unknown):SupportFollowup;
+export function normalizeSupportFollowupReceipt(v:unknown,actor:string,command:SupportFollowup):{state:'updated';accountId:string;caseId:string;caseVersion:number;caseStatus:'customer_replied'|'reopened';latestUpdate:SupportUpdate};
 export function normalizeSupportCase(v:unknown):SupportCase;
 export function normalizeSupportHistory(v:unknown,actor:string):SupportHistory;
 export function normalizeSupportQueue(v:unknown):{rows:({caseId:string;accountId:string;topic:SupportTopic;message:string;createdAt:string}&StaffSupportProgress)[];more:boolean};

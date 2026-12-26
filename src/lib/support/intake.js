@@ -23,7 +23,7 @@ export function supportFollowupCommand(v){
  return{action:'followup',caseId:id(v.caseId),expectedVersion:v.expectedVersion,message:note(v.message)};
 }
 const normalizeCommand=v=>v?.action==='followup'?supportFollowupCommand(v):supportCommand(v);
-function normalizeFollowup(v,actor,command){
+export function normalizeSupportFollowupReceipt(v,actor,command){
  if(v?.state!=='updated'||id(v.accountId)!==id(actor)||id(v.caseId)!==command.caseId||version(v.caseVersion)!==command.expectedVersion+1||!supportCustomerUpdate(v.caseStatus))throw Error('Invalid follow-up receipt');
  const progress=normalizeSupportProgress(v);
  if(progress.latestUpdate?.message!==command.message)throw Error('Invalid follow-up receipt');
@@ -108,7 +108,7 @@ export async function supportResponse(request,auth,enabled,invoke){
    if(['conflict','stale','invalid_transition'].includes(data?.state))return json({state:data.state},409);
    if(command.action==='followup'){
     if(['not_found','restricted'].includes(data?.state))return json({state:'not_found'},404);
-    return json(normalizeFollowup(data,auth.user.id,command));
+    return json(normalizeSupportFollowupReceipt(data,auth.user.id,command));
    }
    if(data?.state!=='received'||id(data.accountId)!==id(auth.user.id))throw Error();
    const receipt=normalizeSupportReceipt(data);
@@ -128,7 +128,7 @@ export async function requestSupport({baseUrl,expectedUserId,accessToken,command
  if(validated&&response.status===429&&payload.state==='limited')return{state:'limited'};
  if(!response.ok)throw Error('Request unconfirmed');
  if(!validated)return normalizeSupportHistory(payload,actor);
- if(validated.action==='followup')return normalizeFollowup(payload,actor,validated);
+ if(validated.action==='followup')return normalizeSupportFollowupReceipt(payload,actor,validated);
  if(payload.state!=='received'||id(payload.accountId)!==actor)throw Error('Invalid receipt');
  const result=normalizeSupportReceipt(payload);
  if(result.clientRequestId!==validated.clientRequestId||result.topic!==validated.topic)throw Error('Invalid receipt');
@@ -156,7 +156,7 @@ export function createSupportWorkspace({baseUrl,getIdentity,requestId,render,req
     const result=await request({...options,accessToken:before.accessToken,command});
     if(!valid())throw Error();
     if(result.state==='limited')limited=true;
-    else if(command.action==='followup')followed=normalizeFollowup(result,before.userId,command);
+    else if(command.action==='followup')followed=normalizeSupportFollowupReceipt(result,before.userId,command);
     else{
      if(result.state!=='received'||id(result.accountId)!==before.userId)throw Error();
      receipt=normalizeSupportReceipt(result);

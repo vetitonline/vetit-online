@@ -1,5 +1,5 @@
 import {resolveMobileApiBase} from '../supabase/test-endpoints.js';
-import {SUPPORT_TOPICS,supportMessageValid,supportCustomerUpdate} from './intake.js';
+import {SUPPORT_TOPICS,supportMessageValid,supportCustomerUpdate,supportFollowupAllowed,supportFollowupCommand,normalizeSupportFollowupReceipt,requestSupport} from './intake.js';
 const uuid=v=>{if(typeof v!=='string'||! /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v))throw Error('Invalid reference');return v.toLowerCase();};
 const time=v=>{if(typeof v!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(v)||!Number.isFinite(Date.parse(v)))throw Error('Invalid date');return v;};
 const version=v=>{if(!Number.isInteger(v)||v<0||v>2147483647)throw Error('Invalid version');return v;};
@@ -78,36 +78,61 @@ export async function requestSupportHistory({baseUrl,expectedUserId,accessToken,
  return query.kind==='list'?normalizeSupportHistoryPage(data,actor,query):normalizeSupportThread(data,query,actor);
 }
 const firstPage=()=>({kind:'list',beforeAt:null,beforeId:null});
-// Read-only paginated workspace; never persists text, and never publishes a
-// result from another account or a superseded request.
-export function createSupportHistoryWorkspace({baseUrl,getIdentity,render,request=requestSupportHistory,timeoutMs=10000}){
- let epoch=0,controller=null,disposed=false,owner=null,page=null;
- function clear(){epoch++;controller?.abort();controller=null;owner=null;page=null;if(!disposed)render({phase:'idle'});}
- async function run(query){
-  if(disposed)return;
-  const expected=owner,generation=++epoch;
-  controller?.abort();const abort=new AbortController();controller=abort;page=null;let timer;
+// Replies require the newest, owner-verified generation. An ambiguous send
+// never automatically retries; only a new read of that exact case can recover.
+export const historyFollowupAllowed=page=>page?.kind==='case'&&page.caseVersion>0&&page.events[0]?.version===page.caseVersion&&supportFollowupAllowed(page.caseStatus);
+export function createSupportHistoryWorkspace({baseUrl,getIdentity,render,request=requestSupportHistory,followupRequest=requestSupport,timeoutMs=10000}){
+ let epoch=0,controller=null,disposed=false,owner=null,page=null,sending=false,uncertainCase=null;
+ function clear(){epoch++;controller?.abort();controller=null;owner=null;page=null;sending=false;uncertainCase=null;if(!disposed)render({phase:'idle'});}
+ async function run(query,command=null,rechecking=false){
+  if(disposed||sending)return;
+  const expected=owner,generation=++epoch,previousStatus=page?.caseStatus;
+  controller?.abort();const abort=new AbortController();controller=abort;page=null;uncertainCase=null;sending=Boolean(command);let timer;
   const valid=()=>!disposed&&epoch===generation&&!abort.signal.aborted;
-  render({phase:'loading'});
+  render({phase:command?'submitting':'loading'});
   async function work(){
    const before=await getIdentity(abort.signal),actor=uuid(before.userId);
    if(!valid()||expected&&expected!==actor)throw Error('Account changed');
-   const data=await request({baseUrl,expectedUserId:actor,accessToken:before.accessToken,query,signal:abort.signal});
+   let receipt=null,notice,identity=before;
+   if(command){
+    const result=await followupRequest({baseUrl,expectedUserId:actor,accessToken:before.accessToken,command,signal:abort.signal});
+    if(!valid())throw Error('Cancelled');
+    if(result?.state==='limited')notice='limited';
+    else{
+     receipt=normalizeSupportFollowupReceipt(result,actor,command);
+     if(receipt.caseStatus!==(previousStatus==='resolved'?'reopened':'customer_replied'))throw Error('Unexpected transition');
+    }
+    identity=await getIdentity(abort.signal);
+    if(!valid()||uuid(identity.userId)!==actor)throw Error('Account changed');
+   }
+   const data=await request({baseUrl,expectedUserId:actor,accessToken:identity.accessToken,query,signal:abort.signal});
    const validated=query.kind==='list'?normalizeSupportHistoryPage(data,actor,query):normalizeSupportThread(data,query,actor);
    const after=await getIdentity(abort.signal);if(!valid()||uuid(after.userId)!==actor)throw Error('Account changed');
-   return{actor,validated};
+   if(receipt){
+    const observed=validated.kind==='case'&&validated.events.find(event=>event.version===receipt.caseVersion);
+    if(!observed||observed.status!==receipt.caseStatus||observed.message!==receipt.latestUpdate.message||observed.createdAt!==receipt.latestUpdate.updatedAt)throw Error('Follow-up not independently confirmed');
+    notice='sent';
+   }
+   return{actor,validated,notice};
   }
   try{
    const out=await Promise.race([work(),new Promise((_,reject)=>{timer=setTimeout(()=>{abort.abort();reject(Error());},timeoutMs);})]);
-   if(valid()){owner=out.actor;page=out.validated;render({phase:'ready',page});}
-  }catch{if(!disposed&&epoch===generation){page=null;render({phase:'unavailable'});}}
-  finally{clearTimeout(timer);if(epoch===generation)controller=null;}
+   if(valid()){owner=out.actor;page=out.validated;render({phase:'ready',page,...(out.notice?{notice:out.notice}:{})});}
+  }catch{if(!disposed&&epoch===generation){page=null;if(command||rechecking){uncertainCase=query.caseId;render({phase:'uncertain'});}else render({phase:'unavailable'});}}
+  finally{clearTimeout(timer);if(epoch===generation){controller=null;sending=false;}}
  }
+ const latest=caseId=>({kind:'case',caseId,beforeVersion:null});
  return{
   list:()=>run(firstPage()),
-  open:caseId=>{if(page?.kind!=='list'||!page.rows.some(row=>row.caseId===caseId))return Promise.resolve();return run({kind:'case',caseId,beforeVersion:null});},
+  open:caseId=>{if(page?.kind!=='list'||!page.rows.some(row=>row.caseId===caseId))return Promise.resolve();return run(latest(caseId));},
   older:()=>{if(!page?.more)return Promise.resolve();if(page.kind==='list'){const last=page.rows.at(-1);return run({kind:'list',beforeAt:last.createdAt,beforeId:last.caseId});}const last=page.events.at(-1);return run({kind:'case',caseId:page.caseId,beforeVersion:last.version});},
-  newest:()=>page?.kind==='case'?run({kind:'case',caseId:page.caseId,beforeVersion:null}):run(firstPage()),
+  newest:()=>page?.kind==='case'?run(latest(page.caseId)):run(firstPage()),
+  followup:(caseId,expectedVersion,message,confirmed)=>{
+   if(sending||!owner||confirmed!==true||!historyFollowupAllowed(page)||page.caseId!==caseId||page.caseVersion!==expectedVersion)return Promise.resolve();
+   let command;try{command=supportFollowupCommand({action:'followup',caseId:page.caseId,expectedVersion:page.caseVersion,message});}catch{return Promise.resolve();}
+   return run(latest(page.caseId),command);
+  },
+  recheck:()=>uncertainCase?run(latest(uncertainCase),null,true):Promise.resolve(),
   clear,dispose(){disposed=true;clear();}
  };
 }

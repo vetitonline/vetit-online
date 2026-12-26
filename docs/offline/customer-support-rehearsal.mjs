@@ -187,7 +187,31 @@ async function run(){
   assert.deepEqual(await thread(a,false,oldId,24),{state:'invalid_request'});
   await assert.rejects(as('anon',a,false,c=>c.query('select public.vetit_my_support_case_page()')),e=>e.code==='42501');
   await assert.rejects(as('authenticated',a,false,c=>c.query('select vetit_support_intake.read_case_thread($1,null,true)',[oldId])),e=>e.code==='42501');
+  // A second customer with unused follow-up quota proves that an older
+  // case can be reopened via the existing mutation and exact thread, without
+  // depending on the recent-20 endpoint or exposing another owner's data.
+  for(let i=0;i<21;i++)await q("insert into vetit_support_intake.cases(account_id,client_request_id,topic,message,created_at) values($1,$2,'order',$3,'2020-01-01T00:00:00Z')",[b,randomUUID(),note]);
+  const bfirst=await listCases(b),bend=bfirst.rows.at(-1),btail=await listCases(b,false,bend.createdAt,bend.caseId);
+  assert.equal(bfirst.rows.length,20);assert.equal(btail.rows.length,2);
+  const historical=btail.rows.at(-1).caseId;
+  assert.equal((await history(b)).rows.some(r=>r.caseId===historical),false);
+  const oldAck=await update(staff,true,historical),oldResolved=await update(staff,true,historical,oldAck.latestUpdate.eventId,'resolved');
+  const oldBefore=await thread(b,false,historical);assert.equal(oldBefore.caseVersion,2);assert.equal(oldBefore.caseStatus,'resolved');
+  assert.deepEqual(await follow(a,historical,2),{state:'not_found'});
+  const [oldReopen,oldRetry]=await Promise.all([follow(b,historical,2),follow(b,historical,2)]);
+  assert.equal(oldReopen.caseVersion,3);assert.equal(oldReopen.caseStatus,'reopened');assert.deepEqual(oldReopen,oldRetry);
+  const oldAfter=await thread(b,false,historical);assert.equal(oldAfter.caseVersion,3);
+  assert.deepEqual(oldAfter.events[0],{version:3,status:'reopened',message:oldReopen.latestUpdate.message,createdAt:oldReopen.latestUpdate.updatedAt});
+  assert.deepEqual(await thread(a,false,historical),{state:'not_found'});
+  assert.deepEqual(await update(staff,true,historical,oldResolved.latestUpdate.eventId,'escalated'),{state:'stale'});
+  assert.equal((await history(b)).rows.some(r=>r.caseId===historical),false);
+  let activePage=await queue(staff,true),activeOld=activePage.rows.find(r=>r.caseId===historical);
+  while(!activeOld&&activePage.more){const end=activePage.rows.at(-1);activePage=await queue(staff,true,end.createdAt,end.caseId);activeOld=activePage.rows.find(r=>r.caseId===historical);}
+  assert.equal(activeOld?.caseStatus,'reopened');
+  const readAck=await update(staff,true,historical,activeOld.latestUpdate.eventId,'acknowledged');assert.equal(readAck.state,'updated');
+  const historicalReply=await follow(b,historical,4,'Synthetic historical reply');assert.equal(historicalReply.caseStatus,'customer_replied');assert.equal(historicalReply.caseVersion,5);
+  assert.deepEqual((await thread(b,false,historical)).events[0],{version:5,status:'customer_replied',message:historicalReply.latestUpdate.message,createdAt:historicalReply.latestUpdate.updatedAt});
   assert.equal((await row('select state from public.synthetic_transactions where id=$1',[transaction])).state,'paid');
-  console.log('Support intake: concurrent idempotency, owner isolation, verified administrator queue, bounded submission/pagination, immutable concurrent staff/customer transitions, reopened active queue, follow-up quota, owner-only status, older case pagination and complete private conversation, and no Auth/commerce access passed.');
+  console.log('Support intake: concurrent idempotency, owner isolation, verified administrator queue, bounded submission/pagination, immutable concurrent staff/customer transitions, reopened active queue, follow-up quota, owner-only status, older case pagination, complete private conversation, exact historical follow-up and reopening, and no Auth/commerce access passed.');
  }finally{await pool.end();}
 }

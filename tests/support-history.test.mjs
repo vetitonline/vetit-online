@@ -73,7 +73,7 @@ for(const platform of ['ios','android'])test('actual native support history open
 test('actual browser history uses text-only DOM and clears when hidden; staff template escapes messages',async()=>{
  const code=read('src/pages/support/history.astro').match(/<script>([\s\S]*?)<\/script>/)[1],compiled=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const node=()=>({children:[],textContent:'',hidden:false,disabled:false,handlers:{},replaceChildren(){this.children=[];},append(x){this.children.push(x);},setAttribute(){},addEventListener(k,fn){this.handlers[k]=fn;}});
- const nodes=new Map(['workspace','status','content','list','newest','older'].map(id=>['history-'+id,node()])),events={};
+ const nodes=new Map(['workspace','status','content','list','newest','older','recheck'].map(id=>['history-'+id,node()])),events={};
  const document={hidden:false,getElementById:id=>nodes.get(id),createElement:()=>node(),addEventListener(k,fn){events[k]=fn;}},window={addEventListener(){}},location={origin};
  const fake={...history,createSupportHistoryWorkspace:o=>history.createSupportHistoryWorkspace({...o,getIdentity,request:async v=>v.query.kind==='list'?list:v.query.beforeVersion===null?detail:older})};
  new Function('require','exports','document','window','location','fetch',compiled)(name=>name.endsWith('intake.js')?intake:fake,{},document,window,location,()=>{throw Error('unexpected fetch');});
@@ -93,4 +93,92 @@ test('actual administrator thread route verifies trusted role before separate RP
  const denied=await run({state:'authenticated',user:{id:other,user_metadata:{vetit_admin:true}}});assert.equal(denied.status,403);assert.equal(denied.reads,0);
  const ok=await run({state:'authenticated',user:{id:other,app_metadata:{vetit_admin:true}}});assert.equal(ok.status,200);assert.equal(ok.reads,1);assert.deepEqual(ok.thread,{kind:'case',...detail});
  const off=await run(auth,false);assert.equal(off.status,404);assert.equal(off.verified,0);
+});
+
+const replyText='Synthetic reply to a historical case';
+const firstRows=Array.from({length:20},(_,i)=>({...row,caseId:'90000000-0000-4000-8000-'+String(100+i).padStart(12,'0')}));
+const firstList={...list,rows:firstRows,more:true};
+const replied=(prior=detail,status='customer_replied')=>({...prior,caseVersion:24,caseStatus:status,events:[{version:24,status,message:replyText,createdAt:at},...prior.events.slice(0,19)]});
+const resolved={...detail,caseStatus:'resolved',events:[{...detail.events[0],status:'resolved'},...detail.events.slice(1)]};
+const receipt=(status='customer_replied')=>({state:'updated',accountId:owner,caseId,caseVersion:24,caseStatus:status,latestUpdate:{message:replyText,updatedAt:at}});
+function historicalWorkspace(options={}){
+ const states=[],queries=[],commands=[];let current=options.prior??detail;
+ const host=history.createSupportHistoryWorkspace({baseUrl:origin,getIdentity:options.getIdentity??getIdentity,render:s=>states.push(s),request:async o=>{
+  queries.push(o.query);if(o.query.kind==='list')return o.query.beforeId?list:firstList;
+  return o.query.beforeVersion===null?current:older;
+ },followupRequest:async o=>{commands.push(o.command);if(options.mutate)return options.mutate(o,v=>{current=v;});const status=current.caseStatus==='resolved'?'reopened':'customer_replied';current=replied(current,status);return receipt(status);}});
+ const open=async()=>{await host.list();await host.open(caseId);assert.equal(queries.length,1);await host.older();await host.open(caseId);};
+ return{host,states,queries,commands,open};
+}
+test('reply and reopening on a case outside the latest 20 reuse the same versioned mutation and verify the exact thread',async()=>{
+ for(const [prior,target] of [[detail,'customer_replied'],[resolved,'reopened']]){
+  const {host,states,queries,commands,open}=historicalWorkspace({prior});await open();
+  await host.older();await host.followup(caseId,23,replyText,true);assert.equal(commands.length,0);await host.newest();
+  await host.followup(caseId,23,replyText,false);await host.followup(caseId,23,'too short',true);await host.followup(other,23,replyText,true);await host.followup(caseId,22,replyText,true);assert.equal(commands.length,0);
+  await Promise.all([host.followup(caseId,23,replyText,true),host.followup(caseId,23,replyText,true),host.list()]);
+  assert.deepEqual(commands,[{action:'followup',caseId,expectedVersion:23,message:replyText}]);
+  assert.deepEqual(queries.at(-1),detailQuery);assert.equal(states.at(-1).notice,'sent');assert.equal(states.at(-1).page.events[0].status,target);
+  assert.equal(states.at(-1).page.events[0].message,replyText);assert.equal(history.historyFollowupAllowed(states.at(-1).page),false);
+  await host.followup(caseId,23,replyText,true);assert.equal(commands.length,1);host.dispose();
+ }
+});
+test('ambiguous or invalid receipt never claims success or sends again; explicit same-case read recovers',async()=>{
+ for(const failure of ['lost','mismatch','stale','wrong_actor']){
+  const {host,states,queries,commands,open}=historicalWorkspace({mutate:async(_o,set)=>{
+   if(failure==='lost'){set(replied());throw Error('lost receipt');}
+   if(failure==='mismatch')return receipt();
+   if(failure==='wrong_actor'){set(replied());return{...receipt(),accountId:other};}
+   throw Error('stale generation');
+  }});
+  await open();await host.followup(caseId,23,replyText,true);assert.equal(states.at(-1).phase,'uncertain');
+  await host.followup(caseId,23,replyText,true);assert.equal(commands.length,1);
+  await host.recheck();assert.equal(states.at(-1).phase,'ready');assert.equal(states.at(-1).notice,undefined);
+  assert.deepEqual(queries.at(-1),detailQuery);assert.equal(commands.length,1);host.dispose();
+ }
+});
+test('quota and concurrent staff update use refreshed history; stale account and background never publish late mutation',async()=>{
+ const limited=historicalWorkspace({mutate:async()=>({state:'limited'})});await limited.open();await limited.host.followup(caseId,23,replyText,true);assert.equal(limited.states.at(-1).notice,'limited');limited.host.dispose();
+ const next={...replied(),caseVersion:25,caseStatus:'acknowledged',events:[update(25),...replied().events.slice(0,19)]};
+ const concurrent=historicalWorkspace({mutate:async(_o,set)=>{set(next);return receipt();}});await concurrent.open();await concurrent.host.followup(caseId,23,replyText,true);assert.equal(concurrent.states.at(-1).notice,'sent');assert.equal(concurrent.states.at(-1).page.caseVersion,25);concurrent.host.dispose();
+ let resolve;const late=historicalWorkspace({mutate:()=>new Promise(r=>{resolve=r;})});await late.open();const pending=late.host.followup(caseId,23,replyText,true);await drainNativeTasks();late.host.clear();resolve(receipt());await pending;assert.equal(late.states.at(-1).phase,'idle');late.host.dispose();
+ let actor=owner;const changed=historicalWorkspace({getIdentity:async()=>({userId:actor}),mutate:async(_o,set)=>{set(replied());actor=other;return receipt();}});await changed.open();await changed.host.followup(caseId,23,replyText,true);assert.equal(changed.states.at(-1).phase,'uncertain');await changed.host.recheck();assert.equal(changed.states.at(-1).phase,'uncertain');assert.equal(changed.commands.length,1);changed.host.dispose();
+});
+test('historical follow-up shared clients use the existing signed API and gateway, with a fresh exact-case read',async()=>{
+ let current=detail,mutations=0;const queries=[],session='synthetic.header.signature',states=[];
+ const fetchImpl=async(url,init)=>{
+  const req=new Request(url,init);const rejected=nativeTestApiRejection(req);if(rejected)return rejected;
+  assert.equal(req.headers.get('authorization'),'Bearer '+session);
+  if(new URL(req.url).pathname==='/api/account/support')return intake.supportResponse(req,auth,true,async command=>{
+   mutations++;assert.deepEqual(command,{action:'followup',caseId,expectedVersion:23,message:replyText});current=replied();return{data:receipt(),error:null};
+  });
+  return history.supportHistoryResponse(req,auth,true,async query=>{queries.push(query);return{data:query.kind==='list'?(query.beforeId?list:firstList):current,error:null};});
+ };
+ const host=history.createSupportHistoryWorkspace({baseUrl:origin,getIdentity,render:s=>states.push(s),request:o=>history.requestSupportHistory({...o,fetchImpl}),followupRequest:o=>intake.requestSupport({...o,fetchImpl})});
+ await host.list();await host.older();await host.open(caseId);await host.followup(caseId,23,replyText,true);assert.equal(states.at(-1).notice,'sent');assert.equal(mutations,1);assert.equal(queries.length,4);assert.deepEqual(queries.at(-1),detailQuery);host.dispose();
+});
+for(const platform of ['ios','android'])test('actual native older case reply requires an explicit confirmation and clears draft on background '+platform,async()=>{
+ let current=resolved,writes=0;const session={snapshot:()=>({userId:owner}),getSession:getIdentity,subscribe:()=>()=>{}};
+ const ui=mountNativeComponent('NativeSupportHistory.tsx','NativeSupportHistory',{session,apiBaseUrl:origin,testApiOrigin:origin,onBack:()=>{}},{
+ '../../src/lib/support/intake.js':intake,'../../src/lib/support/history.js':{...history,createSupportHistoryWorkspace:o=>history.createSupportHistoryWorkspace({...o,request:async v=>v.query.kind==='list'?(v.query.beforeId?list:firstList):current,followupRequest:async v=>{writes++;assert.equal(v.command.message,replyText);current=replied(resolved,'reopened');return receipt('reopened');}})}
+ },{Platform:{OS:platform}});
+ await drainNativeTasks();ui.render();ui.button('Older cases').props.onPress();await drainNativeTasks();ui.render();ui.button('View case conversation').props.onPress();await drainNativeTasks();ui.render();
+ assert.equal(ui.button('Reopen case').props.disabled,true);ui.input(intake.supportCopy('en').message,replyText);assert.equal(ui.button('Reopen case').props.disabled,true);
+ ui.nodes().find(n=>n.props?.accessibilityRole==='checkbox').props.onPress();ui.render();assert.equal(ui.button('Reopen case').props.disabled,false);
+ ui.input(intake.supportCopy('en').message,replyText+' edited');assert.equal(ui.button('Reopen case').props.disabled,true);ui.input(intake.supportCopy('en').message,replyText);
+ ui.nodes().find(n=>n.props?.accessibilityRole==='checkbox').props.onPress();ui.render();ui.button('Reopen case').props.onPress();await drainNativeTasks();ui.render();
+ assert.equal(writes,1);assert.ok(ui.text().includes('Follow-up confirmed in the conversation.'));assert.ok(ui.text().includes(replyText));assert.equal(ui.button('Reopen case'),undefined);ui.appState('background');assert.ok(!ui.text().includes(replyText));ui.unmount();
+});
+test('actual web history sends an older case reply only after valid input and confirmation',async()=>{
+ const code=read('src/pages/support/history.astro').match(/<script>([\s\S]*?)<\/script>/)[1],compiled=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const node=tag=>({tag,children:[],textContent:'',hidden:false,disabled:false,checked:false,value:'',handlers:{},replaceChildren(){this.children=[];},append(x){this.children.push(x);},setAttribute(){},addEventListener(k,fn){this.handlers[k]=fn;}});
+ const nodes=new Map(['workspace','status','content','list','newest','older','recheck'].map(id=>['history-'+id,node(id)])),events={};
+ const document={hidden:false,getElementById:id=>nodes.get(id),createElement:node,addEventListener(k,fn){events[k]=fn;}},window={addEventListener(){}},location={origin};
+ let current=detail,writes=0;const fake={...history,createSupportHistoryWorkspace:o=>history.createSupportHistoryWorkspace({...o,getIdentity,request:async v=>v.query.kind==='list'?(v.query.beforeId?list:firstList):current,followupRequest:async o=>{writes++;assert.equal(o.command.message,replyText);current=replied();return receipt();}})};
+ new Function('require','exports','document','window','location','fetch',compiled)(name=>name.endsWith('intake.js')?intake:fake,{},document,window,location,()=>{throw Error('unexpected fetch');});
+ await drainNativeTasks();nodes.get('history-older').handlers.click();await drainNativeTasks();const content=nodes.get('history-content');content.children[0].children.at(-1).handlers.click();await drainNativeTasks();
+ const all=n=>[n,...n.children.flatMap(all)],form=all(content).find(n=>n.className==='history-reply seller-panel'),input=all(form).find(n=>n.type==='text'),checkbox=all(form).find(n=>n.type==='checkbox'),button=all(form).find(n=>n.tag==='button');
+ assert.equal(button.disabled,true);input.value=replyText;input.handlers.input();checkbox.checked=true;checkbox.handlers.change();assert.equal(button.disabled,false);
+ input.value=replyText+' edited';input.handlers.input();assert.equal(button.disabled,true);assert.equal(checkbox.checked,false);button.handlers.click();assert.equal(writes,0);
+ input.value=replyText;input.handlers.input();checkbox.checked=true;checkbox.handlers.change();button.handlers.click();await drainNativeTasks();
+ assert.equal(writes,1);assert.equal(nodes.get('history-status').textContent,'Follow-up confirmed in the conversation.');assert.ok(all(content).some(n=>n.textContent===replyText));document.hidden=true;events.visibilitychange();assert.equal(content.children.length,0);
 });
