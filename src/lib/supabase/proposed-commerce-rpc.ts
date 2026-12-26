@@ -37,6 +37,9 @@ type ProposedCommerceRpcs = {
     args: import('../seller/inventory-actions.js').InventoryRpcArgs;
     returns: import('../seller/inventory-actions.js').InventoryReceipt;
   };
+  vetit_my_support_notifications: { args:{p_before_at:string|null;p_before_case_id:string|null;p_before_version:number|null}; returns:unknown };
+  vetit_my_support_notification: { args:{p_case_id:string;p_version:number}; returns:unknown };
+  vetit_mark_support_notification_read: { args:{p_case_id:string;p_version:number}; returns:unknown };
   vetit_my_support_case_page: { args:{p_before_at:string|null;p_before_id:string|null}; returns:unknown };
   vetit_my_support_case_thread: { args:{p_case_id:string;p_before_version:number|null}; returns:unknown };
   vetit_admin_support_case_thread: { args:{p_case_id:string;p_before_version:number|null}; returns:unknown };

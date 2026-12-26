@@ -1,14 +1,15 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {AppState,Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import {NativeSupportHistory} from './NativeSupportHistory';
+import {NativeSupportNotifications} from './NativeSupportNotifications';
 import type {NativeModerationSession} from './moderation-session.js';
 import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
 import {createSupportWorkspace,supportCopy,SUPPORT_TOPICS,supportMessageValid,supportFollowupAllowed,supportCustomerUpdate,type SupportTopic,type SupportState} from '../../src/lib/support/intake.js';
 export function NativeSupport({session,apiBaseUrl,testApiOrigin,requestId,language='en'}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;requestId:()=>string;language?:'en'|'hi'}){
- const [state,setState]=useState<SupportState>({phase:'idle'}),[topic,setTopic]=useState<SupportTopic|null>(null),[message,setMessage]=useState(''),[confirmed,setConfirmed]=useState(false),[caseId,setCaseId]=useState<string|null>(null),[historyMode,setHistoryMode]=useState(false);
+ const [state,setState]=useState<SupportState>({phase:'idle'}),[topic,setTopic]=useState<SupportTopic|null>(null),[message,setMessage]=useState(''),[confirmed,setConfirmed]=useState(false),[caseId,setCaseId]=useState<string|null>(null),[mode,setMode]=useState<'recent'|'history'|'notifications'>('recent'),[initialCaseId,setInitialCaseId]=useState<string|null>(null);
  const host=useRef<ReturnType<typeof createSupportWorkspace>|null>(null),copy=supportCopy(language),hi=language==='hi';
  useEffect(()=>{
-  if(historyMode)return;
+  if(mode!=='recent')return;
   const owner=session.snapshot()?.userId;let active=true;
   const controller=createSupportWorkspace({baseUrl:resolveMobileApiBase(apiBaseUrl,testApiOrigin),requestId,render:s=>{if(active){setState(s);setTopic(null);setMessage('');setConfirmed(false);setCaseId(null);}},
    getIdentity:async signal=>{const identity=await session.getSession();if(!owner||identity.userId!==owner||signal.aborted)throw Error('Session changed');return identity;}});
@@ -16,18 +17,20 @@ export function NativeSupport({session,apiBaseUrl,testApiOrigin,requestId,langua
   const unsubscribe=session.subscribe(identity=>{if(identity?.userId!==owner)controller.clear();});
   const app=AppState.addEventListener('change',value=>{if(value==='active'&&session.snapshot()?.userId===owner)void controller.load();else controller.clear();});
   return()=>{active=false;unsubscribe();app.remove();controller.dispose();if(host.current===controller)host.current=null;};
- },[session,apiBaseUrl,testApiOrigin,requestId,historyMode]);
+ },[session,apiBaseUrl,testApiOrigin,requestId,mode]);
  const ready=state.phase==='ready',busy=state.phase==='loading'||state.phase==='submitting';
  const selected=ready?state.rows.find(row=>row.caseId===caseId&&supportFollowupAllowed(row.caseStatus)):undefined;
  const canSubmit=ready&&!state.retry&&(topic!==null||Boolean(selected))&&supportMessageValid(message)&&confirmed;
  const status=state.phase==='ready'?(state.limited?copy.limited:state.retry?(hi?'अंतिम अनुरोध की पुष्टि नहीं हुई।':'Last request not confirmed. You can retry the same request.'):state.rows.length?(hi?'हालिया अनुरोध (20 तक)':'Recent requests (up to 20).'):copy.empty):state.phase==='loading'?copy.loading:state.phase==='submitting'?copy.sending:state.phase==='uncertain'?copy.uncertain:state.phase==='unavailable'?copy.unavailable:'';
  const confirmLabel=hi?'मैंने संवेदनशील जानकारी की जाँच की है।':'I have checked my description for sensitive information.';
- if(historyMode)return <NativeSupportHistory session={session} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} language={language} onBack={()=>setHistoryMode(false)}/>;
+ if(mode==='notifications')return <NativeSupportNotifications session={session} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} language={language} onBack={()=>setMode('recent')} onOpenCase={id=>{setInitialCaseId(id);setMode('history');}}/>;
+ if(mode==='history')return <NativeSupportHistory session={session} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} language={language} initialCaseId={initialCaseId??undefined} backLabel={initialCaseId?(hi?'सहायता सूचनाओं पर लौटें':'Back to support notifications'):undefined} onBack={()=>{setMode(initialCaseId?'notifications':'recent');setInitialCaseId(null);}}/>;
  return <View style={styles.panel}>
   <Text accessibilityRole="header" style={styles.title}>{copy.title}</Text><Text style={styles.body}>{copy.notice}</Text>
   <Text style={styles.body}>{hi?'सहायता टीम के अपडेट हालिया अनुरोधों में दिखाई देंगे। समाधान का चिह्न वित्तीय लेनदेन की पुष्टि नहीं है।':'Staff updates appear in recent requests. Marked resolution is a staff decision, not proof of a financial or other transaction.'}</Text>
   <Text accessibilityLiveRegion="polite" style={styles.body}>{status}</Text>
-  <Pressable accessibilityRole="button" style={styles.button} onPress={()=>{host.current?.clear();setHistoryMode(true);}}><Text style={styles.label}>{hi?'सभी अनुरोध और बातचीत देखें':'View all cases and conversations'}</Text></Pressable>
+  <Pressable accessibilityRole="button" style={styles.button} onPress={()=>{host.current?.clear();setInitialCaseId(null);setMode('history');}}><Text style={styles.label}>{hi?'सभी अनुरोध और बातचीत देखें':'View all cases and conversations'}</Text></Pressable>
+  <Pressable accessibilityRole="button" style={styles.button} onPress={()=>{host.current?.clear();setMode('notifications');}}><Text style={styles.label}>{hi?'सहायता सूचनाएँ':'Support notifications'}</Text></Pressable>
   {ready&&state.rows.map(row=><View key={row.caseId} style={styles.card}><Text style={styles.label}>{copy.topics[row.topic]}</Text><Text style={styles.body}>{copy.statuses[row.caseStatus]}</Text>{row.latestUpdate&&<><Text style={styles.label}>{supportCustomerUpdate(row.caseStatus)?copy.customerUpdate:copy.staffUpdate}</Text><Text style={styles.body}>{row.latestUpdate.message} · {new Date(row.latestUpdate.updatedAt).toLocaleString('en-IN')}</Text></>}<Text selectable style={styles.body}>{row.caseId} · {new Date(row.createdAt).toLocaleString('en-IN')}</Text>
    {!state.retry&&supportFollowupAllowed(row.caseStatus)&&<Pressable accessibilityRole="button" accessibilityState={{selected:caseId===row.caseId}} onPress={()=>{setCaseId(row.caseId);setTopic(null);setMessage('');setConfirmed(false);}} style={[styles.button,caseId===row.caseId&&styles.selected]}><Text style={styles.label}>{row.caseStatus==='resolved'?copy.chooseReopen:copy.chooseFollowup}</Text></Pressable>}
   </View>)}

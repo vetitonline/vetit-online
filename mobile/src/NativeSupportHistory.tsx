@@ -4,8 +4,9 @@ import type {NativeModerationSession} from './moderation-session.js';
 import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
 import {supportCopy,supportMessageValid} from '../../src/lib/support/intake.js';
 import {createSupportHistoryWorkspace,supportEventAuthor,historyFollowupAllowed,type SupportHistoryState} from '../../src/lib/support/history.js';
-export function NativeSupportHistory({session,apiBaseUrl,testApiOrigin,language='en',onBack}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:'en'|'hi';onBack:()=>void}){
+export function NativeSupportHistory({session,apiBaseUrl,testApiOrigin,language='en',onBack,initialCaseId,backLabel}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:'en'|'hi';onBack:()=>void;initialCaseId?:string;backLabel?:string}){
  const [state,setState]=useState<SupportHistoryState>({phase:'idle'}),host=useRef<ReturnType<typeof createSupportHistoryWorkspace>|null>(null);
+ const startCase=useRef<string|null>(initialCaseId??null);
  const [message,setMessage]=useState(''),[confirmed,setConfirmed]=useState(false);
  const hi=language==='hi',copy=supportCopy(language);
  useEffect(()=>{
@@ -13,16 +14,16 @@ export function NativeSupportHistory({session,apiBaseUrl,testApiOrigin,language=
   const controller=createSupportHistoryWorkspace({baseUrl:resolveMobileApiBase(apiBaseUrl,testApiOrigin),render:s=>{if(active){setMessage('');setConfirmed(false);setState(s);}},getIdentity:async signal=>{
    const identity=await session.getSession();if(!owner||identity.userId!==owner||signal.aborted)throw Error('Session changed');return identity;
   }});
-  host.current=controller;void controller.list();
+  host.current=controller;startCase.current=initialCaseId??null;const load=()=>startCase.current?controller.openExact(startCase.current):controller.list();void load();
   const unsub=session.subscribe(identity=>{if(identity?.userId!==owner)controller.clear();});
-  const sub=AppState.addEventListener('change',value=>{if(value==='active'&&session.snapshot()?.userId===owner)void controller.list();else controller.clear();});
+  const sub=AppState.addEventListener('change',value=>{if(value==='active'&&session.snapshot()?.userId===owner)void load();else controller.clear();});
   return()=>{active=false;unsub();sub.remove();controller.dispose();if(host.current===controller)host.current=null;};
- },[session,apiBaseUrl,testApiOrigin]);
+ },[session,apiBaseUrl,testApiOrigin,initialCaseId]);
  const page=state.phase==='ready'?state.page:null;
  const canSend=confirmed&&supportMessageValid(message);
  const date=(v:string)=>new Date(v).toLocaleString('en-IN');
  return <View style={styles.panel}>
-  <Pressable accessibilityRole="button" style={styles.button} onPress={onBack}><Text style={styles.label}>{hi?'सहायता अनुरोध पर लौटें':'‹ Back to support requests'}</Text></Pressable>
+  <Pressable accessibilityRole="button" style={styles.button} onPress={onBack}><Text style={styles.label}>{backLabel??(hi?'सहायता अनुरोध पर लौटें':'‹ Back to support requests')}</Text></Pressable>
   <Text accessibilityRole="header" style={styles.title}>{hi?'सहायता का इतिहास':'Support case history'}</Text>
   {state.phase==='loading'&&<Text accessibilityLiveRegion="polite" style={styles.body}>{copy.loading}</Text>}
   {state.phase==='submitting'&&<Text accessibilityLiveRegion="polite" style={styles.body}>{copy.sending}</Text>}
@@ -49,7 +50,7 @@ export function NativeSupportHistory({session,apiBaseUrl,testApiOrigin,language=
    <Pressable accessibilityRole="button" style={styles.button} onPress={()=>void host.current?.newest()}><Text style={styles.label}>{hi?'नवीनतम संदेश':'Newest messages'}</Text></Pressable>
   </>}
   {page?.more&&<Pressable accessibilityRole="button" style={styles.button} onPress={()=>void host.current?.older()}><Text style={styles.label}>{page.kind==='case'?(hi?'पुराने संदेश':'Older messages'):(hi?'पुराने अनुरोध':'Older cases')}</Text></Pressable>}
-  <Pressable accessibilityRole="button" disabled={state.phase==='loading'||state.phase==='submitting'} accessibilityState={{disabled:state.phase==='loading'||state.phase==='submitting'}} style={styles.button} onPress={()=>void host.current?.list()}><Text style={styles.label}>{hi?'सभी अनुरोध':'All cases'}</Text></Pressable>
+  <Pressable accessibilityRole="button" disabled={state.phase==='loading'||state.phase==='submitting'} accessibilityState={{disabled:state.phase==='loading'||state.phase==='submitting'}} style={styles.button} onPress={()=>{startCase.current=null;void host.current?.list();}}><Text style={styles.label}>{hi?'सभी अनुरोध':'All cases'}</Text></Pressable>
  </View>;
 }
 const styles=StyleSheet.create({panel:{gap:12},title:{fontWeight:'700',fontSize:20,color:'#452779'},label:{fontWeight:'600',fontSize:16,color:'#452779'},body:{fontSize:16,lineHeight:23,color:'#292431'},button:{minHeight:48,borderWidth:1,borderColor:'#6339a8',borderRadius:8,padding:10,justifyContent:'center'},disabled:{opacity:.5},input:{borderWidth:1,borderColor:'#6339a8',borderRadius:8,padding:10,fontSize:16,minHeight:48,color:'#292431'},card:{borderWidth:1,borderColor:'#e8e1ed',borderRadius:8,padding:10,gap:6}});

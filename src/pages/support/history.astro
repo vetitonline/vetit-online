@@ -15,7 +15,7 @@ else if(auth?.state==='unavailable')Astro.response.status=503;
 ---
 <!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Support history | Vetit Online</title></head>
 <body><div class="page-shell"><SiteHeader/><main class="support-history">
-{enabled?<><h1>Support case history</h1><p><a href="/support">Back to support requests</a></p>
+{enabled?<><h1>Support case history</h1><p><a href="/support">Back to support requests</a> · <a href="/support/notifications">Support notifications</a></p>
 {auth?.state==='authenticated'?<section id="history-workspace">
  <p id="history-status" role="status" aria-live="polite">Checking support history…</p>
  <div id="history-content"></div>
@@ -69,8 +69,13 @@ if(workspace){
   if(!response.ok||response.redirected)throw Error('Session unavailable');
   const body=await response.json();if(body?.apiVersion!==1||body.state!=='available'||typeof body.userId!=='string')throw Error('Session unavailable');return{userId:body.userId};
  }});
- list.addEventListener('click',()=>void host.list());newest.addEventListener('click',()=>void host.newest());older.addEventListener('click',()=>void host.older());recheck.addEventListener('click',()=>void host.recheck());
- document.addEventListener('visibilitychange',()=>{if(document.hidden)host.clear();else void host.list();});window.addEventListener('pagehide',()=>host.clear());
- window.addEventListener('pageshow',event=>{if(event.persisted&&!document.hidden)void host.list();});if(!document.hidden)void host.list();
+ // A direct notification link opens only a syntactically valid exact case;
+ // the owner-scoped API still verifies access before any text is displayed.
+ const params=new URLSearchParams(location.search??'');
+ let direct=params.size===1&&params.getAll('caseId').length===1&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(params.get('caseId')??'')?params.get('caseId'):null;
+ const start=()=>direct?host.openExact(direct):host.list();
+ list.addEventListener('click',()=>{direct=null;void host.list();});newest.addEventListener('click',()=>void host.newest());older.addEventListener('click',()=>void host.older());recheck.addEventListener('click',()=>void host.recheck());
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)host.clear();else void start();});window.addEventListener('pagehide',()=>host.clear());
+ window.addEventListener('pageshow',event=>{if(event.persisted&&!document.hidden)void start();});if(!document.hidden)void start();
 }
 </script>

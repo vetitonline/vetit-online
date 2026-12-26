@@ -1,0 +1,16 @@
+export type SupportNotificationQuery={kind:'list';beforeAt:string|null;beforeCaseId:string|null;beforeVersion:number|null}|{kind:'event';caseId:string;version:number};
+export type SupportNotification={caseId:string;version:number;status:'acknowledged'|'escalated'|'resolved';createdAt:string;readAt:string|null};
+export type SupportNotificationPage={kind:'list';state:'available';accountId:string;rows:SupportNotification[];more:boolean};
+export type SupportNotificationEvent={kind:'event';state:'available';accountId:string;item:SupportNotification};
+export type SupportNotificationRead={state:'read';accountId:string;item:SupportNotification};
+export type SupportNotificationCommand={caseId:string;version:number};
+export type SupportNotificationState={phase:'idle'|'loading'|'marking'|'unavailable'|'uncertain'}|{phase:'ready';page:SupportNotificationPage;notice?:'read'|'unread'};
+export function parseSupportNotificationQuery(p:URLSearchParams):SupportNotificationQuery;
+export function supportNotificationParams(query:SupportNotificationQuery):URLSearchParams;
+export function supportNotificationReadCommand(v:unknown):SupportNotificationCommand;
+export function normalizeSupportNotifications(v:unknown,actor:string,query:SupportNotificationQuery):SupportNotificationPage|SupportNotificationEvent;
+export function normalizeSupportNotificationReceipt(v:unknown,actor:string,command:SupportNotificationCommand):SupportNotificationRead;
+export function supportNotificationsResponse(request:Request,auth:{state:'authenticated';user:{id:string}}|{state:'unavailable'|'unauthenticated'},enabled:boolean,invoke:(action:SupportNotificationQuery|({kind:'mark'}&SupportNotificationCommand))=>Promise<{data:unknown;error:unknown}>):Promise<Response>;
+export function requestSupportNotifications(options:{baseUrl:string;expectedUserId:string;accessToken?:string;query?:SupportNotificationQuery;command?:SupportNotificationCommand;signal?:AbortSignal;fetchImpl?:typeof fetch}):Promise<SupportNotificationPage|SupportNotificationEvent|SupportNotificationRead>;
+export function createSupportNotificationWorkspace(options:{baseUrl:string;getIdentity:(signal:AbortSignal)=>Promise<{userId:string;accessToken?:string}>;render:(state:SupportNotificationState)=>void;request?:typeof requestSupportNotifications;timeoutMs?:number}):{newest():Promise<void>;older():Promise<void>;markRead(caseId:string,eventVersion:number):Promise<void>;recheck():Promise<void>;clear():void;dispose():void};
+export function supportNotificationCopy(language:string):Record<'title'|'notice'|'loading'|'marking'|'unavailable'|'uncertain'|'confirmed'|'unconfirmed'|'empty'|'unread'|'read'|'mark'|'open'|'newest'|'older'|'recheck'|'back',string>;

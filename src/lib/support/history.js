@@ -124,6 +124,9 @@ export function createSupportHistoryWorkspace({baseUrl,getIdentity,render,reques
  const latest=caseId=>({kind:'case',caseId,beforeVersion:null});
  return{
   list:()=>run(firstPage()),
+  // An exact reference from a notification/deep link still requires the
+  // server's independent owner check. It never exposes an unverified case.
+  openExact:caseId=>{let value;try{value=uuid(caseId);}catch{return Promise.resolve();}return run(latest(value));},
   open:caseId=>{if(page?.kind!=='list'||!page.rows.some(row=>row.caseId===caseId))return Promise.resolve();return run(latest(caseId));},
   older:()=>{if(!page?.more)return Promise.resolve();if(page.kind==='list'){const last=page.rows.at(-1);return run({kind:'list',beforeAt:last.createdAt,beforeId:last.caseId});}const last=page.events.at(-1);return run({kind:'case',caseId:page.caseId,beforeVersion:last.version});},
   newest:()=>page?.kind==='case'?run(latest(page.caseId)):run(firstPage()),

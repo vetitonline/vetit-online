@@ -12,7 +12,7 @@ async function run(){
  const a=randomUUID(),b=randomUUID(),staff=randomUUID(),nonce=randomUUID(),note='Synthetic support description only';
  async function as(role,uid,admin,fn,commit=false,supervisor=false){
   const c=await pool.connect();try{
-   await c.query('begin');assert.ok(['anon','authenticated','vetit_support_writer','vetit_support_staff','vetit_support_customer','vetit_support_assigner'].includes(role));await c.query('set local role '+role);
+   await c.query('begin');assert.ok(['anon','authenticated','vetit_support_writer','vetit_support_staff','vetit_support_customer','vetit_support_assigner','vetit_support_notifier'].includes(role));await c.query('set local role '+role);
    await c.query("select set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claims',$2,true)",[uid??'',JSON.stringify({app_metadata:{vetit_admin:admin,vetit_support_supervisor:supervisor},user_metadata:{vetit_admin:true,vetit_support_supervisor:true}})]);
    const result=await fn(c);await c.query(commit?'commit':'rollback');return result;
   }catch(e){await c.query('rollback');throw e;}finally{c.release();}
@@ -24,6 +24,9 @@ async function run(){
  const follow=(uid,caseId,expected=1,message=customerNote,admin=false)=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_followup_support_case($1,$2,$3) r',[caseId,expected,message])).rows[0].r,true);
  const update=(uid,admin,caseId,previous=null,status='acknowledged',message=staffNote,assignmentVersion=1)=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_staff_update_support_case($1,$2,$3,$4,$5) r',[caseId,previous,status,message,assignmentVersion])).rows[0].r,true);
  const assign=(uid,admin,caseId,expected=0,action='claim',reason=null,supervisor=false)=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_staff_assign_support_case($1,$2,$3,$4) r',[caseId,expected,action,reason])).rows[0].r,true,supervisor);
+ const notifications=(uid,admin=false,at=null,caseId=null,version=null)=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_my_support_notifications($1,$2,$3) r',[at,caseId,version])).rows[0].r);
+ const notification=(uid,caseId,version,admin=false)=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_my_support_notification($1,$2) r',[caseId,version])).rows[0].r);
+ const markNotification=(uid,caseId,version,admin=false)=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_mark_support_notification_read($1,$2) r',[caseId,version])).rows[0].r,true);
  try{
   assert.deepEqual(await row("select current_database() name,host(inet_server_addr()) host"),{name:'vetit_payment_inbox_scratch',host:'127.0.0.1'});
   assert.equal((await row("select count(*)::int n from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p','v','m','f','S')")).n,0);
@@ -31,6 +34,8 @@ async function run(){
   for(const actor of [a,b,staff])await q('insert into auth.users values($1,$2)',[actor,'private-synthetic@example.invalid']);
   const transaction=randomUUID();await q('insert into public.synthetic_transactions values($1,$2,$3)',[transaction,a,'paid']);
   assert.deepEqual(await history(a),{state:'available',accountId:a,rows:[]});
+  assert.deepEqual(await notifications(a),{state:'available',accountId:a,rows:[],more:false});
+  assert.deepEqual(await notifications(null,true),{state:'restricted'});
   assert.deepEqual(await history(null),{state:'restricted'});
   assert.deepEqual(await submit(null),{state:'restricted'});
   for(const invalid of [[null,'order',note],[nonce,'bogus',note],[nonce,'order','short'],[nonce,'order','x'.repeat(501)],[nonce,'order','bad\nmessage value'],[nonce,'order',' '+note],[nonce,'order',null]])assert.deepEqual(await submit(a,...invalid),{state:'invalid_request'});
@@ -40,6 +45,7 @@ async function run(){
   assert.deepEqual(await submit(a,nonce,'order',note+' changed'),{state:'conflict'});
   const {state,accountId,...projected}=first;
   assert.deepEqual(await history(a),{state:'available',accountId:a,rows:[{...projected,caseVersion:0,caseStatus:'received',latestUpdate:null}]});
+  assert.deepEqual(await notifications(a),{state:'available',accountId:a,rows:[],more:false});
   assert.deepEqual(await history(b),{state:'available',accountId:b,rows:[]});
   assert.deepEqual(await history(staff,true),{state:'available',accountId:staff,rows:[]});
   assert.deepEqual(await queue(a),{state:'restricted'});assert.deepEqual(await queue(null,true),{state:'restricted'});
@@ -265,7 +271,48 @@ async function run(){
   await assert.rejects(as('vetit_support_assigner',staff,true,c=>c.query('select email from auth.users')),e=>e.code==='42501');
   await assert.rejects(as('anon',staff,true,c=>c.query("select public.vetit_staff_assign_support_case($1,0,'claim',null)",[workCase])),e=>e.code==='42501');
   assert.deepEqual(await row("select rolcanlogin,rolbypassrls,rolsuper,pg_has_role('authenticated','vetit_support_assigner','MEMBER') member from pg_roles where rolname='vetit_support_assigner'"),{rolcanlogin:false,rolbypassrls:false,rolsuper:false,member:false});
+  // Notification identity derives from the existing immutable staff events,
+  // including tied timestamps in an older conversation. No new staff update
+  // or duplicated notification payload is written to generate a notice.
+  const tieCase=olderCases.rows.find(r=>r.caseId!==oldId).caseId;
+  const tieAck=await row("insert into vetit_support_intake.case_events(case_id,generation,status,actor_id,message,created_at) values($1,1,'acknowledged',$2,$3,'2020-01-02T00:00:00Z') returning event_id",[tieCase,staff,staffNote]);
+  await q("insert into vetit_support_intake.case_events(case_id,generation,previous_event_id,previous_status,status,actor_id,message,created_at) values($1,2,$2,'acknowledged','escalated',$3,$4,'2020-01-02T00:00:00Z')",[tieCase,tieAck.event_id,staff,staffNote]);
+  const newPage=await notifications(a);assert.equal(newPage.state,'available');assert.equal(newPage.accountId,a);assert.equal(newPage.rows.length,20);assert.equal(newPage.more,true);
+  const allNotices=[...newPage.rows];let npage=newPage;
+  while(npage.more){const end=npage.rows.at(-1);npage=await notifications(a,false,end.createdAt,end.caseId,end.version);allNotices.push(...npage.rows);}
+  const expectedNotices=(await row("select count(*)::int n from vetit_support_intake.case_events e join vetit_support_intake.cases c on c.case_id=e.case_id where c.account_id=$1 and e.status in ('acknowledged','escalated','resolved')",[a])).n;
+  assert.equal(allNotices.length,expectedNotices);assert.equal(new Set(allNotices.map(r=>r.caseId+':'+r.version)).size,expectedNotices);
+  assert.deepEqual(allNotices.slice(-2).map(r=>[r.caseId,r.version]),[[tieCase,2],[tieCase,1]]);
+  assert.ok(allNotices.every(r=>r.readAt===null&&['acknowledged','escalated','resolved'].includes(r.status)));
+  assert.doesNotMatch(JSON.stringify(allNotices),/message|actorId|eventId|assignment|clientRequestId|Synthetic/);
+  assert.deepEqual(await notifications(staff,true),{state:'available',accountId:staff,rows:[],more:false});
+  assert.equal((await notifications(b,true)).rows.every(r=>r.caseId===historical),true);
+  assert.deepEqual(await notifications(a,false,newPage.rows.at(-1).createdAt,null,null),{state:'invalid_request'});
+  const tieBefore=await thread(a,false,tieCase),exact=await notification(a,tieCase,1);
+  assert.equal(exact.item.readAt,null);assert.equal(exact.item.status,'acknowledged');
+  assert.deepEqual(await notification(b,tieCase,1,true),{state:'not_found'});
+  assert.deepEqual(await markNotification(staff,tieCase,1,true),{state:'not_found'});
+  assert.deepEqual(await markNotification(a,oldId,2),{state:'not_found'}); // customer reply, not a staff notification
+  assert.deepEqual(await markNotification(a,tieCase,0),{state:'invalid_request'});
+  const [marked,markedRetry]=await Promise.all([markNotification(a,tieCase,1),markNotification(a,tieCase,1)]);
+  assert.equal(marked.state,'read');assert.ok(marked.item.readAt);assert.deepEqual(marked,markedRetry);
+  assert.deepEqual(await notification(a,tieCase,1),{...marked,state:'available'});
+  const markedPage=await notifications(a,false,newPage.rows.at(-1).createdAt,newPage.rows.at(-1).caseId,newPage.rows.at(-1).version);
+  assert.equal(markedPage.rows.find(r=>r.caseId===tieCase&&r.version===1).readAt,marked.item.readAt);
+  assert.equal((await row('select count(*)::int n from vetit_support_intake.notification_reads')).n,1);
+  assert.deepEqual(await thread(a,false,tieCase),tieBefore);
+  assert.equal((await notification(a,tieCase,2)).item.readAt,null);
+  for(const role of ['authenticated','vetit_support_customer','vetit_support_staff','vetit_support_writer','vetit_support_assigner'])await assert.rejects(as(role,a,false,c=>c.query('select * from vetit_support_intake.notification_reads')),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_notifier',b,true,c=>c.query('insert into vetit_support_intake.notification_reads(case_id,generation) values($1,2)',[tieCase])),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_notifier',a,false,c=>c.query('insert into vetit_support_intake.notification_reads(case_id,generation) values($1,2)',[oldId])),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_notifier',a,false,c=>c.query('select message,actor_id from vetit_support_intake.case_events')),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_notifier',a,false,c=>c.query('delete from vetit_support_intake.notification_reads')),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_notifier',a,false,c=>c.query('update vetit_support_intake.notification_reads set read_at=clock_timestamp()')),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_notifier',a,false,c=>c.query("update public.synthetic_transactions set state='cancelled'")),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_notifier',a,false,c=>c.query('select email from auth.users')),e=>e.code==='42501');
+  await assert.rejects(as('anon',a,false,c=>c.query('select public.vetit_my_support_notifications()')),e=>e.code==='42501');
+  assert.deepEqual(await row("select rolcanlogin,rolbypassrls,rolsuper,pg_has_role('authenticated','vetit_support_notifier','MEMBER') member from pg_roles where rolname='vetit_support_notifier'"),{rolcanlogin:false,rolbypassrls:false,rolsuper:false,member:false});
   assert.equal((await row('select state from public.synthetic_transactions where id=$1',[transaction])).state,'paid');
-  console.log('Support intake: concurrent idempotency, owner isolation, verified administrator queue, bounded submission/pagination, immutable concurrent staff/customer transitions, reopened active queue, follow-up quota, owner-only status, older case pagination, complete private conversation, exact historical follow-up and reopening, immutable exclusive assignment, supervisor handoff, queue filters and no Auth/commerce access passed.');
+  console.log('Support intake: concurrent idempotency, owner isolation, verified administrator queue, bounded submission/pagination, immutable concurrent staff/customer transitions, reopened active queue, follow-up quota, owner-only status, older case pagination, complete private conversation, exact historical follow-up and reopening, immutable exclusive assignment, supervisor handoff, queue filters, owner-only staff-event notifications, stable pagination and concurrent immutable read markers, and no Auth/commerce access passed.');
  }finally{await pool.end();}
 }

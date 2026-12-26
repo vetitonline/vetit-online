@@ -397,4 +397,83 @@ alter function public.vetit_admin_support_queue(timestamptz,uuid,text) owner to 
 revoke create on schema public from vetit_support_writer;
 revoke all on function public.vetit_my_support_cases(),public.vetit_submit_support_case(uuid,text,text),public.vetit_admin_support_queue(timestamptz,uuid,text) from public,anon,authenticated;
 grant execute on function public.vetit_my_support_cases(),public.vetit_submit_support_case(uuid,text,text),public.vetit_admin_support_queue(timestamptz,uuid,text) to authenticated;
+-- Private, in-app customer notifications. Derive exactly one notification for
+-- each immutable customer-facing staff event: no copied message, staff actor,
+-- duplicate outbox, external recipient, delivery claim or provider integration.
+create role vetit_support_notifier nologin noinherit nobypassrls;
+grant usage on schema vetit_support_intake,public,auth to vetit_support_notifier;
+grant execute on function auth.uid() to vetit_support_notifier;
+grant select(case_id,account_id) on vetit_support_intake.cases to vetit_support_notifier;
+create policy support_notify_case_read on vetit_support_intake.cases for select to vetit_support_notifier
+ using(account_id=(select auth.uid()));
+grant select(case_id,generation,status,created_at) on vetit_support_intake.case_events to vetit_support_notifier;
+create policy support_notify_event_read on vetit_support_intake.case_events for select to vetit_support_notifier
+ using(status in ('acknowledged','escalated','resolved') and exists(select 1 from vetit_support_intake.cases c where c.case_id=case_events.case_id and c.account_id=(select auth.uid())));
+create index support_notification_events on vetit_support_intake.case_events(case_id,created_at desc,generation desc) where status in ('acknowledged','escalated','resolved');
+create table vetit_support_intake.notification_reads(
+ case_id uuid not null,
+ generation integer not null check(generation>=1),
+ read_at timestamptz not null default clock_timestamp(),
+ primary key(case_id,generation),
+ foreign key(case_id,generation) references vetit_support_intake.case_events(case_id,generation)
+);
+alter table vetit_support_intake.notification_reads enable row level security;
+revoke all on vetit_support_intake.notification_reads from public,anon,authenticated;
+grant select on vetit_support_intake.notification_reads to vetit_support_notifier;
+grant insert(case_id,generation) on vetit_support_intake.notification_reads to vetit_support_notifier;
+create policy support_notification_read_own on vetit_support_intake.notification_reads for select to vetit_support_notifier
+ using(exists(select 1 from vetit_support_intake.case_events e where e.case_id=notification_reads.case_id and e.generation=notification_reads.generation and e.status in ('acknowledged','escalated','resolved')));
+create policy support_notification_mark_own on vetit_support_intake.notification_reads for insert to vetit_support_notifier
+ with check(exists(select 1 from vetit_support_intake.case_events e where e.case_id=notification_reads.case_id and e.generation=notification_reads.generation and e.status in ('acknowledged','escalated','resolved')));
+create function public.vetit_my_support_notifications(p_before_at timestamptz default null,p_before_case_id uuid default null,p_before_version integer default null) returns jsonb
+language plpgsql stable security definer set search_path='' set row_security=on as $$
+declare results jsonb; more boolean;
+begin
+ if auth.uid() is null then return jsonb_build_object('state','restricted');end if;
+ if (p_before_at is null)<>(p_before_case_id is null) or (p_before_at is null)<>(p_before_version is null) or p_before_version<1 then return jsonb_build_object('state','invalid_request');end if;
+ with page as (
+  select e.case_id,e.generation,e.status,e.created_at from vetit_support_intake.cases c join vetit_support_intake.case_events e on e.case_id=c.case_id
+  where c.account_id=auth.uid() and e.status in ('acknowledged','escalated','resolved')
+   and (p_before_at is null or (e.created_at,e.case_id,e.generation)<(p_before_at,p_before_case_id,p_before_version))
+  order by e.created_at desc,e.case_id desc,e.generation desc limit 21
+ ), numbered as (select *,row_number() over(order by created_at desc,case_id desc,generation desc) n from page)
+ select coalesce(jsonb_agg(jsonb_build_object('caseId',p.case_id,'version',p.generation,'status',p.status,'createdAt',p.created_at,'readAt',r.read_at)
+  order by p.created_at desc,p.case_id desc,p.generation desc) filter(where p.n<=20),'[]'::jsonb),count(*)>20 into results,more
+ from numbered p left join vetit_support_intake.notification_reads r on r.case_id=p.case_id and r.generation=p.generation;
+ return jsonb_build_object('state','available','accountId',auth.uid(),'rows',results,'more',more);
+end $$;
+create function public.vetit_my_support_notification(p_case_id uuid,p_version integer) returns jsonb
+language plpgsql stable security definer set search_path='' set row_security=on as $$
+declare item jsonb;
+begin
+ if auth.uid() is null then return jsonb_build_object('state','restricted');end if;
+ if p_case_id is null or p_version is null or p_version<1 then return jsonb_build_object('state','invalid_request');end if;
+ select jsonb_build_object('caseId',e.case_id,'version',e.generation,'status',e.status,'createdAt',e.created_at,'readAt',r.read_at) into item
+ from vetit_support_intake.case_events e join vetit_support_intake.cases c on c.case_id=e.case_id
+ left join vetit_support_intake.notification_reads r on r.case_id=e.case_id and r.generation=e.generation
+ where c.account_id=auth.uid() and e.case_id=p_case_id and e.generation=p_version and e.status in ('acknowledged','escalated','resolved');
+ if not found then return jsonb_build_object('state','not_found');end if;
+ return jsonb_build_object('state','available','accountId',auth.uid(),'item',item);
+end $$;
+create function public.vetit_mark_support_notification_read(p_case_id uuid,p_version integer) returns jsonb
+language plpgsql security definer set search_path='' set row_security=on as $$
+declare observed jsonb;
+begin
+ if auth.uid() is null then return jsonb_build_object('state','restricted');end if;
+ if p_case_id is null or p_version is null or p_version<1 then return jsonb_build_object('state','invalid_request');end if;
+ if not exists(select 1 from vetit_support_intake.case_events e join vetit_support_intake.cases c on c.case_id=e.case_id
+  where c.account_id=auth.uid() and e.case_id=p_case_id and e.generation=p_version and e.status in ('acknowledged','escalated','resolved'))
+ then return jsonb_build_object('state','not_found');end if;
+ insert into vetit_support_intake.notification_reads(case_id,generation) values(p_case_id,p_version) on conflict(case_id,generation) do nothing;
+ observed:=public.vetit_my_support_notification(p_case_id,p_version);
+ if observed->>'state'<>'available' or observed->'item'->>'readAt' is null then raise exception 'Notification read not confirmed';end if;
+ return observed||jsonb_build_object('state','read');
+end $$;
+grant create on schema public to vetit_support_notifier;
+alter function public.vetit_my_support_notifications(timestamptz,uuid,integer) owner to vetit_support_notifier;
+alter function public.vetit_my_support_notification(uuid,integer) owner to vetit_support_notifier;
+alter function public.vetit_mark_support_notification_read(uuid,integer) owner to vetit_support_notifier;
+revoke create on schema public from vetit_support_notifier;
+revoke all on function public.vetit_my_support_notifications(timestamptz,uuid,integer),public.vetit_my_support_notification(uuid,integer),public.vetit_mark_support_notification_read(uuid,integer) from public,anon,authenticated;
+grant execute on function public.vetit_my_support_notifications(timestamptz,uuid,integer),public.vetit_my_support_notification(uuid,integer),public.vetit_mark_support_notification_read(uuid,integer) to authenticated;
 commit;
