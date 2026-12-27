@@ -10,10 +10,16 @@ import {checkoutLanguageReview} from '../src/lib/i18n/checkout-language-review.j
 import {consentDrafts,CONSENT_DRAFT_SOURCE_SHA256} from '../src/lib/i18n/checkout-consent-drafts.js';
 import {recoveryDrafts,RECOVERY_DRAFT_SOURCE_SHA256} from '../src/lib/i18n/checkout-recovery-drafts.js';
 
+import {admissionDrafts,preparationDrafts,ADMISSION_DRAFT_SOURCE_SHA256,PREPARATION_DRAFT_SOURCE_SHA256} from '../src/lib/i18n/checkout-stage-drafts.js';
+
 const hash=value=>createHash('sha256').update(value,'utf8').digest('hex');
 const scriptTags=Object.freeze({as:'as-beng',bn:'bn-beng',brx:'brx-deva',doi:'doi-deva',gu:'gu-gujr',hi:'hi-deva',kn:'kn-knda',ks:'ks-arab',kok:'kok-deva',mai:'mai-deva',ml:'ml-mlym',mni:'mni-mtei',mr:'mr-deva',ne:'ne-deva',or:'or-orya',pa:'pa-guru',sa:'sa-deva',sat:'sat-olck',sd:'sd-arab',ta:'ta-taml',te:'te-telu',ur:'ur-arab',en:'en-latn'});
 const notes=Object.freeze({
  not_recorded:'Must not imply no money was taken.',
+ verified:'Details verified for review only; not an order or payment confirmation.',
+ prepared:'Charges ready for review only; preserve the explicit acceptance instruction.',
+ expired:'Preserve the expired hold/review meaning; checking recorded status is not a payment retry.',
+ prepare:'Checking final charges must not imply making a payment.',
  confirmation_pending:'Must not imply an order is confirmed.',
  recovery_required:'Preserve the explicit warning not to pay again for this checkout.',
  recovery_resolved:'Recorded recovery is not confirmation of funds arriving at the bank.',
@@ -41,8 +47,8 @@ export function createCheckoutLanguagePacket(code){
   legalDisclosure:'Not included. Exact released wording requires its own qualified review and versioned approval.',
   recovery:buildTranslationReviewSurface(checkoutRecoverySourceCopy(),recoveryDrafts[entry.recoveryDraftTag],entry.recovery,RECOVERY_DRAFT_SOURCE_SHA256),
   consent:buildTranslationReviewSurface(checkoutConsentSourceCopy(),consentDrafts[entry.consentDraftTag],entry.consent,CONSENT_DRAFT_SOURCE_SHA256),
-  admission:buildTranslationReviewSurface(checkoutAdmissionSourceCopy(),null,entry.admission),
-  preparation:buildTranslationReviewSurface(checkoutPreparationSourceCopy(),null,entry.preparation)};
+  admission:buildTranslationReviewSurface(checkoutAdmissionSourceCopy(),admissionDrafts[entry.admissionDraftTag],entry.admission,ADMISSION_DRAFT_SOURCE_SHA256),
+  preparation:buildTranslationReviewSurface(checkoutPreparationSourceCopy(),preparationDrafts[entry.preparationDraftTag],entry.preparation,PREPARATION_DRAFT_SOURCE_SHA256)};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const code=process.argv[2];
