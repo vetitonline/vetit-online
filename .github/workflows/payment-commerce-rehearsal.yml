@@ -60,6 +60,11 @@ on:
       - 'tests/return-policy-acceptance.test.mjs'
       - 'tests/payable-policy-api.test.mjs'
       - 'tests/payable-checkout-router.test.mjs'
+      - 'tests/payable-checkout-host.test.mjs'
+      - 'src/lib/payments/payable-checkout-host.server.*'
+      - 'src/lib/payments/payable-checkout-astro.server.ts'
+      - 'src/lib/payments/disposable-checkout-readers.server.js'
+      - 'docs/offline/payment-commerce-readers.mjs'
       - 'tests/checkout-attempt-status.test.mjs'
       - 'tests/checkout-status-panel.test.mjs'
       - 'tests/checkout-language-review.test.mjs'
@@ -435,7 +440,7 @@ jobs:
       - name: Web order and checkout page script regression
         run: node --test tests/marketplace-pages.test.mjs
       - name: Item return intake web, API and native component contracts
-        run: node --test tests/customer-return-intake.test.mjs tests/return-policy-screening.test.mjs tests/product-return-policy.test.mjs tests/return-policy-acceptance.test.mjs tests/return-policy-release.test.mjs tests/payable-policy-api.test.mjs tests/payable-policy-client.test.mjs tests/payable-policy-panel.test.mjs tests/payable-checkout-router.test.mjs tests/checkout-attempt-status.test.mjs tests/checkout-status-panel.test.mjs tests/checkout-language-review.test.mjs
+        run: node --test tests/customer-return-intake.test.mjs tests/return-policy-screening.test.mjs tests/product-return-policy.test.mjs tests/return-policy-acceptance.test.mjs tests/return-policy-release.test.mjs tests/payable-policy-api.test.mjs tests/payable-policy-client.test.mjs tests/payable-policy-panel.test.mjs tests/payable-checkout-router.test.mjs tests/payable-checkout-host.test.mjs tests/checkout-attempt-status.test.mjs tests/checkout-status-panel.test.mjs tests/checkout-language-review.test.mjs
       - name: Seller stock health and reviewed threshold contracts
         run: node --test tests/seller-stock-health.test.mjs tests/seller-bulk-stock.test.mjs
       - name: Private care reminder contracts and native components

@@ -1,0 +1,4 @@
+export type CheckoutVerifiedIdentity={state:'authenticated';user:{id:string;is_anonymous?:boolean}}|{state:'unauthenticated'|'unavailable'};
+export type CheckoutHostConfig={enabled?:boolean;databaseMode:'disposable-test';environment:'test';supabaseUrl:string;apiOrigin:string;accountId:string;pool:{connect:()=>Promise<unknown>};secret:Buffer;calculatorMode:'synthetic-test';calculate:(request:unknown,options:{signal:AbortSignal})=>Promise<unknown>;verifyRequest:(request:Request)=>Promise<CheckoutVerifiedIdentity>};
+export function createTestCheckoutAuthenticator(options:{supabaseUrl:string;verifyRequest:CheckoutHostConfig['verifyRequest']}):(request:Request)=>Promise<CheckoutVerifiedIdentity>;
+export function createTestPayableCheckoutHost(options?:CheckoutHostConfig):{handle:(request:Request)=>Promise<Response>};

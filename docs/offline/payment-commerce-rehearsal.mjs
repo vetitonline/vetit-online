@@ -20,7 +20,7 @@ import {createTestRefundLedger} from '../../src/lib/payments/test-refund-ledger.
 import {createTestCancellation} from '../../src/lib/payments/test-cancellation.server.js';
 import {createTestProductReturn} from '../../src/lib/payments/test-product-return.server.js';
 import {createTestPayableChargeAuthority} from '../../src/lib/commerce/payable-charge-authority.server.js';
-import {createTestPayableCheckoutRouter} from '../../src/lib/payments/payable-checkout-router.server.js';
+import {createTestPayableCheckoutHost} from '../../src/lib/payments/payable-checkout-host.server.js';
 import {requestPreparedPayableContext} from '../../src/lib/commerce/payable-prepare-client.js';
 import {TEST_SUPABASE_ORIGIN} from '../../src/lib/supabase/test-endpoints.js';
 import {createLockedReturnPolicyRegistryReader} from '../../src/lib/payments/return-policy-registry-reader.server.js';
@@ -49,9 +49,10 @@ async function run(){
  const secret=Buffer.alloc(32,7),webhookSecret='synthetic-combined-webhook-secret';
  const cfg={enabled:true,databaseMode:'disposable-test',environment:'test',accountId,pool};
  // Only synthetic rates in this rehearsal. A real approved calculator must be configured separately.
- let chargeCalls=0;const chargeAuthority=createTestPayableChargeAuthority({...cfg,secret,calculate:async request=>{chargeCalls++;assert.equal(request.buyerId,undefined);assert.equal(request.holdAttempt,undefined);assert.doesNotMatch(JSON.stringify(request),/Synthetic Buyer|Synthetic Test Street/);
+ let chargeCalls=0;const calculate=async request=>{chargeCalls++;assert.equal(request.buyerId,undefined);assert.equal(request.holdAttempt,undefined);assert.doesNotMatch(JSON.stringify(request),/Synthetic Buyer|Synthetic Test Street/);
   return {state:'charges_reviewed',environment:'test',marketCode:'IN',currency:'INR',requestDigest:request.requestDigest,quoteId:'Synthetic-'+request.requestDigest,policyVersion:'synthetic-v1',expiresAtMs:request.holdExpiresAtMs-1000,
-   delivery:request.sellerIds.map(sellerId=>({sellerId,serviceable:true,amountBasis:'all_in',amountMinor:4000})),tax:request.lines.map(l=>({inventoryId:l.inventoryId,treatment:'additional',additionalTaxMinor:1000}))};}});
+   delivery:request.sellerIds.map(sellerId=>({sellerId,serviceable:true,amountBasis:'all_in',amountMinor:4000})),tax:request.lines.map(l=>({inventoryId:l.inventoryId,treatment:'additional',additionalTaxMinor:1000}))};};
+ const chargeAuthority=createTestPayableChargeAuthority({...cfg,secret,calculate});
  const payments=new Map(),refunds=new Map(),providerOrders=new Map();
  const lookup={orderByReceipt:async receipt=>providerOrders.get(receipt)??{state:'not_observed'},payment:async id=>payments.get(id),refund:async(paymentId,id)=>{const r=refunds.get(id);assert.equal(r?.paymentId,paymentId);return r;}};
  const inbox=createPostgresTestPaymentInbox(cfg);
@@ -144,11 +145,11 @@ async function run(){
   if(expirySeconds!==null)h=await row("update vetit_stock.authoritative_holds set expires_at=clock_timestamp()+($2::int*interval '1 second') where attempt=$1 returning expires_at",[holdAttempt,expirySeconds]);
   if(mode==='unpaid')return{buyerId,providerOrderId,paymentId,sku,sellerId,holdAttempt,expiresAtMs:h.expires_at.getTime()};
   const expiresAtMs=h.expires_at.getTime(),chargeKey={holdAttempt,buyerId,selection:{id:addressId,revision}};
-  const apiOrigin='http://127.0.0.1',handler=createTestPayableCheckoutRouter({...cfg,supabaseUrl:TEST_SUPABASE_ORIGIN,apiOrigin,chargeAuthority,policyAcceptance,
-   authenticate:async()=>({state:'authenticated',user:{id:buyerId,is_anonymous:false}})});
+  const apiOrigin='http://127.0.0.1',{handle:handler}=createTestPayableCheckoutHost({...cfg,supabaseUrl:TEST_SUPABASE_ORIGIN,apiOrigin,secret,calculatorMode:'synthetic-test',calculate,
+   verifyRequest:async request=>request.headers.get('cookie')==='synthetic-session=verified'||request.headers.get('authorization')==='Bearer a.b.c'?{state:'authenticated',user:{id:buyerId,is_anonymous:false}}:{state:'unauthenticated'}});
   const prepareCommand={action:'prepare',holdAttempt,selection:chargeKey.selection};
   async function consent(command,expected=buyerId){const path=command.action==='prepare'?'/api/checkout/payable-prepare':'/api/checkout/payable-policy';
-   const res=await handler(new Request(apiOrigin+path,{method:'POST',headers:{origin:apiOrigin,'content-type':'application/json','x-vetit-expected-user':expected},body:JSON.stringify(command)}));return {status:res.status,body:await res.json()};}
+   const res=await handler(new Request(apiOrigin+path,{method:'POST',headers:{origin:apiOrigin,cookie:'synthetic-session=verified','content-type':'application/json','x-vetit-expected-user':expected},body:JSON.stringify(command)}));return {status:res.status,body:await res.json()};}
   const beforeCalls=chargeCalls;
   await assert.rejects(chargeAuthority.review({...chargeKey,buyerId:actor}));
   assert.equal(chargeCalls,beforeCalls);
