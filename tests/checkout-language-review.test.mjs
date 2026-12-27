@@ -44,7 +44,7 @@ test('review packets enumerate exact current copy, script, source hashes and abs
    assert.match(surface.sourceSha256,/^[a-f0-9]{64}$/);
   }
   assert.equal(packet.admission.entries.length,7);assert.equal(packet.preparation.entries.length,10);
-  const stageStatus=['en','hi'].includes(code)?'existing_copy':['ta','te','ml','kn','bn','mr','gu','ur'].includes(code)?'draft_needs_review':'missing';
+  const stageStatus=['en','hi'].includes(code)?'existing_copy':['ta','te','ml','kn','bn','mr','gu','ur','pa','ne','as','or','mai','sa','sd'].includes(code)?'draft_needs_review':'missing';
   assert.equal(packet.admission.status,stageStatus);assert.equal(packet.preparation.status,stageStatus);
   assert.ok([...packet.admission.entries,...packet.preparation.entries].every(x=>(x.draft!==null)===(stageStatus==='draft_needs_review')));
   assert.equal(packet.consent.entries.length,23);assert.equal(packet.consent.entries.every(x=>x.draft!==null),packet.consent.status==='draft_needs_review');
@@ -99,9 +99,10 @@ test('new checkout stages declare actual copy and explicit English fallback for 
 });
 
 import {admissionDrafts,preparationDrafts,ADMISSION_DRAFT_KEYS,PREPARATION_DRAFT_KEYS,ADMISSION_DRAFT_SOURCE_SHA256,PREPARATION_DRAFT_SOURCE_SHA256} from '../src/lib/i18n/checkout-stage-drafts.js';
-test('eight new stage draft pairs are complete, pinned, script-specific and unavailable to runtime',()=>{
- const tags=['ta','te','ml','kn','bn','mr','gu','ur-arab'];
+test('fifteen stage draft pairs are complete, pinned, script-specific and unavailable to runtime',()=>{
+ const tags=['ta','te','ml','kn','bn','mr','gu','ur-arab','pa','ne','as','or','mai','sa','sd-arab'];
  assert.deepEqual(Object.keys(admissionDrafts),tags);assert.deepEqual(Object.keys(preparationDrafts),tags);
+ const scripts={ta:'Tamil',te:'Telugu',ml:'Malayalam',kn:'Kannada',bn:'Bengali',mr:'Devanagari',gu:'Gujarati',ur:'Arabic',pa:'Gurmukhi',ne:'Devanagari',as:'Bengali',or:'Oriya',mai:'Devanagari',sa:'Devanagari',sd:'Arabic'};
  for(const tag of tags){
   const code=tag.split('-')[0],packet=createCheckoutLanguagePacket(code);
   for(const [surface,drafts,keys,hash,source] of [
@@ -110,6 +111,7 @@ test('eight new stage draft pairs are complete, pinned, script-specific and unav
   ]){
    assert.deepEqual(Object.keys(drafts[tag]),keys);assert.ok(Object.isFrozen(drafts[tag]));
    assert.ok(Object.values(drafts[tag]).every(x=>typeof x==='string'&&x.trim()&&/[^\x00-\x7F]/.test(x)));
+   const script=new RegExp('\\p{Script='+scripts[code]+'}','u');assert.ok(Object.values(drafts[tag]).every(x=>script.test(x)),tag+' '+surface+' script');
    assert.equal(packet[surface].status,'draft_needs_review');assert.equal(packet[surface].draftSourceSha256,hash);
    assert.equal(packet[surface].sourceSha256,hash);
    assert.deepEqual(Object.fromEntries(packet[surface].entries.map(x=>[x.key,x.draft])),drafts[tag]);
@@ -122,9 +124,10 @@ test('eight new stage draft pairs are complete, pinned, script-specific and unav
  const rows=checkoutLanguageReview();
  for(const stage of ['admission','preparation']){
   assert.equal(rows.filter(x=>x[stage]==='existing_copy').length,2);
-  assert.equal(rows.filter(x=>x[stage]==='draft_needs_review').length,8);
-  assert.equal(rows.filter(x=>x[stage]==='missing').length,13);
+  assert.equal(rows.filter(x=>x[stage]==='draft_needs_review').length,15);
+  assert.equal(rows.filter(x=>x[stage]==='missing').length,6);
  }
+ const sd=createCheckoutLanguagePacket('sd');assert.equal(sd.direction,'rtl');assert.equal(sd.suggestedScriptTag,'sd-arab');
  const ur=createCheckoutLanguagePacket('ur');assert.equal(ur.direction,'rtl');assert.equal(ur.suggestedScriptTag,'ur-arab');
  assert.match(ur.admission.entries.find(x=>x.key==='verified').reviewNote,/not an order or payment confirmation/);
  assert.match(ur.preparation.entries.find(x=>x.key==='prepared').reviewNote,/explicit acceptance/);
