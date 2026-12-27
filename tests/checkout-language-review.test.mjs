@@ -7,7 +7,7 @@ import {payablePolicyPanelModel} from '../src/lib/commerce/payable-policy-panel.
 test('all 22 scheduled languages plus English explicitly tracked per surface; draft is not approved',()=>{
  const rows=checkoutLanguageReview();assert.equal(rows.length,23);assert.deepEqual(rows.map(x=>x.code),CHECKOUT_LANGUAGE_CODES);assert.equal(new Set(rows.map(x=>x.code)).size,23);
  assert.equal(rows.filter(x=>x.recovery==='existing_copy').length,2);assert.equal(rows.filter(x=>x.recovery==='draft_needs_review').length,15);assert.equal(rows.filter(x=>x.recovery==='missing').length,6);
- assert.equal(rows.filter(x=>x.consent==='draft_needs_review').length,8);assert.equal(rows.filter(x=>x.consent==='missing').length,13);assert.ok(rows.every(x=>x.legalDisclosure==='separate_release_review_required'));
+ assert.equal(rows.filter(x=>x.consent==='draft_needs_review').length,15);assert.equal(rows.filter(x=>x.consent==='missing').length,6);assert.ok(rows.every(x=>x.legalDisclosure==='separate_release_review_required'));
 });
 test('fifteen complete translation candidates retain every status and the warning; reviewed activation remains separate',()=>{
  for(const [tag,copy] of Object.entries(recoveryDrafts)){
@@ -37,12 +37,15 @@ import {createHash} from 'node:crypto';
 test('review packets enumerate exact current copy, script, source hashes and absent drafts without exposing policy text',()=>{
  for(const code of CHECKOUT_LANGUAGE_CODES){
   const packet=createCheckoutLanguagePacket(code);
-  assert.equal(packet.language,code);assert.equal(packet.scriptSelectionNeedsReview,true);
+  assert.equal(packet.version,2);assert.equal(packet.language,code);assert.equal(packet.scriptSelectionNeedsReview,true);
   assert.equal(packet.recovery.entries.length,12);assert.ok(packet.consent.entries.length>20);
-  for(const surface of [packet.recovery,packet.consent]){
+  for(const surface of [packet.recovery,packet.consent,packet.admission,packet.preparation]){
    for(const entry of surface.entries)assert.equal(entry.sourceSha256,createHash('sha256').update(entry.source).digest('hex'));
    assert.match(surface.sourceSha256,/^[a-f0-9]{64}$/);
   }
+  assert.equal(packet.admission.entries.length,7);assert.equal(packet.preparation.entries.length,10);
+  assert.equal(packet.admission.status,['en','hi'].includes(code)?'existing_copy':'missing');assert.equal(packet.preparation.status,packet.admission.status);
+  assert.ok([...packet.admission.entries,...packet.preparation.entries].every(x=>x.draft===null));
   assert.equal(packet.consent.entries.length,23);assert.equal(packet.consent.entries.every(x=>x.draft!==null),packet.consent.status==='draft_needs_review');
   assert.equal(packet.recovery.entries.every(x=>x.draft!==null),packet.recovery.status==='draft_needs_review');
   assert.equal(packet.recovery.entries.find(x=>x.key==='not_recorded').reviewNote,'Must not imply no money was taken.');
@@ -57,8 +60,8 @@ test('review packets enumerate exact current copy, script, source hashes and abs
 
 import {consentDrafts,CONSENT_DRAFT_KEYS,CONSENT_DRAFT_SOURCE_SHA256} from '../src/lib/i18n/checkout-consent-drafts.js';
 import {checkoutConsentSourceCopy} from '../src/lib/commerce/payable-policy-panel.js';
-test('eight new consent drafts cover every source key and never activate in the customer UI',()=>{
- assert.equal(Object.keys(consentDrafts).length,8);
+test('fifteen consent drafts cover every source key and never activate in the customer UI',()=>{
+ assert.equal(Object.keys(consentDrafts).length,15);
  for(const [tag,copy] of Object.entries(consentDrafts)){
   assert.deepEqual(Object.keys(copy),CONSENT_DRAFT_KEYS);
   assert.ok(Object.values(copy).every(x=>typeof x==='string'&&x.trim()));
@@ -77,4 +80,19 @@ test('source or key changes invalidate old draft rather than presenting it as re
   buildTranslationReviewSurface(source,{...candidate,extra:'extra'},'draft_needs_review',CONSENT_DRAFT_SOURCE_SHA256)]){
   assert.equal(invalid.status,'draft_stale');assert.ok(invalid.entries.every(x=>x.draft===null));
  }
+});
+
+import {guardedCheckoutAdmissionModel,checkoutAdmissionSourceCopy} from '../src/lib/commerce/guarded-checkout-context.js';
+import {guardedCheckoutFlowModel,checkoutPreparationSourceCopy} from '../src/lib/commerce/guarded-checkout-flow.js';
+test('new checkout stages declare actual copy and explicit English fallback for all unreviewed languages',()=>{
+ assert.equal(Object.keys(checkoutAdmissionSourceCopy()).length,7);
+ assert.equal(Object.keys(checkoutPreparationSourceCopy()).length,10);
+ for(const code of CHECKOUT_LANGUAGE_CODES){
+  const expected=code==='hi'?'hi':'en';
+  for(const view of [guardedCheckoutAdmissionModel('checking',code),guardedCheckoutFlowModel({phase:'preparing'},code)]){
+   assert.equal(view.language,expected);assert.equal(view.direction,'ltr');assert.equal(Boolean(view.fallbackNotice),!['en','hi'].includes(code));assert.ok(view.busy);
+  }
+ }
+ assert.equal(guardedCheckoutAdmissionModel('idle','hi-IN').fallbackNotice,null);
+ assert.match(guardedCheckoutFlowModel({phase:'expired'},'ur-Arab-IN').fallbackNotice,/English/);
 });

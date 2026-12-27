@@ -26,6 +26,7 @@ export function NativeGuardedCheckoutFlow({context,session,language='en'}:{conte
  const model=guardedCheckoutFlowModel(state,language);
  return <View style={{gap:12}}>
   <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18}}>{model.heading}</Text>
+  {model.fallbackNotice&&<Text accessibilityLanguage="en-IN">{model.fallbackNotice}</Text>}
   <Text accessibilityLiveRegion="polite">{model.status}</Text>
   <Pressable accessibilityRole="button" accessibilityState={{disabled:!state||!model.canPrepare,busy:model.busy}} disabled={!state||!model.canPrepare} onPress={()=>{const h=host.current;if(rendered.current===state&&h?.key===key&&h.session===session&&session.snapshot()?.userId===context.expectedUserId)void h.flow.prepare();}} style={{minHeight:48,padding:12,borderWidth:1,borderRadius:10}}><Text>{model.prepareLabel}</Text></Pressable>
   <NativePayablePolicyPanel session={session} context={state?.consentContext??null} language={language}/>

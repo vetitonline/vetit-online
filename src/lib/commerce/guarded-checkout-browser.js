@@ -16,7 +16,7 @@ export function mountGuardedCheckoutFlow({root,window,document,getIdentity,subsc
   const p=make('p',model.status);p.setAttribute('role','status');p.setAttribute('aria-live','polite');
   const b=make('button',model.prepareLabel);b.setAttribute('type','button');b.disabled=!model.canPrepare;
   b.addEventListener('click',()=>{if(!disposed&&!document.hidden&&version===generation&&renderId===revision&&!b.disabled)void flow?.prepare();});
-  prepRoot.append(make('h2',model.heading),p,b);consent.setContext(state?.consentContext??null);status.setContext(state?.statusContext??null);
+  prepRoot.append(make('h2',model.heading));if(model.fallbackNotice){const note=make('p',model.fallbackNotice);note.setAttribute('lang','en');prepRoot.append(note);}prepRoot.append(p,b);consent.setContext(state?.consentContext??null);status.setContext(state?.statusContext??null);
  }
  function clear(){generation++;flow?.dispose();flow=null;key=null;context=null;consent.clear();status.clear();draw(null);}
  function setContext(value){

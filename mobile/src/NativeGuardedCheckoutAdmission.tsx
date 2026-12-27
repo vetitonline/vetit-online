@@ -24,6 +24,7 @@ export function NativeGuardedCheckoutAdmission({input,config,session,language='e
  if(!input||!foreground||owner!==input.expectedUserId)return null;
  const model=guardedCheckoutAdmissionModel(state.phase,language);
  return <View style={{gap:10}}>
+  {model.fallbackNotice&&<Text accessibilityLanguage="en-IN">{model.fallbackNotice}</Text>}
   <Text accessibilityLiveRegion="polite">{model.status}</Text>
   <Pressable accessibilityRole="button" accessibilityState={{disabled:model.busy,busy:model.busy}} disabled={model.busy} onPress={()=>{const current=controller.current;if(current?.key===key&&current.session===session&&session.snapshot()?.userId===input.expectedUserId)void current.host.verify();}} style={{minHeight:48,padding:12,borderWidth:1,borderRadius:10}}><Text>{model.button}</Text></Pressable>
   <NativeGuardedCheckoutFlow context={state.context} session={session} language={language}/>

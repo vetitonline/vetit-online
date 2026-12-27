@@ -10,6 +10,7 @@ export function checkoutLanguageReview(){
   const consentDraftTag=Object.keys(consentDrafts).find(tag=>tag.split('-')[0]===code)??null;
   return Object.freeze({code,recovery:CHECKOUT_UI_LANGUAGES.recovery.includes(code)?'existing_copy':draftTag?'draft_needs_review':'missing',
    recoveryDraftTag:draftTag,consent:CHECKOUT_UI_LANGUAGES.consent.includes(code)?'existing_copy':consentDraftTag?'draft_needs_review':'missing',consentDraftTag,
+   admission:CHECKOUT_UI_LANGUAGES.admission.includes(code)?'existing_copy':'missing',preparation:CHECKOUT_UI_LANGUAGES.preparation.includes(code)?'existing_copy':'missing',
    legalDisclosure:'separate_release_review_required'});
  });
 }

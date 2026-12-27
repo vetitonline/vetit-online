@@ -72,7 +72,7 @@ function wiredAdmission(options){
 test('browser admission forwards only a verified context to the payable screen and clears it on cart or account changes',async()=>{
  const root=element(),document={...events(),hidden:false,createElement:element},window=events(),session=sessionFixture();let passed=null;
  const host=mountGuardedCheckoutAdmission({root,document,window,config,getIdentity:session.getSession,subscribeIdentity:session.subscribe,createAdmission:wiredAdmission,mountFlow:()=>({setContext:c=>{passed=c;},clear(){passed=null;},dispose(){passed=null;}})});
- try{host.setInput(input);assert.equal(passed,null);const button=root.children[0].children[1];button.emit('click');await drainNativeTasks();await new Promise(r=>setTimeout(r,0));assert.equal(passed?.holdAttempt,attempt);
+ try{host.setInput(input);assert.equal(passed,null);const button=root.children[0].children[2];button.emit('click');await drainNativeTasks();await new Promise(r=>setTimeout(r,0));assert.equal(passed?.holdAttempt,attempt);
  window.emit('storage',{key:'vetit-cart-v1'});assert.equal(passed,null);assert.equal(root.hidden,true);
  host.setInput(input);button.emit('click');await new Promise(r=>setTimeout(r,0));assert.ok(passed);session.change(id(9));assert.equal(passed,null);
  }finally{host.dispose();assert.equal(window.count()+document.count(),0);}

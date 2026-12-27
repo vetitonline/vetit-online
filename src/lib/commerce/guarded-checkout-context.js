@@ -3,9 +3,10 @@ const messages={
  en:{idle:'Verify your basket, reservation and saved delivery destination.',checking:'Checking checkout details…',verified:'Checkout details verified for review.',signin:'Sign in again to check checkout.',changed:'Checkout details changed. Review your basket, reservation and address again.',unavailable:'Checkout details could not be verified.',button:'Verify checkout details'},
  hi:{idle:'अपनी टोकरी, आरक्षण और सहेजे गए डिलीवरी पते की पुष्टि करें।',checking:'चेकआउट विवरण जाँचे जा रहे हैं…',verified:'समीक्षा के लिए चेकआउट विवरण सत्यापित हैं।',signin:'चेकआउट जाँचने के लिए फिर साइन इन करें।',changed:'चेकआउट विवरण बदल गए हैं। टोकरी, आरक्षण और पता फिर देखें।',unavailable:'चेकआउट विवरण सत्यापित नहीं हो सके।',button:'चेकआउट विवरण सत्यापित करें'}
 };
+export function checkoutAdmissionSourceCopy(){return Object.freeze({...messages.en});}
 export function guardedCheckoutAdmissionModel(phase,language='en'){
- const locale=resolveCheckoutUiLocale(language,'consent'),copy=messages[locale.language==='hi'?'hi':'en'];
- return {status:copy[phase]??copy.unavailable,button:copy.button,language:locale.language,busy:phase==='checking'};
+ const locale=resolveCheckoutUiLocale(language,'admission'),copy=messages[locale.language==='hi'?'hi':'en'];
+ return {status:copy[phase]??copy.unavailable,button:copy.button,language:locale.language,direction:locale.direction,fallbackNotice:locale.fallback?'Checkout verification is currently available in English.':null,busy:phase==='checking'};
 }
 
 // Read-only admission for the shared web/native Test checkout.

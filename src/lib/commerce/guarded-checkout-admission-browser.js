@@ -4,12 +4,12 @@ import {guardedCheckoutAdmissionModel} from './guarded-checkout-context.js';
 // Unmounted Test shell. Only trusted page controllers supply live input.
 export function mountGuardedCheckoutAdmission({root,window,document,config,getIdentity,subscribeIdentity,language='en',createAdmission=createGuardedCheckoutContext,mountFlow=mountGuardedCheckoutFlow}){
  const gate=document.createElement('section'),flowRoot=document.createElement('section');
- const status=document.createElement('p'),button=document.createElement('button');
- status.setAttribute('role','status');status.setAttribute('aria-live','polite');button.type='button';gate.append(status,button);root.replaceChildren(gate,flowRoot);
+ const fallback=document.createElement('p'),status=document.createElement('p'),button=document.createElement('button');
+ status.setAttribute('role','status');status.setAttribute('aria-live','polite');button.type='button';gate.append(fallback,status,button);root.replaceChildren(gate,flowRoot);
  const flow=mountFlow({root:flowRoot,window,document,getIdentity,subscribeIdentity,language});
  let input=null,disposed=false;
  const admission=createAdmission({config,getIdentity,render:state=>{
-  if(disposed)return;const model=guardedCheckoutAdmissionModel(state.phase,language);gate.setAttribute('lang',model.language);status.textContent=model.status;button.textContent=model.button;button.disabled=model.busy||!input;
+  if(disposed)return;const model=guardedCheckoutAdmissionModel(state.phase,language);gate.setAttribute('lang',model.language);gate.setAttribute('dir',model.direction);fallback.hidden=!model.fallbackNotice;fallback.textContent=model.fallbackNotice??'';fallback.setAttribute('lang','en');status.textContent=model.status;button.textContent=model.button;button.disabled=model.busy||!input;
   flow.setContext(state.context);
  }});
  function clear(){if(disposed)return;input=null;admission.clear();flow.clear();root.hidden=true;}

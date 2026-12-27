@@ -3,6 +3,8 @@
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {checkoutRecoverySourceCopy} from '../src/lib/commerce/checkout-status-panel.js';
+import {checkoutAdmissionSourceCopy} from '../src/lib/commerce/guarded-checkout-context.js';
+import {checkoutPreparationSourceCopy} from '../src/lib/commerce/guarded-checkout-flow.js';
 import {checkoutConsentSourceCopy} from '../src/lib/commerce/payable-policy-panel.js';
 import {checkoutLanguageReview} from '../src/lib/i18n/checkout-language-review.js';
 import {consentDrafts,CONSENT_DRAFT_SOURCE_SHA256} from '../src/lib/i18n/checkout-consent-drafts.js';
@@ -34,11 +36,13 @@ export function buildTranslationReviewSurface(source,candidate,status,expectedSo
 export function createCheckoutLanguagePacket(code){
  const entry=checkoutLanguageReview().find(x=>x.code===code);
  if(!entry)throw Error('Select a registered Indian checkout language.');
- return {version:1,language:code,suggestedScriptTag:scriptTags[code],scriptSelectionNeedsReview:true,
+ return {version:2,language:code,suggestedScriptTag:scriptTags[code],scriptSelectionNeedsReview:true,
   direction:['ks','sd','ur'].includes(code)?'rtl':'ltr',
   legalDisclosure:'Not included. Exact released wording requires its own qualified review and versioned approval.',
   recovery:buildTranslationReviewSurface(checkoutRecoverySourceCopy(),recoveryDrafts[entry.recoveryDraftTag],entry.recovery,RECOVERY_DRAFT_SOURCE_SHA256),
-  consent:buildTranslationReviewSurface(checkoutConsentSourceCopy(),consentDrafts[entry.consentDraftTag],entry.consent,CONSENT_DRAFT_SOURCE_SHA256)};
+  consent:buildTranslationReviewSurface(checkoutConsentSourceCopy(),consentDrafts[entry.consentDraftTag],entry.consent,CONSENT_DRAFT_SOURCE_SHA256),
+  admission:buildTranslationReviewSurface(checkoutAdmissionSourceCopy(),null,entry.admission),
+  preparation:buildTranslationReviewSurface(checkoutPreparationSourceCopy(),null,entry.preparation)};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const code=process.argv[2];
