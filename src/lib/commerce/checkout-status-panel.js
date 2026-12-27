@@ -16,6 +16,11 @@ const en={heading:'Checkout confirmation',notice:'Test status only. Checking the
  order_recorded:'An order has been recorded. Check your order history for its latest details.',
  recovery_resolved:'Recovery is recorded as complete. Check your payment account for the refund; bank processing may take additional time.',
  unavailable:'The checkout status could not be confirmed. Do not pay again for this checkout.'},caution:'Do not start another payment for this checkout based on this status. If your account was charged or the status remains unclear, contact support.'};
+// Exact English source strings for offline translation review. No customer data.
+export function checkoutRecoverySourceCopy(){
+ const {status,...labels}=en;
+ return Object.freeze({...labels,...status});
+}
 const hi={heading:'चेकआउट की पुष्टि',notice:'केवल टेस्ट स्थिति। स्थिति जाँचने से भुगतान या ऑर्डर नहीं होता।',check:'स्थिति जाँचें',status:{
  idle:'इस चेकआउट की नवीनतम दर्ज स्थिति जाँचें।',loading:'चेकआउट की स्थिति जाँची जा रही है…',not_recorded:'अभी कोई भुगतान प्रयास दर्ज नहीं है। इससे यह पुष्टि नहीं होती कि पैसे नहीं कटे हैं।',
  confirmation_pending:'चेकआउट की पुष्टि बाकी है। ऑर्डर की अभी पुष्टि नहीं हुई है।',recovery_required:'भुगतान के परिणाम की समीक्षा आवश्यक है। इस चेकआउट के लिए दोबारा भुगतान न करें।',

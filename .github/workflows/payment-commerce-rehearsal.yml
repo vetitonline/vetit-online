@@ -64,6 +64,7 @@ on:
       - 'tests/checkout-status-panel.test.mjs'
       - 'tests/checkout-language-review.test.mjs'
       - 'src/lib/i18n/checkout-*'
+      - 'scripts/export-checkout-language-review.mjs'
       - 'src/lib/commerce/checkout-status-*'
       - 'mobile/src/NativeCheckoutStatusPanel.tsx'
       - 'src/lib/payments/checkout-attempt-status.server.js'
