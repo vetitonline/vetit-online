@@ -19,14 +19,16 @@ function lineScope(l){
 }
 function policyProjection(p,l){
  if(!p||p.state!=='published_test_policy'||p.inventoryId!==l.inventoryId||!same(p,l)||p.marketCode!=='IN'||p.currencyCode!=='INR'||
-  !ref(p.policyRevision)||!ref(p.policyReference)||!ref(p.reviewReference)||!ref(p.releaseReference)||!digest(p.scopeToken)||
+  !uuid(p.releaseId)||p.locale!=='en-IN'||!ref(p.approvalReference)||!ref(p.policyRevision)||!ref(p.policyReference)||!ref(p.reviewReference)||!ref(p.releaseReference)||!digest(p.scopeToken)||
   typeof p.categorySlug!=='string'||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(p.categorySlug)||p.categorySlug.length>128||
+  typeof p.title!=='string'||!p.title.trim()||p.title.length>512||typeof p.sellerSku!=='string'||!p.sellerSku.trim()||p.sellerSku.length>256||
   typeof p.disclosureText!=='string'||!p.disclosureText.trim()||Buffer.byteLength(p.disclosureText,'utf8')>8192||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(p.disclosureText))fail();
  const terms=validatePolicyTerms({classification:p.classification,changeMind:p.changeMind,windowDays:p.windowDays,automationEnabled:p.automationEnabled,autoLimitMinor:p.autoLimitMinor,policyReference:p.policyReference},p.categorySlug);
  // Only explicitly released Test policy text; an admin-reviewed draft is NOT sufficient.
  const textDigest=sha(p.disclosureText);
  if(p.disclosureDigest!==textDigest)fail();
  return {...l,state:p.state,marketCode:'IN',currencyCode:'INR',categorySlug:p.categorySlug,scopeToken:p.scopeToken,policyRevision:p.policyRevision,
+  title:p.title,sellerSku:p.sellerSku,releaseId:p.releaseId,locale:p.locale,approvalReference:p.approvalReference,
   ...terms,reviewReference:p.reviewReference,releaseReference:p.releaseReference,disclosureText:p.disclosureText,disclosureDigest:textDigest};
 }
 export function buildReturnPolicyManifest(checkout,lines,policies){
@@ -37,15 +39,16 @@ export function buildReturnPolicyManifest(checkout,lines,policies){
  if(new Set(scoped.map(l=>l.inventoryId)).size!==scoped.length||new Set(scoped.map(l=>l.variantId)).size!==scoped.length)fail();
  const policiesById=new Map(policies.map(p=>[p?.inventoryId,p]));if(policiesById.size!==scoped.length)fail();
  const total=scoped.reduce((n,l)=>n+l.quantity*l.unitMinor,0);
- if(!positive(total)||total!==checkout.subtotalMinor)fail();
+ if(!positive(total)||total!==checkout.subtotalMinor||!clock(checkout.deliveryMinor)||!clock(checkout.taxMinor)||
+  !positive(checkout.totalMinor)||checkout.totalMinor!==total+checkout.deliveryMinor+checkout.taxMinor)fail();
  return {schemaVersion:1,holdAttempt:checkout.holdAttempt,buyerId:checkout.buyerId,checkoutDigest:checkout.checkoutDigest,
-  expiresAtMs:checkout.expiresAtMs,marketCode:'IN',currencyCode:'INR',subtotalMinor:total,
+  expiresAtMs:checkout.expiresAtMs,marketCode:'IN',currencyCode:'INR',subtotalMinor:total,deliveryMinor:checkout.deliveryMinor,taxMinor:checkout.taxMinor,totalMinor:checkout.totalMinor,
   lines:scoped.map(l=>policyProjection(policiesById.get(l.inventoryId),l))};
 }
 function validateStoredManifest(manifest){
  if(manifest?.schemaVersion!==1)fail();
  const rebuilt=buildReturnPolicyManifest({state:'payable_reviewed',holdState:'active',marketCode:manifest.marketCode,currency:manifest.currencyCode,
-  holdAttempt:manifest.holdAttempt,buyerId:manifest.buyerId,checkoutDigest:manifest.checkoutDigest,expiresAtMs:manifest.expiresAtMs,subtotalMinor:manifest.subtotalMinor},manifest.lines,manifest.lines);
+  holdAttempt:manifest.holdAttempt,buyerId:manifest.buyerId,checkoutDigest:manifest.checkoutDigest,expiresAtMs:manifest.expiresAtMs,subtotalMinor:manifest.subtotalMinor,deliveryMinor:manifest.deliveryMinor,taxMinor:manifest.taxMinor,totalMinor:manifest.totalMinor},manifest.lines,manifest.lines);
  if(canonical(rebuilt)!==canonical(manifest))fail();
  return rebuilt;
 }
@@ -71,7 +74,7 @@ async function now(client){
  const n=Number(r?.now_ms);if(!clock(n))fail();return n;
 }
 const keyValid=x=>uuid(x?.holdAttempt)&&uuid(x?.buyerId);
-const matchesCheckout=(a,c)=>a&&a.manifest.holdAttempt===c.holdAttempt&&a.manifest.buyerId===c.buyerId&&a.manifest.checkoutDigest===c.checkoutDigest&&a.manifest.expiresAtMs===c.expiresAtMs&&a.manifest.subtotalMinor===c.subtotalMinor;
+const matchesCheckout=(a,c)=>a&&a.manifest.holdAttempt===c.holdAttempt&&a.manifest.buyerId===c.buyerId&&a.manifest.checkoutDigest===c.checkoutDigest&&a.manifest.expiresAtMs===c.expiresAtMs&&['subtotalMinor','deliveryMinor','taxMinor','totalMinor'].every(k=>a.manifest[k]===c[k]);
 export function createTestReturnPolicyAcceptance({pool,enabled=false,databaseMode,environment,readLockedCheckout,readLockedPublishedPolicies}={}){
  if(enabled!==true||databaseMode!=='disposable-test'||environment!=='test'||typeof pool?.connect!=='function'||typeof readLockedCheckout!=='function'||typeof readLockedPublishedPolicies!=='function')fail();
  async function tx(work){
@@ -105,8 +108,11 @@ export function createTestReturnPolicyAcceptance({pool,enabled=false,databaseMod
   return tx(async client=>{
    const a=await load(client,x),prior=await readStored(client,x.holdAttempt);
    if(prior&&prior.manifestDigest!==a.manifestDigest)return {state:'new_checkout_required'};
-   return {state:prior?'already_accepted':'review_required',manifestDigest:a.manifestDigest,checkoutDigest:a.manifest.checkoutDigest,expiresAtMs:a.manifest.expiresAtMs,
-    lines:a.manifest.lines.map(({inventoryId,listingId,variantId,sellerId,quantity,policyRevision,policyReference,disclosureText,disclosureDigest,changeMind,windowDays})=>({inventoryId,listingId,variantId,sellerId,quantity,policyRevision,policyReference,disclosureText,disclosureDigest,changeMind,windowDays}))};
+   const m=a.manifest;
+   return {state:prior?'already_accepted':'review_required',holdAttempt:m.holdAttempt,marketCode:m.marketCode,currencyCode:m.currencyCode,
+    manifestDigest:a.manifestDigest,checkoutDigest:m.checkoutDigest,expiresAtMs:m.expiresAtMs,acceptedAtMs:prior?.acceptedAtMs??null,
+    subtotalMinor:m.subtotalMinor,deliveryMinor:m.deliveryMinor,taxMinor:m.taxMinor,totalMinor:m.totalMinor,
+    lines:m.lines.map(({listingId,variantId,title,sellerSku,quantity,unitMinor,policyRevision,releaseId,locale,disclosureText,disclosureDigest})=>({listingId,variantId,title,sellerSku,quantity,unitMinor,lineMinor:quantity*unitMinor,policyRevision,releaseId,locale,disclosureText,disclosureDigest}))};
   });
  }
  async function accept(x){
@@ -155,6 +161,6 @@ export async function readPurchasedReturnPolicy(client,{orderId,orderItemId,list
  const l=a?.manifest.lines.find(l=>l.inventoryId===inventoryId);
  if(!a||a.manifestDigest!==s.manifest_digest||a.manifest.checkoutDigest!==binding.checkout_digest||a.manifest.buyerId!==binding.buyer_id||
   a.acceptedAtMs>Number(binding.bound_at_ms)||!clock(purchasedAtMs)||a.acceptedAtMs>purchasedAtMs||!l||!same(l,{listingId,variantId,sellerId:businessId})||l.quantity!==quantity||l.unitMinor!==unitPriceMinor)return null;
- return {orderItemId,listingId,variantId,businessId,snapshotState:'accepted_at_checkout',marketCode:'IN',currencyCode:'INR',revision:l.policyRevision,acceptedAtMs:a.acceptedAtMs,
+ return {orderItemId,listingId,variantId,businessId,snapshotState:'accepted_at_checkout',marketCode:'IN',currencyCode:'INR',revision:l.policyRevision,releaseId:l.releaseId,scopeToken:l.scopeToken,disclosureDigest:l.disclosureDigest,acceptedAtMs:a.acceptedAtMs,
   returnWindowMs:l.windowDays===null?null:l.windowDays*86400000,eligibleReasons:l.automationEnabled?['changed_mind']:[],autoLimitMinor:l.autoLimitMinor,classification:l.classification,categorySlug:l.categorySlug,automationEnabled:l.automationEnabled};
 }

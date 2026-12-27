@@ -2,7 +2,7 @@
 -- acceptance, financial/inventory mutation, or authority to decline claims.
 begin;
 do $guard$ begin
- if current_database() !~ '^vetit_disposable_marketplace_[a-z0-9_]+$' or inet_server_addr() is null or host(inet_server_addr()) not in ('127.0.0.1','::1')
+ if (current_database() !~ '^vetit_disposable_marketplace_[a-z0-9_]+$' and not (current_database()='vetit_payment_inbox_scratch' and to_regclass('vetit_stock.return_policy_registry_fixture') is not null)) or inet_server_addr() is null or host(inet_server_addr()) not in ('127.0.0.1','::1')
  then raise exception 'Disposable loopback marketplace database required'; end if;
 end $guard$;
 create schema vetit_return_policy;

@@ -8,8 +8,8 @@ const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const line={orderId:id(1),orderItemId:id(2),listingId:id(3),variantId:id(4),businessId:id(5),quantity:3,unitPriceMinor:1000,purchasedAtMs:1000};
 const scope={orderItemId:line.orderItemId,listingId:line.listingId,variantId:line.variantId,businessId:line.businessId};
 const claim={requestId:id(6),orderId:line.orderId,orderItemId:line.orderItemId,reason:'changed_mind',quantity:2,requestedAtMs:3000,deliveredAtMs:2000};
-const policy={...scope,snapshotState:'accepted_at_checkout',marketCode:'IN',currencyCode:'INR',revision:'POLICY-V1',acceptedAtMs:1000,returnWindowMs:2000,eligibleReasons:['changed_mind','damaged'],autoLimitMinor:2000,classification:'ordinary_nonregulated',categorySlug:'pet-toys',automationEnabled:true};
-const currentReview={...scope,classification:'ordinary_nonregulated',categorySlug:'pet-toys',policyRevision:'POLICY-V1',automationEnabled:true,autoLimitMinor:2000};
+const policy={...scope,snapshotState:'accepted_at_checkout',marketCode:'IN',currencyCode:'INR',revision:'POLICY-V1',releaseId:id(21),scopeToken:'a'.repeat(64),disclosureDigest:'b'.repeat(64),acceptedAtMs:1000,returnWindowMs:2000,eligibleReasons:['changed_mind','damaged'],autoLimitMinor:2000,classification:'ordinary_nonregulated',categorySlug:'pet-toys',automationEnabled:true};
+const currentReview={...scope,classification:'ordinary_nonregulated',categorySlug:'pet-toys',policyRevision:'POLICY-V1',releaseId:policy.releaseId,scopeToken:policy.scopeToken,disclosureDigest:policy.disclosureDigest,automationEnabled:true,autoLimitMinor:2000};
 const inspection={inspectionId:id(7),requestId:claim.requestId,orderItemId:line.orderItemId,quantityReceived:2,verified:true,verifiedReason:'changed_mind',disposition:'stock_review_candidate',recordedAtMs:4000};
 const risk={requestId:claim.requestId,state:'clear',checkedAtMs:4000,validUntilMs:5000,dailyRemainingMinor:2000};
 const payment={scopeVerified:true,currencyCode:'INR',merchandiseOnlyVerified:true,remainingMinor:2000,remainingDeliveredQuantity:2};
@@ -37,7 +37,7 @@ test('routine candidate requires accepted exact purchase policy, current SKU rev
  for(const patch of [
   {policy:{...policy,acceptedAtMs:line.purchasedAtMs+1}},{policy:{...policy,snapshotState:'current_catalogue_only'}},{policy:{...policy,variantId:id(99)}},{policy:{...policy,automationEnabled:false}},
   {policy:{...policy,classification:'sealed_consumable'}},{policy:{...policy,categorySlug:'pet-health'}},{policy:{...policy,categorySlug:'unknown'}},
-  {currentReview:{...currentReview,classification:'unknown'}},{currentReview:{...currentReview,categorySlug:'dog-food'}},{currentReview:{...currentReview,policyRevision:'POLICY-V2'}},{currentReview:{...currentReview,automationEnabled:false}},
+  {currentReview:{...currentReview,classification:'unknown'}},{currentReview:{...currentReview,categorySlug:'dog-food'}},{currentReview:{...currentReview,policyRevision:'POLICY-V2'}},{currentReview:{...currentReview,releaseId:id(22)}},{currentReview:{...currentReview,disclosureDigest:'c'.repeat(64)}},{currentReview:{...currentReview,automationEnabled:false}},
   {claim:{...claim,quantity:4}},{claim:{...claim,requestedAtMs:4001}},{claim:{...claim,reason:'wrong_item'}},{claim:{...claim,requestedAtMs:1999}},
   {inspection:{...inspection,verified:false}},{inspection:{...inspection,verifiedReason:'damaged'}},{inspection:{...inspection,quantityReceived:1}},{inspection:{...inspection,disposition:'specialist_review'}},
   {risk:{...risk,state:'unknown'}},{risk:{...risk,validUntilMs:4999}},{risk:{...risk,dailyRemainingMinor:1999}},

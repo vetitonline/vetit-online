@@ -58,6 +58,11 @@ on:
       - 'supabase/test-project/product-return-policies.proposal.sql'
       - 'tests/product-return-policy.test.mjs'
       - 'tests/return-policy-acceptance.test.mjs'
+      - 'tests/payable-policy-api.test.mjs'
+      - 'src/lib/commerce/payable-policy-consent.js'
+      - 'src/lib/payments/payable-policy-api.server.js'
+      - 'src/lib/payments/return-policy-registry-reader.server.js'
+      - 'docs/offline/payment-return-policy-registry-baseline.sql'
       - 'src/lib/payments/return-policy-acceptance.server.js'
       - 'docs/offline/payment-return-policy-acceptance.sql'
       - 'src/lib/payments/return-automation.server.js'
@@ -406,7 +411,7 @@ jobs:
       - name: Web order and checkout page script regression
         run: node --test tests/marketplace-pages.test.mjs
       - name: Item return intake web, API and native component contracts
-        run: node --test tests/customer-return-intake.test.mjs tests/return-policy-screening.test.mjs tests/product-return-policy.test.mjs tests/return-policy-acceptance.test.mjs tests/return-policy-release.test.mjs
+        run: node --test tests/customer-return-intake.test.mjs tests/return-policy-screening.test.mjs tests/product-return-policy.test.mjs tests/return-policy-acceptance.test.mjs tests/return-policy-release.test.mjs tests/payable-policy-api.test.mjs
       - name: Seller stock health and reviewed threshold contracts
         run: node --test tests/seller-stock-health.test.mjs tests/seller-bulk-stock.test.mjs
       - name: Private care reminder contracts and native components

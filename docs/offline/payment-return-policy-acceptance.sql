@@ -58,6 +58,8 @@ begin
  if found then
   if new.policy_acceptance_digest is distinct from a.manifest_digest or new.buyer_id<>a.buyer_id::text or new.checkout_digest<>a.checkout_digest
    or new.bound_at_ms<a.accepted_at_ms or new.hold_expires_ms<>(a.manifest->>'expiresAtMs')::bigint or new.subtotal_minor<>(a.manifest->>'subtotalMinor')::bigint
+   or new.delivery_minor is distinct from (a.manifest->>'deliveryMinor')::bigint or new.tax_minor is distinct from (a.manifest->>'taxMinor')::bigint
+   or new.total_minor is distinct from (a.manifest->>'totalMinor')::bigint
   then raise exception 'Checkout binding return policy mismatch';end if;
  elsif new.policy_acceptance_digest is not null then raise exception 'Checkout binding return policy missing';end if;
  return new;

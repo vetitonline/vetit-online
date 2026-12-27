@@ -18,10 +18,13 @@ import {createTestRefundLedger} from '../../src/lib/payments/test-refund-ledger.
 import {createTestCancellation} from '../../src/lib/payments/test-cancellation.server.js';
 import {createTestProductReturn} from '../../src/lib/payments/test-product-return.server.js';
 import {preparePayableChargeRequest} from '../../src/lib/commerce/payable-checkout.server.js';
+import {createTestPayablePolicyHandler} from '../../src/lib/payments/payable-policy-api.server.js';
+import {TEST_SUPABASE_ORIGIN} from '../../src/lib/supabase/test-endpoints.js';
+import {createLockedReturnPolicyRegistryReader} from '../../src/lib/payments/return-policy-registry-reader.server.js';
 import {readReview,readCatalogue,createLockedCheckout} from './payment-commerce-readers.mjs';
 
 const names=['payment-commerce-baseline.sql','authoritative-inventory.sql','authoritative-reservations.sql','payment-event-inbox.sql',
- 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-aware-expiry.sql','payment-return-policy-acceptance.sql','payment-order-observation.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-recovery-capture.sql','payment-recovery-resolution.sql','payment-notification-auth-baseline.sql','../../supabase/test-project/customer-payment-notifications.proposal.sql'];
+ 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-aware-expiry.sql','payment-return-policy-acceptance.sql','payment-order-observation.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-recovery-capture.sql','payment-recovery-resolution.sql','payment-notification-auth-baseline.sql','payment-return-policy-registry-baseline.sql','../../supabase/test-project/product-return-policies.proposal.sql','../../supabase/test-project/product-return-policy-releases.proposal.sql','../../supabase/test-project/customer-payment-notifications.proposal.sql'];
 const sql=names.map(name=>readFileSync(new URL(name,import.meta.url),'utf8'));
 for(const [i,name] of names.entries()){
  if(name.startsWith('payment-')||name.endsWith('customer-payment-notifications.proposal.sql'))assert.ok(sql[i].indexOf("current_database() <> 'vetit_payment_inbox_scratch'")>=0);
@@ -50,13 +53,8 @@ async function run(){
  const resolution=createRefundedHoldResolution({...cfg,lookup});
  const expiry=createTestPaymentExpiry({...cfg,readLockedCheckout:createLockedCheckout(secret)});
  const binding=createTestCheckoutBinding({...cfg,readLockedCheckout:createLockedCheckout(secret),lookup});
- // This rehearsal's explicitly synthetic release source is not the draft admin
- // registry and is never a real market release. Only reviewed, locked exact SKUs.
- const readPublished=async(client,lines)=>{
-  const catalogue=await readCatalogue(client,lines);if(catalogue.length!==lines.length)return [];
-  const {rows}=await client.query('select policy from vetit_payments.synthetic_return_policy_releases where variant_id=any($1::uuid[]) order by variant_id for share',[lines.map(l=>l.variantId).sort()]);
-  return rows.map(r=>r.policy);
- };
+ // Real candidate/release registry; all rows and policy text remain synthetic.
+ const readPublished=createLockedReturnPolicyRegistryReader({readLockedCatalogue:readCatalogue});
  const policyAcceptance=createTestReturnPolicyAcceptance({...cfg,readLockedCheckout:createLockedCheckout(secret),readLockedPublishedPolicies:readPublished});
  const policyExpiry=createTestPaymentExpiry({...cfg,readLockedCheckout:createLockedCheckout(secret),returnPolicyAcceptance:policyAcceptance});
  const policyBinding=createTestCheckoutBinding({...cfg,readLockedCheckout:createLockedCheckout(secret),lookup,returnPolicyAcceptance:policyAcceptance});
@@ -74,7 +72,7 @@ async function run(){
   const result=await assessRecordedRazorpayEvent({event:claim.event,readOrder:binding.readOrder,readRefund:refundLedger.readRefund,lookup});
   await inbox.finish(claim,result);return {result,digest:claim.event.bodyDigest};
  }
- const category=randomUUID(),actor=randomUUID();
+ const category=randomUUID(),sensitiveCategory=randomUUID(),actor=randomUUID(),policyReviewer=randomUUID();
  async function as(role,uid,fn,commit=false){
   assert.ok(['anon','authenticated','vetit_payment_notifier'].includes(role));
   const c=await pool.connect();
@@ -82,6 +80,35 @@ async function run(){
   catch(e){await c.query('rollback');throw e;}finally{c.release();}
  }
  const noticeRpc=(uid,name,args=[],role='authenticated',commit=false)=>as(role,uid,async c=>(await c.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') result',args)).rows[0].result,commit);
+ const registry=(uid,name,args=[])=>as('authenticated',uid,async c=>{
+  await c.query("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({app_metadata:{vetit_admin:true,vetit_policy_release:uid===policyReviewer}})]);
+  return (await c.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') result',args)).rows[0].result;
+ },true);
+ const command=(uid,x)=>registry(uid,'vetit_return_release_command',[JSON.stringify({...x,expectedActor:uid,confirmed:true})]);
+ async function candidate(variantId,sensitive){
+  const w=await registry(actor,'vetit_return_policy_workspace',[variantId]);
+  assert.equal(w.state,'available');
+  const revisionId=randomUUID(),scopeToken=w.scopeToken;
+  assert.equal((await registry(actor,'vetit_save_return_policy_draft',[variantId,null,revisionId,scopeToken,sensitive?'sensitive_health':'ordinary_nonregulated',sensitive?'support_review':'window',sensitive?null:1,!sensitive,sensitive?null:100000,'TEST-POLICY-DOC',actor])).state,'saved');
+  assert.equal((await registry(policyReviewer,'vetit_review_return_policy',[variantId,revisionId,scopeToken,'approved_candidate','TEST-REVIEW-DOC',policyReviewer])).state,'reviewed');
+  return {variantId,revisionId,scopeToken,policyRevision:'RETURN-'+revisionId.toUpperCase()};
+ }
+ async function stageRelease(policy,disclosureText){
+  const releaseId=randomUUID(),disclosureDigest=createHash('sha256').update(disclosureText).digest('hex');
+  const {variantId,revisionId,scopeToken}=policy;
+  assert.equal((await command(actor,{action:'stage',variantId,revisionId,scopeToken,releaseId,expectedReleaseId:policy.releaseId??null,
+   reference:'TEST-RELEASE-DOC',locale:'en-IN',disclosureText})).state,'staged');
+  return {...policy,releaseId,disclosureText,disclosureDigest};
+ }
+ async function approveRelease(p){
+  const {variantId,revisionId,scopeToken,releaseId,disclosureDigest}=p;
+  assert.equal((await command(policyReviewer,{action:'release',variantId,revisionId,scopeToken,releaseId,disclosureDigest,reference:'TEST-APPROVAL-DOC'})).state,'released');
+  return p;
+ }
+ async function withdrawRelease(p){
+  const {variantId,releaseId,disclosureDigest}=p;
+  assert.equal((await command(policyReviewer,{action:'withdraw',variantId,releaseId,disclosureDigest,reference:'TEST-WITHDRAW-DOC'})).state,'withdrawn');
+ }
  const notices=(uid,args=[])=>noticeRpc(uid,'vetit_my_payment_notifications',args);
  const notice=(uid,source,orderId,referenceId)=>noticeRpc(uid,'vetit_my_payment_notification',[source,orderId,referenceId]);
  const mark=(uid,source,orderId,referenceId)=>noticeRpc(uid,'vetit_mark_payment_notification_read',[source,orderId,referenceId],'authenticated',true);
@@ -97,7 +124,7 @@ async function run(){
   const providerOrderId='order_'+suffix,paymentId='pay_'+suffix,revision='2026-12-22T10:00:00.123456Z';
   await q('insert into public.profiles values($1)',[buyerId]);
   await q("insert into public.businesses values($1,true,null,'verified')",[sellerId]);
-  await q("insert into public.listings values($1,$2,'Synthetic product','product','published',null,$3)",[listingId,sellerId,category]);
+  await q("insert into public.listings values($1,$2,'Synthetic product','product','published',null,$3)",[listingId,sellerId,policyMode==='sensitive'?sensitiveCategory:category]);
   await q("insert into public.listing_markets values($1,'IN','available','approved')",[listingId]);
   await q("insert into public.product_variants values($1,$2,true,'SYNTHETIC')",[variantId,listingId]);
   await q('insert into public.inventory_levels(id,business_id,product_variant_id,quantity_on_hand,quantity_reserved) values($1,$2,$3,10,0)',[sku,sellerId,variantId]);
@@ -126,34 +153,49 @@ async function run(){
   if(policyMode!=='legacy'){
    const sensitive=policyMode==='sensitive';
    const disclosureText=sensitive?'Synthetic only: sensitive goods require specialist review.':'Synthetic only: change of mind, one day from delivery; product problems go to support.';
-   policy={state:'published_test_policy',inventoryId:sku,listingId,variantId,sellerId,marketCode:'IN',currencyCode:'INR',
-    categorySlug:sensitive?'pet-health':'pet-toys',scopeToken:'a'.repeat(64),policyRevision:'RETURN-'+randomUUID().toUpperCase(),policyReference:'TEST-POLICY-DOC',
-    reviewReference:'TEST-REVIEW-DOC',releaseReference:'TEST-RELEASE-1',classification:sensitive?'sensitive_health':'ordinary_nonregulated',
-    changeMind:sensitive?'support_review':'window',windowDays:sensitive?null:1,automationEnabled:!sensitive,autoLimitMinor:sensitive?null:100000,
-    disclosureText,disclosureDigest:createHash('sha256').update(disclosureText).digest('hex')};
-   await q('insert into vetit_payments.synthetic_return_policy_releases(variant_id,policy) values($1,$2)',[variantId,JSON.stringify(policy)]);
+   policy=await candidate(variantId,sensitive);
+   await assert.rejects(policyAcceptance.review({holdAttempt,buyerId}));
+   policy=await stageRelease(policy,disclosureText);
+   await assert.rejects(policyAcceptance.review({holdAttempt,buyerId}));
+   await approveRelease(policy);
    assert.equal((await policyExpiry.prepareIntent({holdAttempt,buyerId})).reason,'return_policy_review_unavailable');
-   const shown=await policyAcceptance.review({holdAttempt,buyerId});assert.equal(shown.state,'review_required');assert.equal(shown.lines[0].disclosureText,disclosureText);
+   // Local Request transport with synthetic verified identity (not hosted auth).
+   const handler=createTestPayablePolicyHandler({...cfg,supabaseUrl:TEST_SUPABASE_ORIGIN,backend:policyAcceptance,
+    authenticate:async()=>({state:'authenticated',user:{id:buyerId,is_anonymous:false}})});
+   async function consent(command,expected=buyerId){
+    const res=await handler(new Request('http://127.0.0.1/api/checkout/payable-policy',{method:'POST',
+     headers:{origin:'http://127.0.0.1','content-type':'application/json','x-vetit-expected-user':expected},body:JSON.stringify(command)}));
+    return {status:res.status,body:await res.json()};
+   }
+   const reviewCommand={action:'review',holdAttempt};
+   assert.equal((await consent(reviewCommand,actor)).status,401);
+   const {body:shown}=await consent(reviewCommand);assert.equal(shown.state,'review_required');assert.equal(shown.lines[0].disclosureText,disclosureText);
+   assert.equal(shown.totalMinor,105000);assert.equal(shown.lines[0].inventoryId,undefined);assert.equal(shown.lines[0].sellerId,undefined);
    await assert.rejects(policyAcceptance.review({holdAttempt,buyerId:actor}));
    const acceptInput={holdAttempt,buyerId,accepted:true,checkoutDigest:shown.checkoutDigest,manifestDigest:shown.manifestDigest};
    assert.equal((await policyAcceptance.accept({...acceptInput,manifestDigest:'f'.repeat(64)})).state,'review_changed');
-   await q("update vetit_payments.synthetic_return_policy_releases set policy=jsonb_set(policy,'{releaseReference}',to_jsonb('TEST-RELEASE-2'::text)) where variant_id=$1",[variantId]);
+   policy=await stageRelease(policy,disclosureText+' Synthetic revision two.');
+   await assert.rejects(policyAcceptance.review({holdAttempt,buyerId})); // never fall back
+   await approveRelease(policy);
    assert.equal((await policyAcceptance.accept(acceptInput)).state,'review_changed');
-   // Accept the newly displayed revision, never the stale review. Duplicate
-   // submissions must converge to the original acceptance timestamp.
-   policy={...policy,releaseReference:'TEST-RELEASE-2'};
-   const refreshed=await policyAcceptance.review({holdAttempt,buyerId});
+   // Accept the newly displayed release, with idempotent duplicate submissions.
+   assert.equal((await consent({action:'accept',holdAttempt,accepted:true,checkoutDigest:shown.checkoutDigest,manifestDigest:shown.manifestDigest})).status,409);
+   const {body:refreshed}=await consent(reviewCommand);
    const input={...acceptInput,manifestDigest:refreshed.manifestDigest};
-   const pair=await Promise.all([policyAcceptance.accept(input),policyAcceptance.accept(input)]);
-   assert.deepEqual(pair.map(x=>x.state).sort(),['accepted','already_accepted']);
+   const acceptCommand={action:'accept',holdAttempt,accepted:true,checkoutDigest:input.checkoutDigest,manifestDigest:input.manifestDigest};
+   const results=await Promise.all([consent(acceptCommand),consent(acceptCommand)]);
+   assert.deepEqual(results.map(x=>x.status),[200,200]);
+   const pair=results.map(x=>x.body);assert.deepEqual(pair.map(x=>x.state),['already_accepted','already_accepted']);
    assert.equal(pair[0].acceptedAtMs,pair[1].acceptedAtMs);acceptance=pair[0];
    await assert.rejects(q("update vetit_payments.return_policy_acceptances set accepted_at_ms=0 where hold_attempt=$1",[holdAttempt]),/immutable/);
-   // A change after acceptance but before preparation cannot create a
-   // payment intent against silently substituted policy text.
-   await q("update vetit_payments.synthetic_return_policy_releases set policy=jsonb_set(policy,'{releaseReference}',to_jsonb('TEST-WITHDRAWN'::text)) where variant_id=$1",[variantId]);
-   assert.equal((await policyExpiry.prepareIntent({holdAttempt,buyerId})).reason,'return_policy_review_unavailable');
-   assert.equal((await policyAcceptance.review({holdAttempt,buyerId})).state,'new_checkout_required');
-   await q('update vetit_payments.synthetic_return_policy_releases set policy=$2 where variant_id=$1',[variantId,JSON.stringify(policy)]);
+   if(policyMode==='stale'){
+    // Immutable supersession after acceptance must never produce an intent.
+    await approveRelease(await stageRelease(policy,disclosureText+' Synthetic revision three.'));
+    assert.equal((await policyExpiry.prepareIntent({holdAttempt,buyerId})).reason,'return_policy_review_unavailable');
+    assert.equal((await policyAcceptance.review({holdAttempt,buyerId})).state,'new_checkout_required');
+    await q('select vetit_stock.release_authoritative($1,$2)',[holdAttempt,buyerId]);
+    return {sku,holdAttempt,buyerId};
+   }
   }
   assert.deepEqual(await intentWorker.prepareIntent({holdAttempt,buyerId}),{state:'intent_recorded',receipt:testOrderReceipt(holdAttempt)});
   assert.equal((await intentWorker.prepareIntent({holdAttempt,buyerId})).state,'recovery_only');
@@ -187,11 +229,9 @@ async function run(){
   const tables=await row("select count(*)::int n from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p','v','m','f','S')");
   if(existing.n||tables.n)throw Error('Fresh local scratch database required; no reset performed');
   for(const fixture of sql)await q(fixture);
-  await q('create table vetit_payments.synthetic_return_policy_releases(variant_id uuid primary key references public.product_variants(id),policy jsonb not null)');
-  await q('revoke all on vetit_payments.synthetic_return_policy_releases from public,anon,authenticated');
   await q('alter table vetit_stock.authoritative_holds add foreign key(consumed_order_id) references public.orders(id)');
   await q("insert into public.markets values('IN','INR','active')");
-  await q("insert into public.categories values($1,'product','active')",[category]);await q('insert into public.profiles values($1)',[actor]);
+  await q("insert into public.categories(id,kind,moderation_status,slug) values($1,'product','active','pet-toys'),($2,'product','active','pet-health')",[category,sensitiveCategory]);await q('insert into public.profiles values($1),($2)',[actor,policyReviewer]);
   const a=await seed('Cancel');
   assert.deepEqual((await notices(a.buyerId)).rows,[]); // capture without a confirmed order
   // Prove two independent pooled sessions wait for the capture row, then converge.
@@ -246,20 +286,20 @@ async function run(){
   await assert.rejects(q('delete from vetit_payments.order_return_policy_links where order_item_id=$1',[item.id]),/immutable/);
   const automaticReturns=createTestProductReturn({...cfg,readLockedRestockPolicy:async()=>null,readLockedAutomationEvidence:async(client,x)=>{
    const scope={orderItemId:x.orderItemId,listingId:x.listingId,variantId:x.variantId,businessId:x.businessId};
-   const {rows:[release]}=await client.query('select policy from vetit_payments.synthetic_return_policy_releases where variant_id=$1 for share',[x.variantId]);
-   const p=release?.policy;
+   const {rows:[inventory]}=await client.query('select id from public.inventory_levels where product_variant_id=$1 and business_id=$2 and stock_location is null',[x.variantId,x.businessId]);
+   const [p]=inventory?await readPublished(client,[{inventoryId:inventory.id,listingId:x.listingId,variantId:x.variantId,sellerId:x.businessId,unitMinor:x.unitPriceMinor}]):[];
    return {claim:{requestId:x.requestId,orderId:x.orderId,orderItemId:x.orderItemId,reason:'changed_mind',quantity:1,deliveredAtMs,requestedAtMs:deliveredAtMs},
     // Deliberately untrusted historical policy: preview must IGNORE it and use
     // the immutable accepted order link instead. Only current review is read here.
     policy:{...scope,revision:'FORGED-POLICY',automationEnabled:false},
-    currentReview:p&&{...scope,categorySlug:p.categorySlug,classification:p.classification,policyRevision:p.policyRevision,automationEnabled:p.automationEnabled,autoLimitMinor:p.autoLimitMinor},
+    currentReview:p&&{...scope,categorySlug:p.categorySlug,classification:p.classification,policyRevision:p.policyRevision,releaseId:p.releaseId,scopeToken:p.scopeToken,disclosureDigest:p.disclosureDigest,automationEnabled:p.automationEnabled,autoLimitMinor:p.autoLimitMinor},
     inspection:{inspectionId:randomUUID(),requestId:x.requestId,orderItemId:x.orderItemId,quantityReceived:1,verified:true,verifiedReason:'changed_mind',disposition:'stock_review_candidate',recordedAtMs:x.nowMs},
     risk:{requestId:x.requestId,state:'clear',checkedAtMs:x.nowMs,validUntilMs:x.nowMs+60000,dailyRemainingMinor:100000},merchandiseOnlyVerified:true};
   }});
   const counts=()=>row("select (select count(*)::int from vetit_payments.return_requests) returns,(select count(*)::int from vetit_payments.refund_requests) refunds,(select count(*)::int from public.inventory_movements) moves");
   const countsBefore=await counts();
   assert.equal((await automaticReturns.previewAutomatic(key)).policyRevision,b.policy.policyRevision);
-  await q("update vetit_payments.synthetic_return_policy_releases set policy=jsonb_set(policy,'{policyRevision}',to_jsonb('RETURN-NEW-REVISION'::text)) where variant_id=$1",[b.variantId]);
+  await approveRelease(await stageRelease(b.policy,b.policy.disclosureText+' Synthetic superseding release.'));
   assert.equal((await automaticReturns.previewAutomatic(key)).reason,'current_policy_review_required');
   assert.deepEqual((await row('select manifest from vetit_payments.return_policy_acceptances where hold_attempt=$1',[b.holdAttempt])).manifest,linked.manifest);
   assert.deepEqual(await counts(),countsBefore);
@@ -286,13 +326,15 @@ async function run(){
   // terms accepted before capture even if its release changes before confirmation.
   for(const [suffix,mode,reason] of [['LegacyPolicy','legacy','purchase_policy_unverified'],['SensitivePolicy','sensitive','sensitive_or_unclassified']]){
    const f=await seed(suffix,'capture',null,mode);
-   if(mode==='sensitive')await q('delete from vetit_payments.synthetic_return_policy_releases where variant_id=$1',[f.variantId]);
+   if(mode==='sensitive')await withdrawRelease(f.policy);
    const confirmed=await order.confirm(f.providerOrderId);assert.equal(confirmed.state,'confirmed_test_order');
    await q("update public.fulfilments set status='delivered',carrier='Synthetic carrier',tracking_reference='SYNTHETIC',shipped_at=now(),delivered_at=now() where order_id=$1",[confirmed.orderId]);
    const line=await row('select id from public.order_items where order_id=$1',[confirmed.orderId]);
    assert.equal((await automaticReturns.previewAutomatic({providerOrderId:f.providerOrderId,orderItemId:line.id,requestId:randomUUID()})).reason,reason);
    assert.equal((await row('select count(*)::int n from vetit_payments.order_return_policy_links where order_item_id=$1',[line.id])).n,mode==='sensitive'?1:0);
   }
+  const stalePolicy=await seed('StalePolicy','capture',null,'stale');
+  assert.deepEqual(await stock(stalePolicy.sku),{quantity_on_hand:10,quantity_reserved:0});
   const noIntent=await seed('MissingIntent','no_intent');
   assert.deepEqual(await stock(noIntent.sku),{quantity_on_hand:10,quantity_reserved:0});
   const unpaid=await seed('ExpiredUnpaid','unpaid',-1);
