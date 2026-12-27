@@ -2,12 +2,13 @@
 // call, account details, scheduler, refund or stock release of marked holds.
 import {testOrderReceipt} from './order-receipt.server.js';
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const digest=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const count=n=>Number.isInteger(n)&&n>=0&&n<=25;
 const error=code=>Object.assign(Error('Payment expiry operation unavailable.'),{code});
 const attention=reason=>({state:'attention_required',reason});
 
 export function createTestPaymentExpiry({pool,enabled=false,environment,databaseMode,accountId,maxBatches=4,readLockedCheckout,returnPolicyAcceptance}={}){
- if(!enabled)return{prepareIntent:async()=>({state:'disabled'}),runCycle:async()=>({state:'disabled',released:0,queued:0})};
+ if(!enabled)return{prepareAcceptedIntent:async()=>({state:'disabled'}),prepareIntent:async()=>({state:'disabled'}),runCycle:async()=>({state:'disabled',released:0,queued:0})};
  if(environment!=='test'||databaseMode!=='disposable-test'||typeof accountId!=='string'||!/^acc_[A-Za-z0-9]{1,96}$/.test(accountId)||typeof pool?.connect!=='function'||
    !Number.isSafeInteger(maxBatches)||maxBatches<1||maxBatches>4)throw Error('Disposable local payment expiry configuration required.');
  async function tx(work){
@@ -33,7 +34,13 @@ export function createTestPaymentExpiry({pool,enabled=false,environment,database
  // the binding adapter must recheck it before binding. Only a newly committed marker may allow one
  // first provider creation attempt: existing/uncertain markers are recovery
  // only. Do not pass a marker receipt to a browser or replay a provider call.
- async function prepareIntent({holdAttempt,buyerId}={}){
+ async function prepareIntent(key){return prepare(key);}
+ async function prepareAcceptedIntent(key){
+  if(!key||Object.keys(key).length!==4||!digest(key.checkoutDigest)||!digest(key.manifestDigest))return attention('invalid_intent');
+  if(typeof returnPolicyAcceptance?.verifyCurrent!=='function')return attention('return_policy_review_unavailable');
+  return prepare(key,key);
+ }
+ async function prepare({holdAttempt,buyerId}={},expected){
   if(!uuid(holdAttempt)||!uuid(buyerId))return attention('invalid_intent');
   if(typeof readLockedCheckout!=='function')return attention('payable_review_unavailable');
   const outcome=await tx(async client=>{
@@ -42,14 +49,16 @@ export function createTestPaymentExpiry({pool,enabled=false,environment,database
       r.marketCode!=='IN'||r.currency!=='INR'||typeof r.checkoutDigest!=='string'||!/^[a-f0-9]{64}$/.test(r.checkoutDigest)||
       ![r.subtotalMinor,r.deliveryMinor,r.taxMinor,r.totalMinor].every(n=>Number.isSafeInteger(n)&&n>=0)||
       r.subtotalMinor<=0||r.totalMinor!==r.subtotalMinor+r.deliveryMinor+r.taxMinor||!Number.isSafeInteger(r.expiresAtMs)||r.expiresAtMs<=0)throw error('REVIEW');
+   if(expected&&(r.checkoutDigest!==expected.checkoutDigest||r.expiresAtMs<=Date.now()))throw error('REVIEW');
+   let manifestDigest;
    if(returnPolicyAcceptance!==undefined){
-    try{const d=await returnPolicyAcceptance.verifyCurrent(client,r);if(typeof d!=='string'||!/^[0-9a-f]{64}$/.test(d))throw Error();}catch{throw error('POLICY');}
+    try{manifestDigest=await returnPolicyAcceptance.verifyCurrent(client,r);if(!digest(manifestDigest)||(expected&&manifestDigest!==expected.manifestDigest))throw Error();}catch{throw error('POLICY');}
    }
    const {rows}=await client.query('select vetit_payments.prepare_checkout_intent($1,$2,$3,$4,$5,$6) as created',[holdAttempt,buyerId,r.checkoutDigest,r.totalMinor,r.expiresAtMs,accountId]);
    if(rows.length!==1||typeof rows[0]?.created!=='boolean')throw error('RECEIPT');
-   return rows[0].created;
+   return {created:rows[0].created,amountMinor:r.totalMinor,expiresAtMs:r.expiresAtMs,checkoutDigest:r.checkoutDigest,manifestDigest};
   });
-  return outcome.state==='committed'?(outcome.value?{state:'intent_recorded',receipt:testOrderReceipt(holdAttempt)}:{state:'recovery_only'}):outcome;
+  return outcome.state==='committed'?(outcome.value.created?{state:'intent_recorded',receipt:testOrderReceipt(holdAttempt),...(expected?{holdAttempt,buyerId,accountId,currency:'INR',amountMinor:outcome.value.amountMinor,expiresAtMs:outcome.value.expiresAtMs,checkoutDigest:outcome.value.checkoutDigest,manifestDigest:outcome.value.manifestDigest}:{})}:{state:'recovery_only'}):outcome;
  }
  let active;
  async function cycle(){
@@ -70,5 +79,5 @@ export function createTestPaymentExpiry({pool,enabled=false,environment,database
   }
   return{state:'bounded',released,queued,batches,reviewPending,reason:'expiry_backlog_remains'};
  }
- return Object.freeze({prepareIntent,runCycle(){if(active)return active;active=cycle().finally(()=>{active=null;});return active;}});
+ return Object.freeze({prepareIntent,prepareAcceptedIntent,runCycle(){if(active)return active;active=cycle().finally(()=>{active=null;});return active;}});
 }

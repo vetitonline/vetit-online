@@ -10,6 +10,7 @@ import {createRefundedHoldResolution} from '../../src/lib/payments/refunded-hold
 import {createExpiredCaptureRecovery} from '../../src/lib/payments/expired-capture-recovery.server.js';
 import {createTestUnconfirmedOrderRecovery} from '../../src/lib/payments/unconfirmed-order-recovery.server.js';
 import {testOrderReceipt} from '../../src/lib/payments/order-receipt.server.js';
+import {createSyntheticTestOrderOrchestrator} from '../../src/lib/payments/synthetic-test-order-orchestrator.server.js';
 import {createTestPaymentExpiry} from '../../src/lib/payments/payment-aware-expiry.server.js';
 import {createTestReturnPolicyAcceptance} from '../../src/lib/payments/return-policy-acceptance.server.js';
 import {createTestCheckoutBinding} from '../../src/lib/payments/payment-checkout-binding.server.js';
@@ -214,11 +215,28 @@ async function run(){
     return {sku,holdAttempt,buyerId};
    }
   }
-  assert.deepEqual(await intentWorker.prepareIntent({holdAttempt,buyerId}),{state:'intent_recorded',receipt:testOrderReceipt(holdAttempt)});
-  assert.equal((await intentWorker.prepareIntent({holdAttempt,buyerId})).state,'recovery_only');
+  if(policyMode==='legacy'){
+   assert.deepEqual(await intentWorker.prepareIntent({holdAttempt,buyerId}),{state:'intent_recorded',receipt:testOrderReceipt(holdAttempt)});
+   assert.equal((await intentWorker.prepareIntent({holdAttempt,buyerId})).state,'recovery_only');
+  }else{
+   let creates=0;
+   const orchestrator=createSyntheticTestOrderOrchestrator({...cfg,providerMode:'synthetic-test',intents:policyExpiry,binding:policyBinding,lookup,createOrder:async request=>{
+    creates++;assert.deepEqual(request,{receipt:testOrderReceipt(holdAttempt),currency:'INR',amountMinor:105000});
+    providerOrders.set(request.receipt,{state:'candidate',order:{...scope,id:providerOrderId,status:'created',currency:'INR',amountMinor:request.amountMinor,paidMinor:0,dueMinor:request.amountMinor,attempts:0,receipt:request.receipt}});
+    return {id:providerOrderId};
+   }});
+   const key={holdAttempt,buyerId,checkoutDigest:acceptance.checkoutDigest,manifestDigest:acceptance.manifestDigest};
+   assert.equal((await orchestrator.start({...key,manifestDigest:'0'.repeat(64)})).state,'unavailable');
+   assert.equal(creates,0);
+   const results=await Promise.all([orchestrator.start(key),orchestrator.start(key)]);
+   assert.deepEqual(results.map(x=>x.state).sort(),['bound_test_order','recovery_required']);
+   assert.equal(creates,1);
+   assert.equal((await orchestrator.start(key)).state,'recovery_required');
+   assert.equal(creates,1);
+  }
   const fixture={buyerId,providerOrderId,paymentId,sku,sellerId,listingId,variantId,holdAttempt,expiresAtMs,policy,acceptance};
   if(mode==='intent')return fixture;
-  assert.equal((await binder.bind({holdAttempt,buyerId,providerOrder:{...scope,id:providerOrderId,status:'created',currency:'INR',amountMinor:105000,paidMinor:0,dueMinor:105000,attempts:0,receipt:testOrderReceipt(holdAttempt)}})).state,'bound');
+  if(policyMode==='legacy')assert.equal((await binder.bind({holdAttempt,buyerId,providerOrder:{...scope,id:providerOrderId,status:'created',currency:'INR',amountMinor:105000,paidMinor:0,dueMinor:105000,attempts:0,receipt:testOrderReceipt(holdAttempt)}})).state,'bound');
   if(mode==='bound')return fixture;
   payments.set(paymentId,{...scope,id:paymentId,orderId:providerOrderId,currency:'INR',status:'captured',captured:true,amountMinor:105000,amountRefundedMinor:0});
   const captured=await deliver('payment.captured',{payment:{entity:{entity:'payment',id:paymentId,order_id:providerOrderId,amount:105000,currency:'INR',status:'captured',captured:true}}},'evt_capture_'+suffix);
