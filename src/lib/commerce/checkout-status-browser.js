@@ -5,12 +5,12 @@ export function mountCheckoutStatusPanel({root,document,window,getIdentity,subsc
  let context=null,key=null,controller=null,generation=0,revision=0,disposed=false;
  function draw(state){
   if(disposed)return;const version=generation,renderId=++revision;root.replaceChildren();root.hidden=!key;if(!key)return;
-  const model=checkoutStatusPanelModel(state,language);
+  const model=checkoutStatusPanelModel(state,language);root.setAttribute('lang',model.language);root.setAttribute('dir',model.direction);
   const el=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;return node;};
   const status=el('p',model.status);status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const button=el('button',model.checkLabel);button.setAttribute('type','button');button.disabled=!model.canCheck;
   button.addEventListener('click',()=>{if(!disposed&&!document.hidden&&version===generation&&renderId===revision&&!button.disabled)void controller?.check();});
-  root.append(el('h2',model.heading),el('p',model.notice),status,el('p',model.caution),button);
+  root.append(el('h2',model.heading));if(model.fallbackNotice)root.append(el('p',model.fallbackNotice));root.append(el('p',model.notice),status,el('p',model.caution),button);
  }
  function clear(){generation++;controller?.dispose();controller=null;key=null;context=null;draw(blankCheckoutStatus);}
  function setContext(value){

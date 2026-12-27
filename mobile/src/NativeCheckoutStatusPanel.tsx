@@ -25,6 +25,7 @@ export function NativeCheckoutStatusPanel({context,session,language='en'}:{conte
  const check=()=>{const h=host.current;if(rendered.current===current&&foreground.current&&h?.key===key&&h.session===session&&session.snapshot()?.userId===context.expectedUserId)void h.controller.check();};
  return <View style={{gap:12}}>
   <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18}}>{model.heading}</Text>
+  {model.fallbackNotice&&<Text accessibilityLanguage="en-IN">{model.fallbackNotice}</Text>}
   <Text>{model.notice}</Text><Text accessibilityLiveRegion="polite">{model.status}</Text><Text>{model.caution}</Text>
   <Pressable accessibilityRole="button" accessibilityState={{disabled:!model.canCheck,busy:model.busy}} disabled={!model.canCheck} onPress={check} style={{padding:12,minHeight:48,borderWidth:1,borderRadius:10,opacity:model.canCheck?1:0.5}}><Text>{model.checkLabel}</Text></Pressable>
  </View>;

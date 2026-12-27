@@ -1,5 +1,6 @@
 // Shared status-only customer presentation and controller. A trusted checkout
 // host supplies the owned attempt, never URL/local storage or a cart subtotal.
+import {resolveCheckoutUiLocale} from '../i18n/checkout-locales.js';
 import {validPolicyUuid as uuid} from './product-return-policy.js';
 import {resolveMobileApiBase} from '../supabase/test-endpoints.js';
 import {checkoutAttemptReceipt} from './checkout-attempt-status.js';
@@ -22,8 +23,8 @@ const hi={heading:'चेकआउट की पुष्टि',notice:'के�
  recovery_resolved:'रिकवरी पूरी होने का रिकॉर्ड है। रिफंड के लिए अपना भुगतान खाता जाँचें; बैंक में अतिरिक्त समय लग सकता है।',
  unavailable:'चेकआउट की स्थिति की पुष्टि नहीं हो सकी। इस चेकआउट के लिए दोबारा भुगतान न करें।'},caution:'इस स्थिति के आधार पर इस चेकआउट का दूसरा भुगतान शुरू न करें। पैसे कटे हों या स्थिति स्पष्ट न हो तो सहायता से संपर्क करें।'};
 export function checkoutStatusPanelModel(state=blankCheckoutStatus,language='en'){
- const c=language==='hi'?hi:en,phase=state?.phase??'unavailable',busy=phase==='loading';
- return {heading:c.heading,notice:c.notice,status:Object.hasOwn(c.status,phase)?c.status[phase]:c.status.unavailable,caution:c.caution,checkLabel:c.check,busy,canCheck:!busy};
+ const selected=resolveCheckoutUiLocale(language,'recovery'),c=selected.language==='hi'?hi:en,phase=state?.phase??'unavailable',busy=phase==='loading';
+ return {language:selected.language,direction:selected.direction,fallbackNotice:selected.fallback?'This checkout status is currently available in English.':null,heading:c.heading,notice:c.notice,status:Object.hasOwn(c.status,phase)?c.status[phase]:c.status.unavailable,caution:c.caution,checkLabel:c.check,busy,canCheck:!busy};
 }
 export function createCheckoutStatusPanel({context,getIdentity,render,read=readCheckoutAttemptStatus}={}){
  if(!checkoutStatusContextKey(context)||typeof getIdentity!=='function'||typeof render!=='function')throw Error('Verified Test checkout status context required');

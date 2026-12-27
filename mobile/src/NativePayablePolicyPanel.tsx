@@ -25,9 +25,9 @@ export function NativePayablePolicyPanel({session,context,language='en'}:{sessio
  const model=payablePolicyPanelModel(current,language);
  const invoke=(action:'review'|'accept')=>{const h=host.current;if(rendered.current===current&&foreground.current&&h?.key===key&&h.session===session&&session.snapshot()?.userId===context.expectedUserId)void h.controller[action]();};
  return <View style={{gap:12}}>
-  <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18}}>{model.heading}</Text><Text>{model.notice}</Text>
+  <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18}}>{model.heading}</Text>{model.fallbackNotice&&<Text accessibilityLanguage="en-IN">{model.fallbackNotice}</Text>}<Text>{model.notice}</Text>
   <Text accessibilityLiveRegion="polite">{model.status}</Text>
-  {model.lines.map(line=><View key={line.key} style={{gap:4,paddingBottom:10,borderBottomWidth:1,borderColor:'#e8e1ed'}}><Text style={{fontWeight:'700'}}>{line.title}</Text><Text>{line.sku}</Text><Text>{line.amount}</Text><Text>{line.version}</Text><Text>{line.locale}</Text><Text selectable>{line.disclosureText}</Text></View>)}
+  {model.lines.map(line=><View key={line.key} style={{gap:4,paddingBottom:10,borderBottomWidth:1,borderColor:'#e8e1ed'}}><Text style={{fontWeight:'700'}}>{line.title}</Text><Text>{line.sku}</Text><Text>{line.amount}</Text><Text>{line.version}</Text><Text>{line.locale}</Text><Text selectable accessibilityLanguage="en-IN">{line.disclosureText}</Text></View>)}
   {model.totals.map(total=><View key={total.label} style={{flexDirection:'row',justifyContent:'space-between',gap:8}}><Text>{total.label}</Text><Text style={{fontWeight:'700'}}>{total.value}</Text></View>)}
   <Pressable accessibilityRole="button" accessibilityState={{disabled:!model.canReview,busy:model.busy}} disabled={!model.canReview} onPress={()=>invoke('review')} style={{padding:12,minHeight:48,borderWidth:1,borderRadius:10,opacity:model.canReview?1:0.5}}><Text>{model.reviewLabel}</Text></Pressable>
   {model.canAccept&&<Pressable accessibilityRole="button" onPress={()=>invoke('accept')} style={{padding:12,minHeight:48,backgroundColor:'#452779',borderRadius:10}}><Text style={{color:'#fff',fontWeight:'700'}}>{model.acceptLabel}</Text></Pressable>}

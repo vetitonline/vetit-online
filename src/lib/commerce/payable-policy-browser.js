@@ -9,9 +9,10 @@ export function mountPayablePolicyPanel({root,window,document,getIdentity,subscr
  function render(state){
   if(disposed)return;const renderId=++renderRevision;root.replaceChildren();root.hidden=!key;if(!key)return;
   const model=payablePolicyPanelModel(state,language),version=generation;
+  root.setAttribute('lang',model.language);root.setAttribute('dir',model.direction);
   const status=node('p',model.status);status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-  root.append(node('h2',model.heading),node('p',model.notice),status);
-  for(const l of model.lines){const section=node('section');const terms=node('p',l.disclosureText);terms.setAttribute('style','white-space:pre-wrap;overflow-wrap:anywhere');section.append(node('h3',l.title),node('p',l.sku),node('p',l.amount),node('p',l.version),node('p',l.locale),terms);root.append(section);}
+  root.append(node('h2',model.heading));if(model.fallbackNotice)root.append(node('p',model.fallbackNotice));root.append(node('p',model.notice),status);
+  for(const l of model.lines){const section=node('section');const terms=node('p',l.disclosureText);terms.setAttribute('lang','en-IN');terms.setAttribute('dir','ltr');terms.setAttribute('style','white-space:pre-wrap;overflow-wrap:anywhere');section.append(node('h3',l.title),node('p',l.sku),node('p',l.amount),node('p',l.version),node('p',l.locale),terms);root.append(section);}
   if(model.totals.length){const totals=node('dl');for(const t of model.totals)totals.append(node('dt',t.label),node('dd',t.value));root.append(totals);}
   function button(label,action,disabled=false){const b=node('button',label);b.setAttribute('type','button');b.disabled=disabled;b.addEventListener('click',()=>{if(!disposed&&!document.hidden&&version===generation&&renderId===renderRevision&&!b.disabled&&controller)void controller[action]();});return b;}
   root.append(button(model.reviewLabel,'review',!model.canReview));if(model.canAccept)root.append(button(model.acceptLabel,'accept'));
