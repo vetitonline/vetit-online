@@ -21,19 +21,22 @@ create index inventory_levels_stock_attention_idx on public.inventory_levels(bus
  where quantity_on_hand=quantity_reserved or (low_stock_threshold is not null and quantity_on_hand-quantity_reserved<=low_stock_threshold);
 create index stock_threshold_events_stock_idx on vetit_stock_health.threshold_events(stock_id,changed_at desc);
 
-create function public.vetit_seller_stock_health(p_view text,p_after_id uuid default null)
+-- Exact SKU lookup is optional and stays inside authorized business scopes.
+create index product_variants_stock_health_sku_idx on public.product_variants(seller_sku collate "C",id) where active_status;
+create function public.vetit_seller_stock_health_search(p_view text,p_after_id uuid,p_sku text)
 returns jsonb language plpgsql stable security definer set search_path='' as $f$
 declare actor uuid:=auth.uid(); scopes uuid[]; result jsonb; next_id uuid;
 begin
  if actor is null or coalesce(auth.jwt()->>'is_anonymous','false')='true' then raise exception 'Authentication required' using errcode='42501'; end if;
  if p_view is null or p_view not in ('attention','all') then raise exception 'Invalid stock view' using errcode='22023'; end if;
+ if p_sku is not null and (char_length(p_sku) not between 1 and 128 or p_sku<>btrim(p_sku) or p_sku ~ '^[[:space:]]|[[:space:]]$|[[:cntrl:]]' or p_sku ~ ('['||chr(127)||'-'||chr(159)||']')) then raise exception 'Invalid SKU filter' using errcode='22023'; end if;
  select coalesce(array_agg(s.id),'{}'::uuid[]) into scopes from (
   select b.id from public.business_memberships m join public.businesses b on b.id=m.business_id
   where m.profile_id=actor and m.membership_status='active' and m.member_role in ('owner','admin','fulfillment_manager')
   and b.is_active and b.archived_at is null order by b.id limit 101
  ) s;
  if cardinality(scopes)=0 or cardinality(scopes)>100 then
-  return jsonb_build_object('state','restricted','actorId',actor,'view',p_view,'rows','[]'::jsonb,'nextAfter',null);
+  return jsonb_build_object('state','restricted','actorId',actor,'view',p_view,'rows','[]'::jsonb,'nextAfter',null) || case when p_sku is null then '{}'::jsonb else jsonb_build_object('skuFilter',p_sku) end;
  end if;
  -- Per-business keyset scans bound the combined candidate set. Keep the
  -- attention predicate identical to the partial index; no global offset scan.
@@ -46,7 +49,7 @@ begin
     union all
     select il.* from public.inventory_levels il where p_view='attention' and il.business_id=s.business_id and (p_after_id is null or il.id>p_after_id)
      and (il.quantity_on_hand=il.quantity_reserved or (il.low_stock_threshold is not null and il.quantity_on_hand-il.quantity_reserved<=il.low_stock_threshold))
-   ) i join public.product_variants v on v.id=i.product_variant_id and v.active_status
+   ) i join public.product_variants v on v.id=i.product_variant_id and v.active_status and (p_sku is null or v.seller_sku collate "C"=p_sku collate "C")
    join public.listings l on l.id=v.listing_id and l.business_id=i.business_id and l.kind='product' and l.archived_at is null
    join public.businesses b on b.id=i.business_id and b.is_active and b.archived_at is null
    order by i.id limit 26
@@ -64,8 +67,13 @@ begin
  ) order by id) filter(where rn<=25),'[]'::jsonb),
  case when count(*)>25 then (array_agg(id order by id))[25] else null end
  into result,next_id from numbered;
- return jsonb_build_object('state','available','actorId',actor,'view',p_view,'rows',result,'nextAfter',next_id);
+ return jsonb_build_object('state','available','actorId',actor,'view',p_view,'rows',result,'nextAfter',next_id) || case when p_sku is null then '{}'::jsonb else jsonb_build_object('skuFilter',p_sku) end;
 end;
+$f$;
+-- Preserve the unfiltered RPC signature and its exact previous projection.
+create function public.vetit_seller_stock_health(p_view text,p_after_id uuid default null)
+returns jsonb language sql stable security invoker set search_path='' as $f$
+ select public.vetit_seller_stock_health_search(p_view,p_after_id,null);
 $f$;
 create function public.vetit_set_stock_threshold(p_stock_id uuid,p_expected_threshold integer,p_expected_updated_at timestamptz,p_threshold integer)
 returns jsonb language plpgsql security definer set search_path='' as $f$
@@ -96,6 +104,6 @@ begin
  return jsonb_build_object('state','saved','actorId',actor,'stockId',stock.id,'threshold',stock.low_stock_threshold,'updatedAt',stock.updated_at);
 end;
 $f$;
-revoke all on function public.vetit_seller_stock_health(text,uuid),public.vetit_set_stock_threshold(uuid,integer,timestamptz,integer) from public,anon,authenticated;
-grant execute on function public.vetit_seller_stock_health(text,uuid),public.vetit_set_stock_threshold(uuid,integer,timestamptz,integer) to authenticated;
+revoke all on function public.vetit_seller_stock_health(text,uuid),public.vetit_seller_stock_health_search(text,uuid,text),public.vetit_set_stock_threshold(uuid,integer,timestamptz,integer) from public,anon,authenticated;
+grant execute on function public.vetit_seller_stock_health(text,uuid),public.vetit_seller_stock_health_search(text,uuid,text),public.vetit_set_stock_threshold(uuid,integer,timestamptz,integer) to authenticated;
 commit;

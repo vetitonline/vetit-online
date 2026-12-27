@@ -66,3 +66,55 @@ test('web, Android and iOS wire exact Test gates and private read/threshold cont
  assert.match(read('mobile/App.tsx'),/nativeStockHealthEnabled.*EXPO_PUBLIC_VETIT_TEST_STOCK_HEALTH/);assert.match(read('mobile/src/NativeAccount.tsx'),/stockHealth&&nativeProps&&<NativeStockHealth/);
  const sql=read('supabase/test-project/seller-stock-health.proposal.sql');assert.match(sql,/quantity_on_hand-quantity_reserved<=low_stock_threshold/);assert.match(sql,/low_stock_threshold=p_threshold,/);assert.doesNotMatch(sql,/set quantity_on_hand=|set quantity_reserved=/i);assert.match(sql,/for update/);assert.match(sql,/revoke all on function/);
 });
+
+import {stockSkuFilter} from '../src/lib/seller/stock-health.js';
+import ts from 'typescript';
+test('exact SKU search validates input, preserves query cursor and checks exact echoed scope',()=>{
+ const sku='PET+%/01',filtered={view:'all',after:stock,sku};
+ assert.deepEqual(stockHealthQuery(new URLSearchParams(stockHealthQueryString(filtered))),filtered);
+ assert.deepEqual(stockHealthQuery(new URLSearchParams('view=all&sku=')),{view:'all',after:null});
+ assert.equal(stockSkuFilter(''),null);assert.equal(stockSkuFilter('उत्पाद-१'),'उत्पाद-१');
+ for(const invalid of [' PET-01','PET-01 ','A\u0000B','x'.repeat(129)])assert.throws(()=>stockSkuFilter(invalid));
+ for(const invalid of ['view=all&sku=A&sku=B','view=all&sku=A&business='+biz,'sku=PET-01'])assert.throws(()=>stockHealthQuery(new URLSearchParams(invalid)));
+ const query={...q,sku:row.sku},matched=page({skuFilter:row.sku});
+ assert.equal(normalizeStockHealthPage(matched,query,actor).skuFilter,row.sku);
+ for(const bad of [page(),page({skuFilter:'OTHER'}),page({skuFilter:row.sku,rows:[{...row,sku:'pet-01'}]})])assert.throws(()=>normalizeStockHealthPage(bad,query,actor));
+ assert.throws(()=>normalizeStockHealthPage(matched,q,actor));
+});
+test('actual seller stock API invokes search only for a scoped validated query and fails closed for wrong results',async()=>{
+ const code=fs.readFileSync(new URL('../src/pages/api/seller/stock-health.ts',import.meta.url),'utf8').replaceAll('import.meta.env','env');
+ const compiled=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const mod=await import('../src/lib/seller/stock-health.js'),calls=[],exports={};let bad=false;
+ const deps={'../../../lib/seller/stock-health.js':mod,'../../../lib/seller/bulk-stock.js':{bulkStockEnabled:()=>false},'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>({state:'authenticated',user:{id:actor},supabase:{}})},'../../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(_db,name,args)=>{calls.push({name,args});return {data:page(args.p_sku===undefined?{}:{skuFilter:bad?'WRONG':args.p_sku}),error:null};}}};
+ new Function('require','exports','env',compiled)(name=>deps[name],exports,{PUBLIC_SUPABASE_URL:TEST_SUPABASE_ORIGIN,VETIT_TEST_STOCK_HEALTH:'true'});
+ const get=async(query)=>exports.GET({request:new Request(origin+'/api/seller/stock-health?'+query,{headers:{'x-vetit-expected-user':actor}}),cookies:{}});
+ assert.equal((await get('view=attention')).status,200);assert.equal(calls.at(-1).name,'vetit_seller_stock_health');
+ const result=await get('view=attention&sku=PET-01');assert.equal(result.status,200);assert.deepEqual(calls.at(-1),{name:'vetit_seller_stock_health_search',args:{p_view:'attention',p_after_id:null,p_sku:'PET-01'}});
+ bad=true;assert.equal((await get('view=attention&sku=PET-01')).status,503);
+ const before=calls.length;assert.equal((await get('view=attention&sku=A&sku=B')).status,400);assert.equal(calls.length,before);
+});
+for(const OS of ['ios','android'])test('native exact SKU filter resets pagination and clears when account changes on '+OS,async()=>{
+ let current=actor;const listeners=new Set(),queries=[];const session={snapshot:()=>({userId:current}),subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);}};
+ const ui=mountNativeComponent('NativeStockHealth.tsx','NativeStockHealth',{session,apiBaseUrl:origin,testApiOrigin:origin,language:'en'},{'../../src/lib/seller/stock-health.js':{...await import('../src/lib/seller/stock-health.js'),createStockHealthClient:()=>({read:async q=>{queries.push({actor:current,...q});return page({actorId:current,view:q.view,...(q.sku?{skuFilter:q.sku}:{}),rows:current===actor?[row]:[],nextAfter:current===actor?stock:null});},write:async()=>{throw Error('Unexpected stock write');}})}},{Platform:{OS}});
+ try{await drainNativeTasks();ui.render();ui.button('Next page').props.onPress();ui.render();await drainNativeTasks();ui.render();assert.equal(queries.at(-1).after,stock);
+ ui.input('Exact SKU','PET-01');ui.button('Find SKU').props.onPress();ui.render();assert.doesNotMatch(ui.text(),/Pet food/);await drainNativeTasks();ui.render();assert.deepEqual(queries.at(-1),{actor,view:'attention',after:null,sku:'PET-01'});
+ ui.button('All recorded stock').props.onPress();ui.render();await drainNativeTasks();ui.render();assert.deepEqual(queries.at(-1),{actor,view:'all',after:null,sku:'PET-01'});
+ current=other;for(const fn of listeners)fn({userId:other});ui.render();await drainNativeTasks();ui.render();assert.deepEqual(queries.at(-1),{actor:other,view:'attention',after:null});assert.equal(ui.nodes().find(n=>n.type==='TextInput').props.value,'');
+ }finally{ui.unmount();}
+});
+
+test('actual web stock page retains exact filter for read and fails closed if search is unavailable',async()=>{
+ const source=fs.readFileSync(new URL('../src/pages/seller/stock-health.astro',import.meta.url),'utf8'),code=source.match(/^---\n([\s\S]*?)\n---/)[1].replaceAll('import.meta.env','env');
+ const compiled=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,mod=await import('../src/lib/seller/stock-health.js');
+ const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+ async function run(query,unavailable=false){
+  const calls=[],request=new Request(origin+'/seller/stock-health?'+query),Astro={request,url:new URL(request.url),cookies:{},response:{status:200,headers:{set(){}}}};
+  const deps={'../../lib/seller/stock-health.js':mod,'../../lib/supabase/api-auth':{authenticateApiRequest:async()=>({state:'authenticated',user:{id:actor},supabase:{}})},'../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(_db,name,args)=>{calls.push({name,args});return unavailable?{data:null,error:{code:'42883'}}:{data:page({skuFilter:args.p_sku}),error:null};}}};
+  const result=await new AsyncFunction('require','exports','Astro','env',compiled+';return {q,page,bad};')(name=>deps[name]??{}, {},Astro,{PUBLIC_SUPABASE_URL:TEST_SUPABASE_ORIGIN,VETIT_TEST_STOCK_HEALTH:'true'});
+  return {result,calls,status:Astro.response.status};
+ }
+ const good=await run('view=attention&sku=PET-01');assert.equal(good.status,200);assert.equal(good.result.page.skuFilter,'PET-01');assert.deepEqual(good.calls,[{name:'vetit_seller_stock_health_search',args:{p_view:'attention',p_after_id:null,p_sku:'PET-01'}}]);
+ const invalid=await run('view=attention&sku=A&sku=B');assert.equal(invalid.status,400);assert.equal(invalid.calls.length,0);
+ const missing=await run('view=attention&sku=PET-01',true);assert.equal(missing.status,503);assert.equal(missing.result.page,null);assert.equal(missing.result.q.sku,'PET-01');assert.equal(missing.calls.length,1);
+ assert.match(source,/name="sku"/);assert.match(source,/stockHealthQueryString\(\{\.\.\.q,after:page.nextAfter\}\)/);
+});

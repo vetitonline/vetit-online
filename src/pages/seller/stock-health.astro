@@ -11,6 +11,7 @@ import {stockHealthEnabled,stockHealthQuery,stockHealthQueryString,stockHealthCo
 export const prerender=false;
 Astro.response.headers.set('Cache-Control','private, no-store');
 Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
 Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
 const enabled=stockHealthEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_STOCK_HEALTH);
 const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
@@ -27,7 +28,7 @@ else if(auth.state==='authenticated'){
    normalizeStockThresholdReceipt(data,command,auth.user.id);notice=c.saved;q={view:'all',after:null};
   }else if(Astro.request.method==='GET'){try{q=stockHealthQuery(Astro.url.searchParams);}catch{Astro.response.status=400;throw Error();}}
   else{Astro.response.status=405;throw Error();}
-  const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_seller_stock_health',{p_view:q.view,p_after_id:q.after});
+  const {data,error}=await (q.sku!==undefined?callProposedCommerceRpc(auth.supabase,'vetit_seller_stock_health_search',{p_view:q.view,p_after_id:q.after,p_sku:q.sku}):callProposedCommerceRpc(auth.supabase,'vetit_seller_stock_health',{p_view:q.view,p_after_id:q.after}));
   if(error)throw Error();page=normalizeStockHealthPage(data,q,auth.user.id);
  }catch{if(Astro.response.status===200)Astro.response.status=503;notice=notice?notice+' '+c.error:c.error;bad=true;}
 }else if(auth.state==='unavailable'){Astro.response.status=503;notice=c.error;bad=true;}
@@ -37,10 +38,10 @@ const actor=auth.state==='authenticated'?auth.user.id:'';
 <!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Stock health | Vetit Online</title></head>
 <body><div class="page-shell"><SiteHeader sellerMode/><main class="seller-page"><section class="seller-panel">
 <h1>{c.heading}</h1>
-{notice&&<p role={bad?'alert':'status'}>{notice}</p>}
+{notice&&<p role={bad?'alert':'status'}>{notice}</p>}{bad&&q.sku!==undefined&&<p><a href={'/seller/stock-health?'+stockHealthQueryString({view:q.view,after:null})}>{c.clearSearch}</a></p>}
 {enabled&&auth.state==='unauthenticated'&&<p><a href="/login?next=%2Fseller%2Fstock-health">Sign in to view stock health</a></p>}
-{page&&<><p>{c.intro}</p><nav aria-label="Stock view">{(['attention','all'] as const).map(view=><a class="button button-secondary small-button" aria-current={q.view===view?'page':undefined} href={'/seller/stock-health?'+stockHealthQueryString({view,after:null})}>{c[view]}</a>)}</nav>
- {page.state==='restricted'?<p>{c.restricted}</p>:<>{!page.rows.length&&<p>{c.empty}</p>}
+{page&&<><p>{c.intro}</p><nav aria-label="Stock view">{(['attention','all'] as const).map(view=><a class="button button-secondary small-button" aria-current={q.view===view?'page':undefined} href={'/seller/stock-health?'+stockHealthQueryString({...q,view,after:null})}>{c[view]}</a>)}</nav>
+ {page.state==='restricted'?<p>{c.restricted}</p>:<><form method="get" action="/seller/stock-health" class="seller-business-form"><input type="hidden" name="view" value={q.view}/><label>{c.skuSearch}<input type="text" name="sku" maxlength="128" value={q.sku??''} autocomplete="off"/></label><button type="submit" class="button button-secondary">{c.search}</button>{q.sku!==undefined&&<a href={'/seller/stock-health?'+stockHealthQueryString({view:q.view,after:null})}>{c.clearSearch}</a>}</form>{!page.rows.length&&<p>{c.empty}</p>}
  {page.rows.length>0&&bulkStockEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_STOCK_HEALTH,import.meta.env.VETIT_TEST_INVENTORY_ACTIONS,import.meta.env.VETIT_TEST_BULK_STOCK)&&<BulkStockAdjustment rows={page.rows} actorId={actor}/>}
  {page.rows.map(row=><article class="seller-panel" style="margin-block:12px;overflow-wrap:anywhere">
   <h2>{row.title} · {row.sku}</h2><p>{row.businessName} · {row.location??c.defaultLocation}</p>
@@ -49,9 +50,9 @@ const actor=auth.state==='authenticated'?auth.user.id:'';
    <label>{c.threshold} <input name="threshold" inputmode="numeric" pattern="[0-9]{1,8}" value={row.threshold??''} aria-label={c.threshold+' '+row.sku}/></label> <button class="button button-secondary small-button" type="submit">{c.save}</button>
   </form>
  </article>)}
- {page.nextAfter&&<a class="button button-secondary" href={'/seller/stock-health?'+stockHealthQueryString({view:q.view,after:page.nextAfter})}>{c.next}</a>}
+ {page.nextAfter&&<a class="button button-secondary" href={'/seller/stock-health?'+stockHealthQueryString({...q,after:page.nextAfter})}>{c.next}</a>}
  </>}
- <p><a href={'/seller/stock-health?'+stockHealthQueryString({view:q.view,after:null})}>{c.refresh}</a></p>
+ <p><a href={'/seller/stock-health?'+stockHealthQueryString({...q,after:null})}>{c.refresh}</a></p>
 </>}
 <p><a href="/seller#seller-operations">Back to seller inventory</a></p>
 </section></main></div><script src="../../../script.js"></script></body></html>

@@ -1141,6 +1141,18 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     assert.equal(second.rows.length,4);assert.equal(second.nextAfter,null);
     const ids=[...first.rows,...second.rows].map(r=>r.id);assert.equal(new Set(ids).size,29);assert.ok(!ids.includes(stockId(3))&&!ids.includes(stockId(31))&&!ids.includes(stockId(32)));
     const all=await read(owner,'all'),tail=await read(owner,'all',all.nextAfter);assert.equal(all.rows.length+tail.rows.length,30);
+    const search=(actor,sku,view='all',after=null,claims={})=>rpc(actor,`vetit_seller_stock_health_search('${view}',${after?"'"+after+"'":'null'},$sku$${sku}$sku$)`,claims);
+    const exact=await search(owner,'RETURN-TEST'),exactTail=await search(owner,'RETURN-TEST','all',exact.nextAfter);
+    assert.equal(exact.skuFilter,'RETURN-TEST');assert.equal(exact.rows.length,25);assert.equal(exactTail.rows.length,5);
+    assert.deepEqual([...exact.rows,...exactTail.rows].map(r=>r.id),[...all.rows,...tail.rows].map(r=>r.id));assert.ok(exact.rows.every(r=>r.sku==='RETURN-TEST'));
+    assert.equal((await search(owner,'RETURN-TEST','attention')).rows.length,25);
+    for(const sku of ['return-test','RETURN-%','RETURN-TEST_','FOREIGN-STOCK-TEST'])assert.deepEqual((await search(owner,sku)).rows,[]);
+    assert.deepEqual((await search(charlie,'FOREIGN-STOCK-TEST')).rows.map(r=>r.id),[stockId(31)]);
+    assert.deepEqual((await search(charlie,'RETURN-TEST')).rows,[]);assert.deepEqual((await search(charlie,'INACTIVE-STOCK-TEST')).rows,[]);
+    assert.equal((await search(alice,'RETURN-TEST')).state,'restricted');
+    await assert.rejects(()=>search(owner,' RETURN-TEST'),/Invalid SKU filter/);await assert.rejects(()=>search(owner,'x'.repeat(129)),/Invalid SKU filter/);
+    await assert.rejects(()=>sql("set role anon;select public.vetit_seller_stock_health_search('all',null,'RETURN-TEST')"),/permission denied/);
+
     assert.equal(all.rows[0].status,'out');assert.equal(all.rows[1].unreserved,3);assert.equal(all.rows[1].status,'low');assert.equal(all.rows[2].status,'unconfigured');
     assert.deepEqual((await read(charlie)).rows.map(r=>r.id),[stockId(31)]);assert.equal((await read(alice)).state,'restricted');assert.equal((await read(manager)).state,'restricted');
     assert.equal((await read(bob)).rows.length,25);await assert.rejects(()=>read(owner,'all',null,{is_anonymous:true}),/Authentication required/);
