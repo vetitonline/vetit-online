@@ -1,0 +1,44 @@
+# Vetit Online: directory-to-provider conversion
+
+## Agreed launch model (27 December 2026)
+
+Prepare nationwide business-directory coverage in major cities and state capitals, then expand geographically. Basic directory visibility and public business contact are separate from a verified provider account and online appointments. Let owners claim or correct/remove a listing, verify ownership and credentials independently, set their own prices and availability, then enable booking/payment only after the established provider gates. A contact click is not a booking, call outcome or sale. Report these measures separately, with privacy review and aggregation. Keep the free directory as a discovery and acquisition channel; demonstrate registered partner value with convenient booking, reminders, calendar and reporting, confirmed appointments and repeat business.
+
+The agreed introductory offer is 0% Vetit commission and no mandatory subscription for 90 days after public launch. Later service and product commission proposals and optional subscriptions are not approved or active. No automatic expiry-to-paid transition. Gateway costs, tax, commercial notices, fee calculations, provider settlement and refunds require separate approval. A free directory entry creates no obligation to pay.
+
+## Offline candidate preparation (implemented)
+
+This tool prepares private research only, without accessing a network or database. It does **not** generate listings, verify business contact or source rights, invite businesses, authorize public use, claim a profile, or enable appointment booking.
+
+1. Gather from a source for which public business contact can be independently established; record the original source and date. Do not scrape or bulk copy third-party listings where reuse is not permitted. Use `directory-discovery` only for a provisional lead with reuse still unreviewed. Confirm against an authorized source before further use. Use a publicly advertised business contact, never a private/home contact or identity document. For individual dog walkers, obtain appropriate authorization before publication.
+2. Keep input and output outside the shared repository, in appropriately protected local storage. Provide an array of up to 500 records (under 1 MiB). Example below uses synthetic values, never a real listing:
+   ```json
+   [
+     {
+       "name": "Synthetic Groomer",
+       "category": "grooming",
+       "city": "Chennai",
+       "state": "Tamil Nadu",
+       "businessPhone": null,
+       "website": "https://example.invalid/",
+       "sourceUrl": "https://example.invalid/contact",
+       "sourceType": "business-website",
+       "checkedOn": "2026-12-27",
+       "publicContactConfirmed": true,
+       "reuseBasis": "not-reviewed"
+     }
+   ]
+   ```
+   Categories: veterinary-clinic, animal-hospital, grooming, daycare, boarding, dog-walking, pet-training, livestock-veterinary. Source types: business-website, business-provided, licensed-feed, directory-discovery. Reuse basis: not-reviewed, business-authorised, license-reviewed. These are research annotations, not Vetit verification or legal approval. URLs use HTTPS without query, fragment or credentials; the preparer does not visit them. State uses canonical app research spelling, and location/category mapping to production taxonomy is a later gate. Use Indian public business phone (+91/ten digits) or public business website.
+3. Run `node scripts/prepare-service-directory.mjs INPUT.json OUTPUT.json YYYY-MM-DD` with today's research review date. Output is exclusive-create, owner-only on POSIX, never overwrites a prior export; on failure, inspect local files before another attempt. Possible duplicate row numbers flag exact normalized name/city/state, phone or website matches. Shared switchboards and branches can be legitimate; no automatic merging. A valid batch is marked research-only, unpublished, unverified, not bookable.
+4. Run only the new targeted checks with `node --test tests/service-directory-candidates.test.mjs`. Tests use synthetic records and disposable files.
+
+## Remaining release gates
+
+- Review authorized-source use, retention, privacy and contact correction/removal policy prior to admitting any real candidate into a restricted staff registry. Do not commit research data to GitHub.
+- Create a separate staff review model, durable identity/duplicate review and audit trail; no direct writing to existing verified provider tables. Staff review must confirm source reuse authorization, public business contact, current details and city/category mapping.
+- Define contact-only directory publishing and distinct unclaimed badge and visibility, separate from verified provider discovery and appointment endpoints. Secure claim ownership through existing onboarding, use an explicit claim review for conflicting claims, and never grant verified status or booking controls through directory import alone.
+- Implement a privacy-reviewed aggregate conversion measurement model (listing views, contact clicks, actual requests/bookings and repeat bookings separately), explicit opt-outs and correction/removal, truthful service pricing, no synthetic reviews or availability.
+- Validate actual RLS/authorization, no unclaimed bookings, no fabricated availability, no charge activation, then web, iOS and Android Test device acceptance and owner release approval.
+
+No actual public directory data has been imported, published or messaged. No hosted schema or runtime change.
