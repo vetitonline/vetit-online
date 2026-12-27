@@ -18,7 +18,8 @@ import {createTestRefundLedger} from '../../src/lib/payments/test-refund-ledger.
 import {createTestCancellation} from '../../src/lib/payments/test-cancellation.server.js';
 import {createTestProductReturn} from '../../src/lib/payments/test-product-return.server.js';
 import {createTestPayableChargeAuthority} from '../../src/lib/commerce/payable-charge-authority.server.js';
-import {createTestPayablePolicyHandler} from '../../src/lib/payments/payable-policy-api.server.js';
+import {createTestPayableCheckoutRouter} from '../../src/lib/payments/payable-checkout-router.server.js';
+import {requestPreparedPayableContext} from '../../src/lib/commerce/payable-prepare-client.js';
 import {TEST_SUPABASE_ORIGIN} from '../../src/lib/supabase/test-endpoints.js';
 import {createLockedReturnPolicyRegistryReader} from '../../src/lib/payments/return-policy-registry-reader.server.js';
 import {readReview,readCatalogue,createLockedCheckout} from './payment-commerce-readers.mjs';
@@ -139,9 +140,19 @@ async function run(){
   if(expirySeconds!==null)h=await row("update vetit_stock.authoritative_holds set expires_at=clock_timestamp()+($2::int*interval '1 second') where attempt=$1 returning expires_at",[holdAttempt,expirySeconds]);
   if(mode==='unpaid')return{buyerId,providerOrderId,paymentId,sku,sellerId,holdAttempt,expiresAtMs:h.expires_at.getTime()};
   const expiresAtMs=h.expires_at.getTime(),chargeKey={holdAttempt,buyerId,selection:{id:addressId,revision}};
+  const apiOrigin='http://127.0.0.1',handler=createTestPayableCheckoutRouter({...cfg,supabaseUrl:TEST_SUPABASE_ORIGIN,apiOrigin,chargeAuthority,policyAcceptance,
+   authenticate:async()=>({state:'authenticated',user:{id:buyerId,is_anonymous:false}})});
+  const prepareCommand={action:'prepare',holdAttempt,selection:chargeKey.selection};
+  async function consent(command,expected=buyerId){const path=command.action==='prepare'?'/api/checkout/payable-prepare':'/api/checkout/payable-policy';
+   const res=await handler(new Request(apiOrigin+path,{method:'POST',headers:{origin:apiOrigin,'content-type':'application/json','x-vetit-expected-user':expected},body:JSON.stringify(command)}));return {status:res.status,body:await res.json()};}
   const beforeCalls=chargeCalls;
   await assert.rejects(chargeAuthority.review({...chargeKey,buyerId:actor}));
   assert.equal(chargeCalls,beforeCalls);
+  if(policyMode!=='legacy'){
+   assert.equal((await consent(prepareCommand,actor)).status,401);assert.equal(chargeCalls,beforeCalls);
+   // The real route records charges, but cannot admit the context without an approved release.
+   assert.equal((await consent(prepareCommand)).status,503);assert.equal(chargeCalls,beforeCalls+1);
+  }
   const pair=suffix==='Cancel'?await Promise.all([chargeAuthority.review(chargeKey),chargeAuthority.review(chargeKey)]):[await chargeAuthority.review(chargeKey)];
   const payable=pair[0];assert.equal(payable.totalMinor,105000);assert.deepEqual(pair,pair.map(()=>payable));
   const afterCalls=chargeCalls;assert.ok(afterCalls>=beforeCalls+1&&afterCalls<=beforeCalls+pair.length);
@@ -169,18 +180,14 @@ async function run(){
    await assert.rejects(policyAcceptance.review({holdAttempt,buyerId}));
    await approveRelease(policy);
    assert.equal((await policyExpiry.prepareIntent({holdAttempt,buyerId})).reason,'return_policy_review_unavailable');
-   // Local Request transport with synthetic verified identity (not hosted auth).
-   const handler=createTestPayablePolicyHandler({...cfg,supabaseUrl:TEST_SUPABASE_ORIGIN,backend:policyAcceptance,
-    authenticate:async()=>({state:'authenticated',user:{id:buyerId,is_anonymous:false}})});
-   async function consent(command,expected=buyerId){
-    const res=await handler(new Request('http://127.0.0.1/api/checkout/payable-policy',{method:'POST',
-     headers:{origin:'http://127.0.0.1','content-type':'application/json','x-vetit-expected-user':expected},body:JSON.stringify(command)}));
-    return {status:res.status,body:await res.json()};
-   }
+   // Shared native/browser preparation client traverses the real disposable route.
+   const prepared=await requestPreparedPayableContext(prepareCommand,{enabled:true,baseUrl:apiOrigin,testApiOrigin:apiOrigin,expectedUserId:buyerId,accessToken:'a.b.c',fetchImpl:(url,init)=>handler(new Request(url,init))});
+   assert.equal(prepared.holdAttempt,holdAttempt);assert.equal(prepared.expectedUserId,buyerId);assert.match(prepared.contextRevision,/^[a-f0-9]{64}$/);
+   assert.equal(prepared.expiresAtMs,payable.expiresAtMs);assert.equal(chargeCalls,afterCalls);
    const reviewCommand={action:'review',holdAttempt};
    assert.equal((await consent(reviewCommand,actor)).status,401);
    const {body:shown}=await consent(reviewCommand);assert.equal(shown.state,'review_required');assert.equal(shown.lines[0].disclosureText,disclosureText);
-   assert.equal(shown.totalMinor,105000);assert.equal(shown.lines[0].inventoryId,undefined);assert.equal(shown.lines[0].sellerId,undefined);
+   assert.equal(shown.totalMinor,105000);assert.equal(shown.manifestDigest,prepared.contextRevision);assert.equal(shown.lines[0].inventoryId,undefined);assert.equal(shown.lines[0].sellerId,undefined);
    await assert.rejects(policyAcceptance.review({holdAttempt,buyerId:actor}));
    const acceptInput={holdAttempt,buyerId,accepted:true,checkoutDigest:shown.checkoutDigest,manifestDigest:shown.manifestDigest};
    assert.equal((await policyAcceptance.accept({...acceptInput,manifestDigest:'f'.repeat(64)})).state,'review_changed');

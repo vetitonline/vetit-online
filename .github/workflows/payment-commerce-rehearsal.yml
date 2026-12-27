@@ -59,6 +59,10 @@ on:
       - 'tests/product-return-policy.test.mjs'
       - 'tests/return-policy-acceptance.test.mjs'
       - 'tests/payable-policy-api.test.mjs'
+      - 'tests/payable-checkout-router.test.mjs'
+      - 'src/lib/payments/payable-checkout-router.server.js'
+      - 'src/lib/commerce/payable-prepare.js'
+      - 'src/lib/commerce/payable-prepare-client.*'
       - 'tests/payable-policy-client.test.mjs'
       - 'src/lib/commerce/payable-policy-client.*'
       - 'src/lib/commerce/payable-policy-panel.*'
@@ -420,7 +424,7 @@ jobs:
       - name: Web order and checkout page script regression
         run: node --test tests/marketplace-pages.test.mjs
       - name: Item return intake web, API and native component contracts
-        run: node --test tests/customer-return-intake.test.mjs tests/return-policy-screening.test.mjs tests/product-return-policy.test.mjs tests/return-policy-acceptance.test.mjs tests/return-policy-release.test.mjs tests/payable-policy-api.test.mjs tests/payable-policy-client.test.mjs tests/payable-policy-panel.test.mjs
+        run: node --test tests/customer-return-intake.test.mjs tests/return-policy-screening.test.mjs tests/product-return-policy.test.mjs tests/return-policy-acceptance.test.mjs tests/return-policy-release.test.mjs tests/payable-policy-api.test.mjs tests/payable-policy-client.test.mjs tests/payable-policy-panel.test.mjs tests/payable-checkout-router.test.mjs
       - name: Seller stock health and reviewed threshold contracts
         run: node --test tests/seller-stock-health.test.mjs tests/seller-bulk-stock.test.mjs
       - name: Private care reminder contracts and native components
