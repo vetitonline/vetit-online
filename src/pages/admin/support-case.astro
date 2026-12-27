@@ -5,6 +5,7 @@ import {authenticateApiRequest} from '../../lib/supabase/api-auth';
 import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
 import {supportEnabled,supportCopy,normalizeSupportAssignment,supportAssignmentLabel,supportAssignmentAction,reviewSupportAssignmentForm,type SupportAssignment} from '../../lib/support/intake.js';
 import {parseSupportHistoryQuery,normalizeSupportThread,supportEventAuthor} from '../../lib/support/history.js';
+import {readAssignedParcelContext} from '../../lib/support/staff-parcel-context.js';
 import {readBoundedBody} from '../../lib/api/read-bounded-body';
 export const prerender=false;
 Astro.response.headers.set('Cache-Control','private, no-store');
@@ -39,6 +40,7 @@ else{
 const next=thread?.more?'/admin/support-case?'+new URLSearchParams({view:'case',caseId:thread.caseId,beforeVersion:String(thread.events.at(-1)?.version)}):null;
 const first=thread?'/admin/support-case?'+new URLSearchParams({view:'case',caseId:thread.caseId}):null;
 const copy=supportCopy('en');
+const parcelContext=thread&&assignment&&auth?.state==='authenticated'&&thread.topic==='delivery'&&assignment.ownership==='mine'?await readAssignedParcelContext({thread,assignment,actorId:auth.user.id,invoke:caseId=>callProposedCommerceRpc(auth.supabase,'vetit_staff_support_parcel_context',{p_case_id:caseId})}):null;
 const supervisor=auth?.state==='authenticated'&&[true,'true'].includes(auth.user.app_metadata?.vetit_support_supervisor);
 const assignmentAction=thread&&assignment&&auth?.state==='authenticated'?supportAssignmentAction(assignment,thread.caseStatus,thread.accountId===auth.user.id,supervisor):null;
 const actionLabels={claim:'Claim this case',release:'Release my assignment',supervisor_release:'Release another staff member’s assignment'};
@@ -63,6 +65,10 @@ const actionLabels={claim:'Claim this case',release:'Release my assignment',supe
   {assignment.ownership==='mine'&&thread.caseStatus!=='resolved'&&<p><a href="/admin/support-requests?view=mine">Record a status update in my assigned queue</a></p>}
  </section>
  <h3>Original request</h3><p>{new Date(thread.createdAt).toLocaleString('en-IN')}</p><p>{thread.initialMessage}</p>
+  {parcelContext&&<section class="seller-panel" aria-label="Recorded parcel context">
+  <h3>Recorded parcel context</h3>
+  {parcelContext.state==='verified'?<><p>Order reference: {parcelContext.orderId}</p><p>Parcel reference: {parcelContext.parcelId}</p><p>Recorded order status: {parcelContext.orderStatus}</p><p>Recorded parcel status: {parcelContext.parcelStatus}</p><p>These are marketplace records, not physical proof of delivery or permission to refund, cancel or change a shipment.</p></>:<p role="status">The referenced parcel could not be verified for this assigned case. Check the customer’s account and request through the approved support process; do not rely on the supplied reference.</p>}
+ </section>}
  <h3>Conversation — newest updates first</h3>
  {thread.events.length?thread.events.map(event=><article class="seller-panel"><h4>{supportEventAuthor(event.status,'en',true)} · {copy.statuses[event.status]}</h4><p>{new Date(event.createdAt).toLocaleString('en-IN')}</p><p>{event.message}</p></article>):<p>No updates yet.</p>}
  <p>{first&&<a href={first}>Newest messages</a>}{next&&<> · <a href={next}>Older messages</a></>}</p>

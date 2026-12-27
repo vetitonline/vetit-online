@@ -78,6 +78,7 @@ type ProposedCommerceRpcs = {
   vetit_mark_support_notification_read: { args:{p_case_id:string;p_version:number}; returns:unknown };
   vetit_my_support_case_page: { args:{p_before_at:string|null;p_before_id:string|null}; returns:unknown };
   vetit_my_support_case_thread: { args:{p_case_id:string;p_before_version:number|null}; returns:unknown };
+  vetit_staff_support_parcel_context: { args:{p_case_id:string}; returns:unknown };
   vetit_admin_support_case_thread: { args:{p_case_id:string;p_before_version:number|null}; returns:unknown };
   vetit_my_support_cases: { args:Record<string,never>; returns:unknown };
   vetit_submit_support_case: { args:{p_client_request_id:string;p_topic:string;p_message:string}; returns:unknown };

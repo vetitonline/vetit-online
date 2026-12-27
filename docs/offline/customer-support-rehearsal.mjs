@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-const fixtures=['account-deletion-baseline.sql','../../supabase/test-project/customer-support-intake.proposal.sql'].map(p=>readFileSync(new URL(p,import.meta.url),'utf8'));
+const fixtures=['account-deletion-baseline.sql','../../supabase/test-project/customer-support-intake.proposal.sql','customer-support-parcel-baseline.sql','../../supabase/test-project/customer-support-parcel-review.proposal.sql'].map(p=>readFileSync(new URL(p,import.meta.url),'utf8'));
 for(const sql of fixtures)assert.ok(sql.includes("current_database()<>'vetit_payment_inbox_scratch'")&&sql.includes("host(inet_server_addr()) is distinct from '127.0.0.1'"));
 if(process.argv[2]==='--check-fixtures')console.log('Support intake fixture guards checked.');
 else await run();
@@ -12,7 +12,7 @@ async function run(){
  const a=randomUUID(),b=randomUUID(),staff=randomUUID(),nonce=randomUUID(),note='Synthetic support description only';
  async function as(role,uid,admin,fn,commit=false,supervisor=false){
   const c=await pool.connect();try{
-   await c.query('begin');assert.ok(['anon','authenticated','vetit_support_writer','vetit_support_staff','vetit_support_customer','vetit_support_assigner','vetit_support_notifier'].includes(role));await c.query('set local role '+role);
+   await c.query('begin');assert.ok(['anon','authenticated','vetit_support_writer','vetit_support_staff','vetit_support_customer','vetit_support_assigner','vetit_support_notifier','vetit_support_parcel_reader'].includes(role));await c.query('set local role '+role);
    await c.query("select set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claims',$2,true)",[uid??'',JSON.stringify({app_metadata:{vetit_admin:admin,vetit_support_supervisor:supervisor},user_metadata:{vetit_admin:true,vetit_support_supervisor:true}})]);
    const result=await fn(c);await c.query(commit?'commit':'rollback');return result;
   }catch(e){await c.query('rollback');throw e;}finally{c.release();}
@@ -313,6 +313,46 @@ async function run(){
   await assert.rejects(as('anon',a,false,c=>c.query('select public.vetit_my_support_notifications()')),e=>e.code==='42501');
   assert.deepEqual(await row("select rolcanlogin,rolbypassrls,rolsuper,pg_has_role('authenticated','vetit_support_notifier','MEMBER') member from pg_roles where rolname='vetit_support_notifier'"),{rolcanlogin:false,rolbypassrls:false,rolsuper:false,member:false});
   assert.equal((await row('select state from public.synthetic_transactions where id=$1',[transaction])).state,'paid');
+  // Real SQL: assigned staff may read only the parcel that the case customer owns.
+  const ownOrder=randomUUID(),foreignOrder=randomUUID(),ownParcel=randomUUID(),otherParcel=randomUUID(),foreignParcel=randomUUID();
+  await q("insert into public.orders values($1,$2,'IN','processing',$3),($4,$5,'IN','confirmed',$3)",[ownOrder,a,JSON.stringify({secret:'private delivery address'}),foreignOrder,b]);
+  await q("insert into public.fulfilments values($1,$2,'shipped','private tracking'),($3,$2,'packed','other tracking'),($4,$5,'delivered','foreign tracking')",[ownParcel,ownOrder,otherParcel,foreignParcel,foreignOrder]);
+  const context=async(uid,admin,caseId)=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_staff_support_parcel_context($1) r',[caseId])).rows[0].r);
+  // Existing cases may already exhaust normal customer rate limits. Use fresh
+  // synthetic owners and reassign the fixture orders to preserve these tests.
+  const buyer=randomUUID(),foreignBuyer=randomUUID();
+  for(const actor of [buyer,foreignBuyer])await q('insert into auth.users values($1,$2)',[actor,'synthetic@example.invalid']);
+  await q('update public.orders set customer_profile_id=$1 where id=$2',[buyer,ownOrder]);
+  await q('update public.orders set customer_profile_id=$1 where id=$2',[foreignBuyer,foreignOrder]);
+  const createParcelCase=async(o,f,topic='delivery')=>(await submit(buyer,randomUUID(),topic,'Order '+o+'; parcel '+f+'; Synthetic delivery issue')).caseId;
+  const verifiedCase=await createParcelCase(ownOrder,ownParcel);
+  assert.ok(verifiedCase);
+  assert.deepEqual(await context(staff,true,verifiedCase),{state:'restricted'});
+  assert.equal((await assign(staff,true,verifiedCase)).state,'updated');
+  const expected={state:'verified',caseId:verifiedCase,orderId:ownOrder,parcelId:ownParcel,orderStatus:'processing',parcelStatus:'shipped'};
+  assert.deepEqual(await context(staff,true,verifiedCase),expected);
+  assert.deepEqual(await context(b,true,verifiedCase),{state:'restricted'});
+  assert.deepEqual(await context(staff,false,verifiedCase),{state:'restricted'});
+  assert.deepEqual(await context(buyer,true,verifiedCase),{state:'restricted'});
+  const foreignCase=await createParcelCase(foreignOrder,foreignParcel);
+  const mixedCase=await createParcelCase(ownOrder,foreignParcel);
+  const generalCase=(await submit(buyer,randomUUID(),'delivery','Synthetic general delivery issue')).caseId;
+  const nonDeliveryCase=await createParcelCase(ownOrder,ownParcel,'order');
+  for(const caseId of [generalCase,nonDeliveryCase])assert.equal((await assign(staff,true,caseId)).state,'updated');
+  assert.deepEqual(await context(staff,true,generalCase),{state:'not_applicable'});
+  assert.deepEqual(await context(staff,true,nonDeliveryCase),{state:'restricted'});
+  for(const caseId of [foreignCase,mixedCase]){assert.equal((await assign(staff,true,caseId)).state,'updated');assert.deepEqual(await context(staff,true,caseId),{state:'unverified'});}
+  const visibleParcels=await as('vetit_support_parcel_reader',staff,true,async c=>(await c.query('select id from public.fulfilments')).rows.map(x=>x.id));
+  assert.deepEqual(visibleParcels,[ownParcel]);
+  await assert.rejects(as('vetit_support_parcel_reader',staff,true,c=>c.query('select delivery_address_snapshot from public.orders')),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_parcel_reader',staff,true,c=>c.query('select tracking_reference from public.fulfilments')),e=>e.code==='42501');
+  await assert.rejects(as('vetit_support_parcel_reader',staff,true,c=>c.query("update public.fulfilments set status='delivered'")),e=>e.code==='42501');
+  await assert.rejects(as('anon',staff,true,c=>c.query('select public.vetit_staff_support_parcel_context($1)',[verifiedCase])),e=>e.code==='42501');
+  assert.equal((await assign(staff,true,verifiedCase,1,'release')).state,'updated');
+  assert.deepEqual(await context(staff,true,verifiedCase),{state:'restricted'});
+  assert.equal((await row('select status from public.fulfilments where id=$1',[ownParcel])).status,'shipped');
+  assert.deepEqual(await row("select rolcanlogin,rolbypassrls,rolsuper,pg_has_role('authenticated','vetit_support_parcel_reader','MEMBER') member from pg_roles where rolname='vetit_support_parcel_reader'"),{rolcanlogin:false,rolbypassrls:false,rolsuper:false,member:false});
+  console.log('Staff parcel context: case ownership, current assignment, exact order and parcel binding, restricted columns and no mutations passed.');
   console.log('Support intake: concurrent idempotency, owner isolation, verified administrator queue, bounded submission/pagination, immutable concurrent staff/customer transitions, reopened active queue, follow-up quota, owner-only status, older case pagination, complete private conversation, exact historical follow-up and reopening, immutable exclusive assignment, supervisor handoff, queue filters, owner-only staff-event notifications, stable pagination and concurrent immutable read markers, and no Auth/commerce access passed.');
  }finally{await pool.end();}
 }
