@@ -56,3 +56,15 @@ test('submission rejects missing species and stale submission readback after a l
  assert.equal(writes,1);
  h.host.dispose();
 });
+
+for(const platform of ['ios','android']) test('new seller sees explicit first product draft guidance on '+platform,async()=>{
+ const value={...data(),products:[]};
+ const modules={'./seller-catalogue.js':{filterNativeSellerCatalogue,createNativeSellerCatalogue:options=>createNativeSellerCatalogue({...options,request:async()=>value})},'../../src/lib/seller/catalogue-copy.js':{sellerCatalogueCopy},'../../src/lib/supabase/test-endpoints.js':{resolveMobileApiBase}};
+ const ui=mountNativeComponent('NativeSellerCatalogue.tsx','NativeSellerCatalogue',{...origins,session:session()},modules,{Platform:{OS:platform}});
+ await drainNativeTasks();ui.render();
+ assert.match(ui.text(),/No products yet.*saving a draft does not publish it/);
+ assert.doesNotMatch(ui.text(),/No listings match these filters/);
+ const button=ui.button('New product draft: '+value.businesses[0].name);
+ assert.equal(button.props.disabled,false);
+ button.props.onPress();ui.render();assert.ok(ui.nodes().some(n=>n.type==='TextInput'&&n.props.accessibilityLabel==='Product name'));ui.unmount();
+});

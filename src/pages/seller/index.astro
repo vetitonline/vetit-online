@@ -4,7 +4,7 @@ import SiteHeader from '../../components/SiteHeader.astro';
 import { loadSellerDashboard } from '../../lib/seller/data';
 import { formatPrice } from '../../lib/marketplace/featured-products';
 import { getSupabasePublicConfig } from '../../lib/supabase/config';
-import { sellerListingState, filterSellerProducts } from '../../lib/seller/workspace.js';
+import { sellerListingState, filterSellerProducts, sellerCatalogueBusinessIds } from '../../lib/seller/workspace.js';
 import SellerReviewStatus from '../../components/seller/SellerReviewStatus.astro';
 import InitialStock from '../../components/seller/InitialStock.astro';
 import {allowTestInitialStock} from '../../lib/seller/initial-stock.js';
@@ -34,7 +34,9 @@ if (!getSupabasePublicConfig()) {
   }
 }
 const roleByBusiness = new Map((dashboard?.memberships ?? []).map(membership => [membership.business_id, membership.member_role]));
-const canCatalog = (businessId: string) => ['owner', 'admin', 'catalog_manager'].includes(roleByBusiness.get(businessId) ?? '');
+const catalogueIds = sellerCatalogueBusinessIds(dashboard?.businesses ?? [],dashboard?.memberships ?? []);
+const canCatalog = (businessId: string) => catalogueIds.has(businessId);
+const draftBusinesses = (dashboard?.businesses ?? []).filter(business => canCatalog(business.id));
 const query = Astro.url.searchParams;
 const filters = {status:query.get('status') ?? '',business:query.get('business') ?? '',query:query.get('q')?.slice(0,160) ?? ''};
 const visibleProducts = filterSellerProducts(dashboard?.products ?? [],filters);
@@ -51,7 +53,7 @@ const businessNames = new Map((dashboard?.businesses ?? []).map(business => [bus
 <body><div class="page-shell"><SiteHeader sellerMode />
   <main class="seller-page">
     {loadFailed ? <section class="seller-panel"><span class="section-label dark-label"><span></span>Seller space</span><h1>Seller dashboard is unavailable</h1><p>Vetit could not reach the authenticated seller data. Please try again shortly.</p><a class="button button-secondary" href="/">Return to marketplace</a></section> : <>
-      <section class="seller-heading"><div><span class="section-label dark-label"><span></span>Seller workspace</span><h1>Your Vetit business</h1><p>Manage your business details and product drafts. Vetit reviews products before marketplace publication.</p></div><a class="button button-primary" href="/seller/onboarding">Add seller profile</a></section>
+      <section class="seller-heading"><div><span class="section-label dark-label"><span></span>Seller workspace</span><h1>Your Vetit business</h1><p>Manage your business details and product drafts. Vetit reviews products before marketplace publication.</p></div><a class="button button-primary" href="/seller/onboarding">{dashboard?.businesses.length ? 'Seller profile and verification' : 'Create seller profile'}</a></section>
       {query.has('saved') && <p class="seller-feedback" role="status">Your changes were saved.</p>}
       <nav aria-label="Seller workspace"><a href="#seller-catalogue">Catalogue / उत्पाद</a> · <a href="/seller/onboarding">Onboarding / पंजीकरण</a> · <a href="/seller/provider">Provider setup / सेवा पंजीकरण</a> · <a href="/seller/services">Service listings / सेवा सूची</a> · <a href="/appointments">Provider appointments / अपॉइंटमेंट</a> · <a href="#seller-operations">Inventory and orders / स्टॉक और ऑर्डर</a></nav>
       {query.has('error') && <p class="seller-feedback is-error" role="alert">We could not save that change. Review the form and try again.</p>}
@@ -84,7 +86,7 @@ const businessNames = new Map((dashboard?.businesses ?? []).map(business => [bus
           <div><h3><a href={`/seller/products/${product.id}`}>{product.title}</a></h3><p>{product.businessName} · {product.categoryName}</p></div>
           <div class="seller-product-state"><SellerReviewStatus status={product.moderation_status} /><strong>{product.priceMinor === null ? 'Price not set' : formatPrice(product.priceMinor, product.currencyCode)}</strong></div>
           {canCatalog(product.business_id) && <div><a class="seller-edit-link" href={`/seller/products/${product.id}`}>Manage <span aria-hidden="true">→</span></a><a href={`/seller/review?kind=product&subject=${product.id}`}>Review / समीक्षा</a></div>}
-        </article>)}</div> : dashboard.products.length ? <p>No products match these filters. / कोई उत्पाद नहीं मिला। <a href="/seller#seller-catalogue">Clear filters</a></p> : <div class="seller-empty"><h3>No products yet</h3><p>Product drafts are visible only to your business until Vetit reviews and publishes them.</p><a href={`/seller/products/new?business=${dashboard.businesses[0].id}`}>Create your first product draft →</a></div>}
+        </article>)}</div> : dashboard.products.length ? <p>No products match these filters. / कोई उत्पाद नहीं मिला। <a href="/seller#seller-catalogue">Clear filters</a></p> : <div class="seller-empty"><h3>No products yet</h3><p>Product drafts are visible only to your business until Vetit reviews and publishes them.</p>{draftBusinesses.length ? <ul>{draftBusinesses.map(business => <li><a href={`/seller/products/new?business=${business.id}`}>Create first product draft — {business.display_name}</a></li>)}</ul> : <p>None of your active businesses grants you catalogue management access. Contact your business owner or administrator if you need to add products. / उत्पाद जोड़ने के लिए व्यवसाय के मालिक या व्यवस्थापक से संपर्क करें।</p>}</div>}
       </section> : null}
       <p class="seller-security-note">Vetit’s database policies check your signed-in account and active business membership on every seller operation. A seller profile never grants Vetit administrator access.</p>
       {operations && <section id="seller-operations" class="seller-panel">

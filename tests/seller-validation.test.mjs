@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { sellerCatalogueBusinessIds } from '../src/lib/seller/workspace.js';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { isCanonicalSellerImagePath, normalizeSellerSku, sellerBusinessInput, sellerImageExtension, sellerProductInput, slugifySellerProduct } from '../src/lib/seller/validation.js';
 import { canEditSellerProduct, canManageSellerBusiness, canManageSellerImage, canSellerTransitionListing } from '../src/lib/seller/permissions.js';
@@ -102,4 +104,14 @@ test('seller product permissions allow draft editing and review submission but n
   assert.equal(canSellerTransitionListing('rejected', 'submitted'), true);
   assert.equal(canSellerTransitionListing('draft', 'published'), false);
   assert.equal(canSellerTransitionListing('published', 'submitted'), false);
+});
+
+test('seller dashboard first-draft actions select only active catalogue-capable businesses',()=>{
+ const businesses=[{id:'viewer',is_active:true},{id:'catalogue',is_active:true},{id:'inactive',is_active:false},{id:'owner',is_active:true},{id:'unassigned',is_active:true},{id:'unknown'}];
+ const memberships=[{business_id:'viewer',member_role:'viewer'},{business_id:'catalogue',member_role:'catalog_manager'},{business_id:'inactive',member_role:'owner'},{business_id:'owner',member_role:'owner'},{business_id:'unknown',member_role:'admin'},{business_id:'foreign',member_role:'owner'}];
+ assert.deepEqual([...sellerCatalogueBusinessIds(businesses,memberships)],['catalogue','owner']);
+ assert.equal(sellerCatalogueBusinessIds(businesses,[]).size,0);
+ const page=readFileSync(new URL('../src/pages/seller/index.astro',import.meta.url),'utf8');
+ assert.match(page,/draftBusinesses\.map\(business/);
+ assert.doesNotMatch(page,/dashboard\.businesses\[0\]\.id/);
 });
