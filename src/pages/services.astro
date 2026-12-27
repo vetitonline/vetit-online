@@ -1,6 +1,7 @@
 ---
 import '../../styles.css';
 import SiteHeader from '../components/SiteHeader.astro';
+import {directoryPublicConfigured} from '../lib/services/directory-public-data';
 import { formatPrice } from '../lib/marketplace/featured-products';
 import { getPublicServices } from '../lib/marketplace/services';
 import type { ServiceSearch } from '../lib/marketplace/services';
@@ -44,6 +45,7 @@ const selectedCategory = categoryOptions.find((item) => item.slug === category);
             <h1>Find trusted services.</h1>
             <p>Discover verified pet, veterinary and livestock providers by service and location.</p>
             <p><a href="/appointments">Your appointments, waiting lists and notifications</a></p>
+            {directoryPublicConfigured()&&<p><a href="/service-directory">Browse separate contact-only local business directory</a></p>}
           </div>
         </div>
 

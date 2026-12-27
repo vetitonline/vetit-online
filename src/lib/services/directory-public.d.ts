@@ -1,0 +1,10 @@
+export const directoryCategories:readonly ['veterinary-clinic','animal-hospital','grooming','daycare','boarding','dog-walking','pet-training','livestock-veterinary'];
+export type DirectoryCategory=typeof directoryCategories[number];
+export const directoryStates:readonly string[];
+export const directoryCategoryLabels:Readonly<Record<DirectoryCategory,string>>;
+export type DirectoryContactQuery={state:string;city:string;category:DirectoryCategory|null;after:string|null;limit:number};
+export type DirectoryContact={directoryId:string;name:string;category:DirectoryCategory;city:string;state:string;countryCode:'IN';businessPhone:string|null;website:string|null;checkedOn:string;kind:'contact-only';providerVerified:false;bookingEnabled:false};
+export type DirectoryContactPage={state:'available';items:DirectoryContact[];hasMore:boolean};
+export function normalizeDirectoryContactQuery(input:unknown):DirectoryContactQuery;
+export function directoryContactQueryString(input:unknown):string;
+export function projectDirectoryContactPage(value:unknown,input:unknown):DirectoryContactPage;

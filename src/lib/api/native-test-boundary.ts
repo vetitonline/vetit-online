@@ -8,6 +8,7 @@ import {reviewQuery,publicReviewQuery} from '../buyer/verified-reviews.js';
 import {favouriteQuery} from '../buyer/favourites.js';
 import {returnQuery} from '../buyer/return-intake.js';
 import {communityQuery} from '../community/community.js';
+import {normalizeDirectoryContactQuery} from '../services/directory-public.js';
 import {serviceLocationPostStatus} from './public-service-request.js';
 
 const publicReads = new Set(['/api/catalog', '/api/catalog/window', '/api/services', '/api/services/slots']);
@@ -58,6 +59,7 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
   const url=new URL(request.url);
   const path=url.pathname.replace(/\/$/,'');
   const method=request.method;
+  if(method==='GET'&&path==='/api/services/directory'){try{normalizeDirectoryContactQuery(url.searchParams);return;}catch{return reject(400,'Invalid contact directory request');}}
   if(method==='GET'&&path==='/api/services/provider'){
     const id=url.searchParams.get('businessId');
     return url.searchParams.size===1&&id!==null&&uuid.test(id)?undefined:reject(400,'Invalid provider profile request');

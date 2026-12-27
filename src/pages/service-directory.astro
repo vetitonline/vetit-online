@@ -1,0 +1,45 @@
+---
+import '../../styles.css';
+import SiteHeader from '../components/SiteHeader.astro';
+import {directoryPublicConfigured,invokeDirectoryContactSearch} from '../lib/services/directory-public-data';
+import {searchDirectoryContacts} from '../lib/services/directory-public.server.js';
+import {directoryStates,directoryCategories,directoryCategoryLabels,normalizeDirectoryContactQuery,directoryContactQueryString,type DirectoryContactQuery,type DirectoryContactPage} from '../lib/services/directory-public.js';
+export const prerender=false;
+// Withdrawal must be reflected on every new search, not hidden by a CDN cache.
+Astro.response.headers.set('Cache-Control','no-store');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=directoryPublicConfigured();
+let query:DirectoryContactQuery|null=null,page:DirectoryContactPage|null=null,problem='';
+if(!enabled)Astro.response.status=404;
+else if(Astro.url.searchParams.size){
+ try{query=normalizeDirectoryContactQuery(Astro.url.searchParams);}catch{Astro.response.status=400;problem='Choose a state and enter a city to search.';}
+ if(query){try{page=await searchDirectoryContacts(query,invokeDirectoryContactSearch);}catch{Astro.response.status=503;problem='The contact directory is temporarily unavailable. Please try again later.';}}
+}
+const more=page?.hasMore&&query&&page.items.length?directoryContactQueryString({...query,after:page.items.at(-1)!.directoryId}):null;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Local animal service contacts | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader/><main class="service-marketplace">
+<div class="product-heading"><div><h1>Local service directory</h1><p>Find public business contacts for veterinary care, grooming, daycare and other animal services.</p><p><a href="/services">Find verified services and appointments instead</a></p></div></div>
+{enabled?<><p class="admin-notice">Directory contacts are not verified or bookable through Vetit Online. Contact the business directly to confirm services, qualifications, current prices and availability. For medical emergencies, seek appropriate veterinary care directly.</p>
+<form action="/service-directory" method="get" class="service-search" role="search">
+<label>State or union territory<select name="state" required><option value="">Select state</option>{directoryStates.map(state=><option value={state} selected={query?.state===state}>{state}</option>)}</select></label>
+<label>City<input name="city" value={query?.city??''} maxlength="100" required placeholder="e.g. Chennai"/></label>
+<label>Service type<select name="category"><option value="">All contact categories</option>{directoryCategories.map(category=><option value={category} selected={query?.category===category}>{directoryCategoryLabels[category]}</option>)}</select></label>
+<button type="submit" class="button button-primary">Find contacts</button>
+</form>
+{problem&&<p role="alert" class="product-empty-state">{problem}</p>}
+{page&&query?<section aria-label="Contact-only directory results" class="service-results">
+<h2>Contact-only businesses in {query.city}, {query.state}</h2>
+{page.items.length===0?<p class="product-empty-state">No approved contacts match this search. Try another city or category, or find verified services.</p>:<div class="service-grid">{page.items.map(entry=><article class="seller-panel">
+<h3>{entry.name}</h3><p>{directoryCategoryLabels[entry.category]} · {entry.city}, {entry.state}</p>
+<p><strong>Contact only — not Vetit verified</strong></p><p>Contact details checked <time datetime={entry.checkedOn}>{entry.checkedOn}</time>.</p>
+{entry.businessPhone&&<p><a class="button button-secondary" href={'tel:'+entry.businessPhone}>Call {entry.businessPhone}</a></p>}
+{entry.website&&<p><a class="button button-secondary" href={entry.website} target="_blank" rel="noopener noreferrer">Visit business website</a></p>}
+<p>Bookings and prices are not available through this directory entry.</p>
+</article>)}</div>}
+{more&&<p><a class="button button-secondary" href={'/service-directory'+more}>Next contacts</a></p>}
+<p><a class="button button-primary" href={'/services?city='+encodeURIComponent(query.city)}>Search verified services in {query.city}</a></p>
+</section>:!problem&&<p>Choose a city and state to find approved public business contacts.</p>}
+</>:<p role="alert">The contact directory is not currently available.</p>}
+</main></div></body></html>

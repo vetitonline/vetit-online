@@ -11,6 +11,8 @@ on:
       - 'src/pages/api/admin/service-directory-intake.ts'
       - 'src/pages/api/admin/service-directory-claim.ts'
       - 'src/pages/api/seller/directory-claim.ts'
+      - 'src/pages/api/services/directory.ts'
+      - 'src/pages/service-directory.astro'
       - 'src/pages/admin/service-directory-intake.astro'
       - 'src/pages/admin/service-directory-claims.astro'
       - 'src/pages/seller/directory-claim.astro'
@@ -36,7 +38,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Directory-only offline tests
-        run: node --test tests/service-directory-candidates.test.mjs tests/service-directory-review.test.mjs tests/service-directory-api.test.mjs tests/service-directory-browser.test.mjs tests/service-directory-claims-api.test.mjs tests/service-directory-claim-workspace.test.mjs tests/service-directory-native-claim.test.mjs
+        run: node --test tests/service-directory-candidates.test.mjs tests/service-directory-review.test.mjs tests/service-directory-api.test.mjs tests/service-directory-browser.test.mjs tests/service-directory-claims-api.test.mjs tests/service-directory-claim-workspace.test.mjs tests/service-directory-native-claim.test.mjs tests/service-directory-public-api.test.mjs
       - name: Isolated PostgreSQL access and intake rehearsal
         shell: bash
         run: |
