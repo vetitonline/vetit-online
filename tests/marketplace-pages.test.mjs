@@ -242,3 +242,15 @@ test('actual web support page verifies parcel only on click and prefills without
  assert.equal(verifications.length,0);assert.equal(page.elements.get('parcel-support-verify').hidden,false);await page.elements.get('parcel-support-verify').emit('click');
  assert.deepEqual(verifications,[{orderId:id,parcelId}]);assert.equal(page.elements.get('support-topic').value,'delivery');assert.equal(page.elements.get('support-confirm').checked,false);assert.equal(page.elements.get('support-submit').disabled,true);assert.ok(calls.every(v=>v===undefined));
 });
+
+test('new order summary web download is explicit and rechecks the verified identity',async()=>{
+ const line={id,listing_id:id,business_id:id,product_variant_id:null,title_snapshot:'Test item',quantity:1,unit_price_minor:12550,currency_code:'INR'};
+ const detail={apiVersion:1,state:'available',order,items:[line],fulfilments:[],truncated:false};
+ let actor=id;const saved=[];
+ const page=await mount('src/pages/orders.astro',{...orderDependencies(async()=>Response.json(detail)),downloadOrderSummary:value=>{saved.push(value);}},'?orderId='+id,'[]',{fetch:async()=>Response.json({apiVersion:1,state:'available',userId:actor})});
+ const find=(node)=>node.tagName==='BUTTON'&&node.textContent==='Save order summary'?node:node.children.map(find).find(Boolean);
+ const button=find(page.elements.get('orders-content'));assert.ok(button);assert.equal(saved.length,0);
+ await button.emit('click');assert.equal(saved.length,1);assert.match(saved[0].text,/Not a tax invoice/);
+ actor='10000000-0000-4000-8000-000000000002';await button.emit('click');assert.equal(saved.length,1);
+ page.document.hidden=true;page.events.visibilitychange();await button.emit('click');assert.equal(saved.length,1);
+});

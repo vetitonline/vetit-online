@@ -21,6 +21,7 @@ const reviewPilot=reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.
   <button class="button button-primary" id="orders-more" type="button" hidden>Load more</button>
 </main></div>
 <script>
+  import {buildOrderSummaryExport,orderSummaryExportCopy,authorizeOrderSummaryExport,downloadOrderSummary} from '../lib/buyer/order-summary-export.js';
   import {wholeOrderLines,createRepeatBasketReview,repeatBasketCopy,repeatBasketAllowed,addBrowserRepeatBasket} from '../lib/buyer/order-repeat-basket.js';
   import {requestCheckoutQuote} from '../lib/commerce/quote-client.js';
   import {stockReviewLabel} from '../lib/commerce/stock-review.js';
@@ -89,6 +90,19 @@ const reviewPilot=reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.
     if (!items.length) paragraph(content,copy.noItems);
     items.forEach(item => { const card = paragraph(content,'','article'); card.className = 'seller-panel'; paragraph(card,item.title_snapshot,'h3'); paragraph(card,`${copy.qty}: ${item.quantity} × ${money(item.unit_price_minor,item.currency_code)} = ${money(item.quantity * item.unit_price_minor,item.currency_code)}`); const target=repeatTarget(order,item);if(target){const again=document.createElement('a');again.href=repeatHref(target)!;again.rel='noreferrer';again.textContent=repeatCopy(language.value).action;again.className='button button-secondary small-button';card.append(again);} if(content.dataset?.reviewPilot==='true'&&fulfilments.some(f=>f.status==='delivered'&&f.contents?.items.some(line=>line.orderItemId===item.id))){const review=document.createElement('a');review.href=reviewEvidenceHref('product',item.id);review.textContent='Check review eligibility';card.append(review);} });
     const repeatLines=wholeOrderLines(state.detail),owner=workspace.owner();
+    const summary=buildOrderSummaryExport(state.detail,language.value);
+    if(summary&&owner){
+      const c=orderSummaryExportCopy(language.value),panel=paragraph(content,'','section');panel.className='seller-panel';
+      paragraph(panel,c.notInvoice);paragraph(panel,c.notice);
+      const save=document.createElement('button');save.type='button';save.className='button button-secondary';save.textContent=c.action;panel.append(save);
+      const feedback=paragraph(panel,'');feedback.setAttribute('role','status');
+      const current=()=>snapshot===state&&!document.hidden&&workspace.owner()===owner;
+      save.addEventListener('click',async()=>{if(save.disabled||!current())return;save.disabled=true;
+        const ok=await authorizeOrderSummaryExport({summary,actorId:owner,getIdentity,isCurrent:current,emit:downloadOrderSummary});
+        if(current()){save.disabled=false;if(!ok)feedback.textContent=c.unavailable;}
+      });
+    }
+
     if(repeatLines&&owner){
       const c=repeatBasketCopy(language.value),panel=paragraph(content,'','section');panel.className='seller-panel';
       paragraph(panel,c.heading,'h2');paragraph(panel,c.intro);

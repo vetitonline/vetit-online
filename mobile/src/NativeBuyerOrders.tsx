@@ -1,8 +1,9 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {AppState,Pressable,Text,View} from 'react-native';
+import {AppState,Share,Pressable,Text,View} from 'react-native';
 import {NativeReturnIntake} from './NativeReturnIntake';
 import {returnCopy} from '../../src/lib/buyer/return-intake.js';
 import {NativeCancellationIntake} from './NativeCancellationIntake';
+import {buildOrderSummaryExport,orderSummaryExportCopy,authorizeOrderSummaryExport} from '../../src/lib/buyer/order-summary-export.js';
 import {wholeOrderLines,repeatBasketCopy} from '../../src/lib/buyer/order-repeat-basket.js';
 import type {CheckoutQuoteResponse} from '../../src/lib/commerce/checkout-quote.js';
 import {NativeRepeatBasket} from './NativeRepeatBasket';
@@ -23,11 +24,25 @@ export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en
  const [saved,setState]=useState({source:session,sourceKey,owner,value:blank});
  const state=saved.source===session&&saved.sourceKey===sourceKey&&saved.owner===owner?saved.value:blank;
  const repeatLines=state.detail?wholeOrderLines(state.detail):null;
+ const summary=state.detail?buildOrderSummaryExport(state.detail,language):null;
+ const exportCopy=orderSummaryExportCopy(language);
+ const exportScope=useRef({session,owner,sourceKey,detail:state.detail});exportScope.current={session,owner,sourceKey,detail:state.detail};
+ const exporting=useRef(false);
+ const [exportError,setExportError]=useState<NonNullable<OrderWorkspaceState['detail']>|null>(null);
+ const shareSummary=async()=>{
+  const detail=state.detail;if(!detail||!summary||!owner||exporting.current)return;
+  const current=()=>exportScope.current.session===session&&exportScope.current.owner===owner&&exportScope.current.sourceKey===sourceKey&&exportScope.current.detail===detail&&session.snapshot()?.userId===owner;
+  if(!current())return;exporting.current=true;setExportError(null);
+  try{const ok=await authorizeOrderSummaryExport({summary,actorId:owner,getIdentity:()=>session.getSession(),isCurrent:current,emit:value=>Share.share({message:value.text})});
+    if(!ok&&current())setExportError(detail);
+  }finally{exporting.current=false;}
+ };
+
  const payment=recordedPaymentCopy(state.detail?.payment,language);
  const host=useRef<ReturnType<typeof createNativeBuyerOrders>|null>(null);
- useEffect(()=>{let active=true;const controller=createNativeBuyerOrders({session,apiBaseUrl,testApiOrigin,render:value=>{if(active)setState({source:session,sourceKey,owner:session.snapshot()?.userId,value});}});host.current=controller;startOrder.current=initialOrderId;const loadStart=()=>controller.load(startOrder.current?{orderId:startOrder.current}:{});void loadStart();
-  const listener=AppState.addEventListener('change',value=>{if(value==='active')void loadStart();else controller.clear();});
-  return()=>{active=false;listener.remove();controller.dispose();if(host.current===controller)host.current=null;};
+ useEffect(()=>{let active=true;const controller=createNativeBuyerOrders({session,apiBaseUrl,testApiOrigin,render:value=>{if(active){exportScope.current.detail=null;setState({source:session,sourceKey,owner:session.snapshot()?.userId,value});}}});host.current=controller;startOrder.current=initialOrderId;const loadStart=()=>controller.load(startOrder.current?{orderId:startOrder.current}:{});void loadStart();
+  const listener=AppState.addEventListener('change',value=>{if(value==='active')void loadStart();else {exportScope.current.detail=null;controller.clear();}});
+  return()=>{active=false;exportScope.current.detail=null;listener.remove();controller.dispose();if(host.current===controller)host.current=null;};
  },[session,apiBaseUrl,testApiOrigin,initialOrderId]);
  const button=(label:string,onPress:()=>void)=><Pressable accessibilityRole="button" style={{minHeight:48,justifyContent:'center'}} disabled={state.phase==='loading'} onPress={onPress}><Text>{label}</Text></Pressable>;
  return <View style={{gap:12}}><Text accessibilityRole="header">{copy.orders}</Text><Text>{copy.ordersIntro}</Text>
@@ -42,6 +57,7 @@ export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en
    <Text>{copy.delivery}: {formatWorkspaceMoney(state.detail.order.delivery_minor,state.detail.order.currency_code,language)}</Text>
    <Text>{copy.tax}: {formatWorkspaceMoney(state.detail.order.tax_minor,state.detail.order.currency_code,language)}</Text>
    <Text>{copy.total}: {formatWorkspaceMoney(state.detail.order.total_minor,state.detail.order.currency_code,language)}</Text>
+   {summary&&owner&&<View><Text>{exportCopy.notInvoice}</Text><Text>{exportCopy.notice}</Text>{button(exportCopy.share,()=>void shareSummary())}{exportError===state.detail&&<Text accessibilityRole="alert">{exportCopy.unavailable}</Text>}</View>}
    {payment&&<View><Text accessibilityRole="header">{payment.title}</Text><Text>{payment.status}</Text><Text>{payment.note}</Text></View>}
    <Text>{copy.items}</Text>{state.detail.items.length?state.detail.items.map(item=>{const target=repeatTarget(state.detail!.order,item);return <View key={item.id}><Text>{item.title_snapshot} · {copy.qty}: {item.quantity} × {formatWorkspaceMoney(item.unit_price_minor,item.currency_code,language)} = {formatWorkspaceMoney(item.quantity*item.unit_price_minor,item.currency_code,language)}</Text>{onBuyAgain&&target&&button(repeatCopy(language).action,()=>{if(owner&&session.snapshot()?.userId===owner)onBuyAgain(target);})}{onReview&&state.detail?.fulfilments.some(f=>f.status==='delivered'&&f.contents?.items.some(line=>line.orderItemId===item.id))&&button('Check review eligibility',()=>onReview(item.id))}</View>;}):<Text>{copy.noItems}</Text>}
    {onAddWholeOrder&&owner&&(repeatLines?<NativeRepeatBasket key={state.detail.order.id+':'+owner} lines={repeatLines} actorId={owner} session={session} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} language={language} onAdd={onAddWholeOrder}/>:state.detail.items.some(item=>repeatTarget(state.detail!.order,item))?<Text>{repeatBasketCopy(language).unavailable}</Text>:null)}

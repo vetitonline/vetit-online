@@ -67,3 +67,16 @@ test('native order detail offers both individual and complete-order review, and 
  assert.ok(ui.button('Buy again'));const panel=ui.nodes().find(n=>n.type==='NativeRepeatBasket');assert.ok(panel);assert.deepEqual(panel.props.lines,[{listingId:other,variantId:id,quantity:4}]);assert.equal(panel.props.actorId,id);
  truncated=true;ui.button('Refresh').props.onPress();await drainNativeTasks();ui.render();assert.equal(ui.nodes().find(n=>n.type==='NativeRepeatBasket'),undefined);assert.ok(ui.button('Buy again'));ui.unmount();
 });
+
+for(const OS of ['ios','android'])test('new order summary share is explicit and old session or background gate prevents export '+OS,async()=>{
+ const s=session(),shared=[];const line={id,listing_id:other,business_id:other,product_variant_id:null,title_snapshot:'Synthetic pet food',quantity:2,unit_price_minor:5000,currency_code:'INR'};
+ const detail={apiVersion:1,state:'available',order,items:[line],fulfilments:[],truncated:false};
+ const read=async input=>input.orderId?detail:history;
+ const ui=mountNativeComponent('NativeBuyerOrders.tsx','NativeBuyerOrders',{...options,session:s,language:'en'},{'./buyer-orders.js':{createNativeBuyerOrders:input=>createNativeBuyerOrders({...input,read})}},{Platform:{OS},Share:{share:async value=>{shared.push(value);}}});
+ await drainNativeTasks();ui.render();assert.equal(ui.button('Share order summary'),undefined);
+ ui.button('View order').props.onPress();await drainNativeTasks();ui.render();
+ const button=ui.button('Share order summary');assert.ok(button);assert.equal(shared.length,0);
+ button.props.onPress();await drainNativeTasks();assert.equal(shared.length,1);assert.match(shared[0].message,/Not a tax invoice/);
+ ui.appState('background');button.props.onPress();await drainNativeTasks();assert.equal(shared.length,1);
+ s.change(other);button.props.onPress();await drainNativeTasks();assert.equal(shared.length,1);ui.unmount();
+});
