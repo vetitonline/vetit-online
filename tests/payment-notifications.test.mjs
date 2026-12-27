@@ -123,3 +123,30 @@ test('payment notices are independent, Test-only and native revision gated; sour
  assert.match(read('src/pages/account.astro'),/paymentNotificationsEnabled\(.*VETIT_TEST_PAYMENT_NOTIFICATIONS/);
  assert.match(read('src/pages/orders/payment-notifications.astro'),/sign in to view notifications/i);
 });
+
+for(const platform of ['ios','android'])test('notification detail scope closes on background or switched identity payment '+platform,async()=>{
+ let actor=owner,reads=0,writes=0;const listeners=new Set();
+ const session={snapshot:()=>actor?{userId:actor}:null,getSession:async()=>{if(!actor)throw Error('signed out');return{userId:actor,accessToken:token};},subscribe:f=>{listeners.add(f);return()=>listeners.delete(f);}};
+ const change=next=>{actor=next;for(const l of [...listeners])l(next?{userId:next}:null);};
+ const ui=mountNativeComponent('NativePaymentNotifications.tsx','NativePaymentNotifications',{session,apiBaseUrl:origin,testApiOrigin:origin},{
+  '../../src/lib/buyer/payment-notifications.js':{...notifications,createPaymentNotificationWorkspace:o=>notifications.createPaymentNotificationWorkspace({...o,request:async options=>{
+   if(options.command){writes++;throw Error('unexpected write');}reads++;assert.equal(options.expectedUserId,actor);
+   return {state:'available',accountId:actor,rows:actor===owner?[olderRow]:[],more:false};
+  }})}
+ },{Platform:{OS:platform}});
+ await drainNativeTasks();ui.render();
+ const staleOpen=ui.button('View order'),staleMark=ui.button('Mark as read');
+ assert.ok(staleOpen&&staleMark);staleOpen.props.onPress();ui.render();
+ assert.equal(ui.nodes().find(n=>n.type==='NativeBuyerOrders')?.props.initialOrderId,other);
+ const before=reads;ui.appState('background');await drainNativeTasks();ui.render();
+ assert.equal(ui.nodes().find(n=>n.type==='NativeBuyerOrders'),undefined);
+ assert.equal(ui.button('View order'),undefined);assert.equal(reads,before);
+ staleOpen.props.onPress();staleMark.props.onPress();assert.equal(writes,0);
+ ui.appState('active');await drainNativeTasks();ui.render();assert.ok(ui.button('View order'));
+ ui.button('View order').props.onPress();ui.render();assert.ok(ui.nodes().find(n=>n.type==='NativeBuyerOrders'));
+ change(other);ui.render();await drainNativeTasks();ui.render();
+ assert.equal(ui.nodes().find(n=>n.type==='NativeBuyerOrders'),undefined);assert.equal(ui.button('View order'),undefined);
+ staleOpen.props.onPress();staleMark.props.onPress();await drainNativeTasks();ui.render();
+ assert.equal(ui.nodes().find(n=>n.type==='NativeBuyerOrders'),undefined);assert.equal(writes,0);
+ change(null);ui.render();assert.equal(ui.button('View order'),undefined);ui.unmount();
+});
