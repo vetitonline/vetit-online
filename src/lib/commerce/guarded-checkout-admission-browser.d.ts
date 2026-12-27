@@ -1,0 +1,3 @@
+import type {GuardedCheckoutInput,createGuardedCheckoutContext} from './guarded-checkout-context.js';
+import type {mountGuardedCheckoutFlow} from './guarded-checkout-browser.js';
+export function mountGuardedCheckoutAdmission(options:{root:HTMLElement;window:Window;document:Document;config:Parameters<typeof createGuardedCheckoutContext>[0]['config'];getIdentity:(signal:AbortSignal)=>Promise<{userId:string;accessToken?:string}>;subscribeIdentity:(callback:(identity:{userId:string}|null)=>void)=>()=>void;language?:string;createAdmission?:typeof createGuardedCheckoutContext;mountFlow?:typeof mountGuardedCheckoutFlow}):{setInput:(input:GuardedCheckoutInput|null)=>void;clear:()=>void;dispose:()=>void};
