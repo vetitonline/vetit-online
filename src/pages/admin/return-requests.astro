@@ -3,7 +3,7 @@ import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
 import {authenticateApiRequest} from '../../lib/supabase/api-auth';
 import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
-import {allowTestReturnIntake,returnCopy,returnQueueCursor,normalizeReturnQueue,reviewReturnForm,allowTestReturnDecisions,decideReturnForm,returnReceiptMessage,allowTestReturnProgress,recordReturnProgressForm,type ReturnQueue} from '../../lib/buyer/return-intake.js';
+import {allowTestReturnIntake,returnCopy,returnQueueFilterQuery,normalizeReturnQueueStage,returnQueueHref,returnQueueStages,returnQueueStage,type ReturnQueueStage,reviewReturnForm,allowTestReturnDecisions,decideReturnForm,returnReceiptMessage,allowTestReturnProgress,recordReturnProgressForm,type ReturnQueue} from '../../lib/buyer/return-intake.js';
 import {returnSafetyEnabled,returnSafetyCopy,returnSafetyLane} from '../../lib/commerce/return-policy-screening.js';
 import {readBoundedBody} from '../../lib/api/read-bounded-body';
 export const prerender=false;
@@ -17,7 +17,7 @@ const progressEnabled=allowTestReturnProgress(import.meta.env.PUBLIC_SUPABASE_UR
 const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
 if(enabled&&auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
 const staff=auth.state==='authenticated'&&[true,'true'].includes(auth.user.app_metadata?.vetit_admin);
-let queue:ReturnQueue|null=null,uncertain=false;
+let queue:ReturnQueue|null=null,uncertain=false,stage:ReturnQueueStage='all';
 if(Astro.request.method==='POST'&&enabled&&staff){
  const result=Astro.url.searchParams.has('progress')
   ?await recordReturnProgressForm(Astro.request,auth,progressEnabled,readBoundedBody,async args=>{
@@ -38,22 +38,28 @@ else if(auth.state==='unavailable')Astro.response.status=503;
 else if(!staff)Astro.response.status=403;
 else if(auth.state==='authenticated'){
  try{
-  const cursor=returnQueueCursor(Astro.request.method==='POST'?new URLSearchParams():Astro.url.searchParams);
-  const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_return_intake_queue',cursor);
-  if(error)throw Error();queue=normalizeReturnQueue(data);
+  const parsed=returnQueueFilterQuery(Astro.request.method==='POST'?new URLSearchParams():Astro.url.searchParams);stage=parsed.stage;
+  const {data,error}=stage==='all'?await callProposedCommerceRpc(auth.supabase,'vetit_return_intake_queue',parsed.cursor):await callProposedCommerceRpc(auth.supabase,'vetit_return_intake_queue_stage',{...parsed.cursor,p_stage:stage});
+  if(error)throw Error();queue=normalizeReturnQueueStage(data,stage);
  }catch{if(!uncertain)Astro.response.status=503;}
 }
-const last=queue?.rows.at(-1),next=queue?.more&&last?'/admin/return-requests?'+new URLSearchParams({afterAt:last.requestedAt,afterId:last.requestId}):null;
+const last=queue?.rows.at(-1),next=queue?.more&&last?returnQueueHref(stage,last):null;
 const copy=returnCopy('en'),safety=returnSafetyCopy('en');
 const safetyEnabled=returnSafetyEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_SAFETY);
 ---
 <!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Item return requests | Vetit Admin</title></head>
 <body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page"><h1>Item return requests</h1>
 {enabled&&staff?<><p>Review the exact delivered item, quantity and applicable policy. A referral is not a return authorisation, inspection, pickup, refund or stock adjustment. Check order, payment, policy and existing return evidence before taking any separate action.</p>
-<p><a href="/admin/orders">Order overview</a> · <a href="/admin/return-requests">Refresh queue</a></p>
+<p><a href="/admin/orders">Order overview</a> · <a href={returnQueueHref(stage)}>Refresh selected queue</a></p>
+<form method="get" action="/admin/return-requests" class="seller-form">
+ <label>Workflow stage <select name="stage">{Object.entries(returnQueueStages).map(([key,label])=><option value={key} selected={stage===key}>{label}</option>)}</select></label>
+ <button type="submit" class="button button-secondary small-button">Filter requests</button>
+ {stage!=='all'&&<a href="/admin/return-requests">Clear filter</a>}
+</form>
+<p>Stage filters cover the full recorded queue, oldest first. They are not refund eligibility checks. After recording an action, return to the full queue.</p>
 {uncertain&&<p role="alert">Return action not confirmed. Refresh and check the recorded outcome before retrying.</p>}
 {queue?<>{queue.rows.length?<ul>{queue.rows.map(row=><li class="seller-panel" style="overflow-wrap:anywhere">
-<strong>Order {row.orderId}</strong><p>Order item: {row.orderItemId}</p><p>Requested quantity: {row.quantity} · {copy.reasons[row.reason]}</p><p>Recorded delivered quantity at latest check: {row.recordedDeliveredQuantity}</p><p>Request {row.requestId} · {new Date(row.requestedAt).toLocaleString('en-IN')}</p>
+<strong>Order {row.orderId}</strong><p>Workflow stage: {returnQueueStages[returnQueueStage(row)]}</p><p>Order item: {row.orderItemId}</p><p>Requested quantity: {row.quantity} · {copy.reasons[row.reason]}</p><p>Recorded delivered quantity at latest check: {row.recordedDeliveredQuantity}</p><p>Request {row.requestId} · {new Date(row.requestedAt).toLocaleString('en-IN')}</p>
 {safetyEnabled&&<div class="seller-panel"><p><strong>Return safety review</strong> · {safety[returnSafetyLane(row.currentCategorySlug,row.reason).lane]}</p><p>{row.currentCategorySlug??'Category unknown'} · {safety.current}</p></div>}
 {row.review?<p role="status">Review recorded: {row.review.disposition==='refer_for_return_validation'?'Refer for return validation':'Further customer support review'} · {new Date(row.review.reviewedAt).toLocaleString('en-IN')}. Referral only.</p>:row.own?<p>Another staff member must review your request.</p>:!uncertain&&auth.state==='authenticated'&&<form method="post" action="/admin/return-requests" class="seller-form">
 <input type="hidden" name="expectedActor" value={auth.user.id}/><input type="hidden" name="requestId" value={row.requestId}/><input type="hidden" name="orderId" value={row.orderId}/><input type="hidden" name="orderItemId" value={row.orderItemId}/>
@@ -98,5 +104,5 @@ const safetyEnabled=returnSafetyEnabled(import.meta.env.PUBLIC_SUPABASE_URL,impo
   </>}
  </form>}
 {row.decision?.outcome==='arrange_return'&&!row.inspection&&row.recordedDeliveredQuantity<row.quantity&&<p role="status">The recorded delivery evidence no longer supports the full return quantity. Refer this case to support; do not create a new instruction or inspection record.</p>}
-</li>)}</ul>:<p>No return requests on this page.</p>}{next&&<p><a href={next}>Next requests</a></p>}</>:<p role="alert">Return request queue unavailable.</p>}</>:<p role="alert">Return request queue unavailable or access denied.</p>}
+</li>)}</ul>:<p>No return requests in this stage on this page.</p>}{next&&<p><a href={next}>Next requests</a></p>}</>:<p role="alert">Return request queue unavailable.</p>}</>:<p role="alert">Return request queue unavailable or access denied.</p>}
 <p><a href="/admin">Return to administration</a></p></main></div></body></html>

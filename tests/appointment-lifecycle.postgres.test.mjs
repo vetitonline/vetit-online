@@ -788,6 +788,44 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     await sql(await readFile(new URL('../supabase/test-project/customer-return-safety.proposal.sql',import.meta.url),'utf8'));
     const classified=(await queue(owner,administrator)).rows.find(r=>r.requestId===ready.requestId);
     assert.equal(classified.currentCategorySlug,'disposable-return-products');
+    // Stage-specific read: exercise the existing real workflow records first.
+    const stageQueue=(actor,stage,claims=administrator,afterAt=null,afterId=null)=>rpc(actor,'vetit_return_intake_queue_stage',`${stage===null?'null':"'"+stage+"'"},${afterAt?"'"+afterAt+"'":'null'},${afterId?"'"+afterId+"'":'null'}`,claims);
+    for(const [stage,request] of [['inspected',first.requestId],['declined',second.requestId],['awaiting_inspection',third.requestId]]){
+      const result=await stageQueue(owner,stage);assert.equal(result.stage,stage);assert.deepEqual(result.rows.map(r=>r.requestId),[request]);
+      assert.equal(result.more,false);assert.equal((await stageQueue(owner,stage,administrator,result.rows[0].requestedAt,request)).rows.length,0);
+    }
+    assert.equal((await stageQueue(alice,'inspected',{})).state,'restricted');
+    assert.equal((await stageQueue(owner,'inspected',fake)).state,'restricted');
+    assert.equal((await stageQueue(owner,'inspected',{...administrator,is_anonymous:true})).state,'restricted');
+    for(const invalid of [null,'all','refund_ready'])assert.equal((await stageQueue(owner,invalid)).state,'invalid_request');
+    assert.equal((await stageQueue(owner,'inspected',administrator,classified.requestedAt)).state,'invalid_request');
+    await assert.rejects(()=>sql("set role anon;select public.vetit_return_intake_queue_stage('inspected',null,null)"),/permission denied/);
+    // Bounded queue rehearsal with disposable synthetic stage evidence only.
+    // Same requested_at on 29 rows exercises deterministic tie-break pagination;
+    // no customer or financial action is authorized by this seeded evidence.
+    const queueOrder='d2100000-0000-4000-8000-000000000001';
+    await sql(`begin;
+     insert into public.orders(id,customer_profile_id,market_code,order_status,currency_code,subtotal_minor,total_minor,delivery_address_snapshot)
+       values('${queueOrder}','${alice}','IN','processing','INR',29000,29000,'{}');
+     insert into public.order_items(id,order_id,listing_id,business_id,product_variant_id,title_snapshot,quantity,unit_price_minor,currency_code)
+       select ('d3100000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'${queueOrder}','${returnProduct}','${business}','${returnVariant}','Queue fixture',1,1000,'INR' from generate_series(1,29) n;
+     insert into vetit_return_intake.requests(request_id,order_id,order_item_id,customer_profile_id,quantity,reason,requested_at)
+       select ('d5100000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'${queueOrder}',('d3100000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'${alice}',1,'other','2026-12-27T10:00:00Z' from generate_series(1,29) n;
+     insert into vetit_return_intake.reviews(request_id,reviewer_profile_id,disposition,reviewed_at)
+       select ('d5100000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'${owner}',case when n=27 then 'support_review' else 'refer_for_return_validation' end,'2026-12-27T10:01:00Z' from generate_series(27,29) n;
+     insert into vetit_return_intake.decisions(request_id,decision_actor_id,reason,policy_reference,decided_at)
+       values('d5100000-0000-4000-8000-000000000029','${owner}','policy_eligible','TEST-POLICY','2026-12-27T10:02:00Z');
+     commit;`);
+    const initialStage=await stageQueue(owner,'awaiting_review');assert.equal(initialStage.rows.length,25);assert.equal(initialStage.more,true);
+    const lastStage=initialStage.rows.at(-1),secondStage=await stageQueue(owner,'awaiting_review',administrator,lastStage.requestedAt,lastStage.requestId);
+    assert.deepEqual(secondStage.rows.map(r=>r.requestId),['d5100000-0000-4000-8000-000000000026']);assert.equal(secondStage.more,false);
+    assert.equal(new Set([...initialStage.rows,...secondStage.rows].map(r=>r.requestId)).size,26);
+    for(const [stage,n] of [['support_review',27],['awaiting_decision',28],['awaiting_instructions',29]]){
+      const page=await stageQueue(owner,stage);assert.deepEqual(page.rows.map(r=>r.requestId),['d5100000-0000-4000-8000-'+String(n).padStart(12,'0')]);
+    }
+    assert.doesNotMatch(JSON.stringify(initialStage),/customer_profile_id|reviewer_profile_id|PRIVATE_RETURN_ADDRESS/);
+    assert.equal(await sql(`select count(*) from public.payments where order_id='${queueOrder}'`),'0');
+
     assert.equal((await read(alice)).rows[0].request.currentCategorySlug,undefined);
     assert.equal((await queue(alice)).state,'restricted');
     await assert.rejects(()=>sql(`set role authenticated;select vetit_return_intake.current_category_slug('${order}','${item}')`),/permission denied/);

@@ -228,3 +228,49 @@ test('current category hint is staff-only and cannot override historical custome
  assert.equal(queue.rows[0].currentCategorySlug,'pet-health');
  assert.throws(()=>R.normalizeReturnQueue({state:'available',rows:[{...raw,currentCategorySlug:'<bad>',recordedDeliveredQuantity:2,own:false}],more:false}));
 });
+
+test('new return queue stage contracts validate exact filter, cursor and durable row stage',()=>{
+ const cursor={afterAt:receipt.requestedAt,afterId:requestId};
+ assert.deepEqual(R.returnQueueFilterQuery(new URLSearchParams()),{stage:'all',cursor:{p_after_at:null,p_after_id:null}});
+ const params=new URLSearchParams({stage:'awaiting_inspection',...cursor});
+ assert.deepEqual(R.returnQueueFilterQuery(params),{stage:'awaiting_inspection',cursor:{p_after_at:cursor.afterAt,p_after_id:requestId}});
+ assert.equal(R.returnQueueHref('awaiting_inspection',receipt),'/admin/return-requests?'+params);
+ for(const bad of ['stage=refund_ready','stage=all&stage=inspected','stage=inspected&afterId='+requestId,'stage=all&staff=true'])assert.throws(()=>R.returnQueueFilterQuery(new URLSearchParams(bad)));
+ const rows=[
+ ['awaiting_review',receipt],['support_review',{...receipt,review:{...referred,disposition:'support_review'}}],
+ ['awaiting_decision',{...receipt,review:referred}],['awaiting_instructions',{...decided,decisionPolicyReference:'INDIA-V1'}],
+ ['awaiting_inspection',{...arranged,...arrangementAudit}],['inspected',{...inspected,...arrangementAudit,...inspectionAudit}],
+ ['declined',{...decided,decision:{...approved,outcome:'declined',reason:'policy_ineligible'},decisionPolicyReference:'INDIA-V1'}]
+ ];
+ for(const [stage,r] of rows){
+  const value={state:'available',stage,rows:[{...r,recordedDeliveredQuantity:2,own:false}],more:false};
+  assert.equal(R.returnQueueStage(r),stage);assert.equal(R.normalizeReturnQueueStage(value,stage).rows.length,1);
+  assert.throws(()=>R.normalizeReturnQueueStage({...value,stage:'all'},stage));
+  const wrong=stage==='awaiting_review'?'inspected':'awaiting_review';assert.throws(()=>R.normalizeReturnQueueStage({...value,stage:wrong},wrong));
+ }
+});
+
+import ts from 'typescript';
+import * as safety from '../src/lib/commerce/return-policy-screening.js';
+test('new return queue stage admin route uses filtered RPC only after staff validation; retains cursor and refuses wrong stage',async()=>{
+ const source=readFileSync(new URL('../src/pages/admin/return-requests.astro',import.meta.url),'utf8');
+ const front=source.match(/^---\n([\s\S]*?)\n---/)[1].replaceAll('import.meta.env','env');
+ const compiled=ts.transpileModule(front,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+ const makeRows=()=>Array.from({length:25},(_,i)=>({...receipt,requestId:'10000000-0000-4000-8000-'+String(100+i).padStart(12,'0'),orderItemId:'20000000-0000-4000-8000-'+String(100+i).padStart(12,'0'),recordedDeliveredQuantity:2,own:false}));
+ async function run(query='',{admin=true,enabled=true,wrong=false}={}){
+  const calls=[],request=new Request(origin+'/admin/return-requests'+query);
+  const Astro={request,url:new URL(request.url),cookies:{},response:{status:200,headers:{set(){}}}};
+  const deps={'../../lib/buyer/return-intake.js':R,'../../lib/commerce/return-policy-screening.js':safety,
+   '../../lib/supabase/api-auth':{authenticateApiRequest:async()=>({state:'authenticated',user:{id:actor,app_metadata:{vetit_admin:admin}},supabase:{}})},
+   '../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(_db,name,args)=>{calls.push({name,args});return {data:{state:'available',stage:wrong?'inspected':'awaiting_review',rows:makeRows(),more:true},error:null};}}};
+  const result=await new AsyncFunction('require','exports','Astro','env',compiled+';return {queue,stage,next};')(name=>deps[name]??{}, {},Astro,{PUBLIC_SUPABASE_URL:TEST_SUPABASE_ORIGIN,VETIT_TEST_RETURN_INTAKE:enabled?'true':'false'});
+  return {result,calls,status:Astro.response.status};
+ }
+ const all=await run();assert.equal(all.calls[0].name,'vetit_return_intake_queue');assert.equal(all.result.stage,'all');
+ const filtered=await run('?stage=awaiting_review');assert.deepEqual(filtered.calls[0],{name:'vetit_return_intake_queue_stage',args:{p_stage:'awaiting_review',p_after_at:null,p_after_id:null}});
+ assert.equal(filtered.result.queue.rows.length,25);assert.match(filtered.result.next,/stage=awaiting_review&afterAt=/);
+ assert.equal((await run('?stage=awaiting_review',{wrong:true})).result.queue,null);
+ for(const opts of [{admin:false},{enabled:false}])assert.equal((await run('?stage=awaiting_review',opts)).calls.length,0);
+ assert.equal((await run('?stage=refund_ready')).calls.length,0);
+});

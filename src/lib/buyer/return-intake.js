@@ -183,6 +183,41 @@ export async function recordReturnProgressForm(request,auth,enabled,readBody,inv
   return result(200,'recorded');
  }catch{return result(503,'unavailable');}
 }
+// Current workflow stage only; never infer refund or restock entitlement.
+export const returnQueueStages=Object.freeze({
+ all:'All requests',awaiting_review:'Awaiting initial review',support_review:'Referred to customer support',
+ awaiting_decision:'Awaiting policy decision',awaiting_instructions:'Awaiting return instructions',
+ awaiting_inspection:'Awaiting physical inspection',inspected:'Inspection recorded — separate follow-up',declined:'Declined'
+});
+export function returnQueueStage(row){
+ if(!row.review)return 'awaiting_review';
+ if(row.review.disposition==='support_review')return 'support_review';
+ if(!row.decision)return 'awaiting_decision';
+ if(row.decision.outcome==='declined')return 'declined';
+ if(!row.arrangement)return 'awaiting_instructions';
+ if(!row.inspection)return 'awaiting_inspection';
+ return 'inspected';
+}
+export function returnQueueFilterQuery(params){
+ if(params.getAll('stage').length>1)throw Error('Invalid stage');
+ const stage=params.get('stage')??'all';
+ if(!Object.hasOwn(returnQueueStages,stage))throw Error('Invalid stage');
+ const rest=new URLSearchParams(params);rest.delete('stage');
+ return {stage,cursor:returnQueueCursor(rest)};
+}
+export function normalizeReturnQueueStage(value,stage){
+ if(stage==='all')return normalizeReturnQueue(value);
+ if(!Object.hasOwn(returnQueueStages,stage)||value?.stage!==stage)throw Error('Invalid stage scope');
+ const queue=normalizeReturnQueue(value);
+ if(queue.rows.some(row=>returnQueueStage(row)!==stage))throw Error('Invalid stage row');
+ return queue;
+}
+export function returnQueueHref(stage,cursor){
+ if(!Object.hasOwn(returnQueueStages,stage))throw Error('Invalid stage');
+ const params=new URLSearchParams();if(stage!=='all')params.set('stage',stage);
+ if(cursor){params.set('afterAt',cursor.requestedAt);params.set('afterId',cursor.requestId);}
+ return '/admin/return-requests'+(params.size?'?'+params:'');
+}
 export function returnQueueCursor(params){
  if(params.size===0)return {p_after_at:null,p_after_id:null};
  if(params.size!==2||params.getAll('afterAt').length!==1||params.getAll('afterId').length!==1||!time(params.get('afterAt')))throw Error('Invalid cursor');
