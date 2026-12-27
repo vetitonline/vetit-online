@@ -20,6 +20,8 @@ const copy=supportCopy('en');
  <p id="support-status" role="status" aria-live="polite">{copy.loading}</p>
  <p><a href="/support/notifications">Support notifications</a> · <a href="/support/history">View all support cases and conversations</a></p>
  <ul id="support-history" aria-label="Recent requests"></ul>
+ <p id="parcel-support-status" role="status" hidden></p>
+ <button class="button button-secondary" id="parcel-support-verify" type="button" hidden>Verify parcel reference</button>
  <form id="support-form" hidden>
   <label for="support-topic">New topic or existing case</label><select id="support-topic" required><option value="">Choose a topic</option>{SUPPORT_TOPICS.map(t=><option value={t}>{copy.topics[t]}</option>)}</select>
   <label for="support-message">{copy.message}</label><input id="support-message" type="text" minlength="10" maxlength="500" autocomplete="off" required/>
@@ -33,6 +35,7 @@ const copy=supportCopy('en');
 </main></div></body></html>
 <style>.support-page{max-width:43rem;margin:2rem auto;padding:0 1rem 2rem;line-height:1.6}.support-page form{display:grid;gap:.7rem;margin:1rem 0}.support-page select,.support-page input[type=text]{min-height:44px;padding:.6rem;border:1px solid #9385aa;border-radius:.5rem}.support-page [hidden]{display:none!important}.support-page ul{padding-left:1.25rem;overflow-wrap:anywhere}.support-page button{margin:.3rem 0}.support-page :focus-visible{outline:2px solid #6339a8;outline-offset:3px}</style>
 <script>
+import {parseParcelSupportFragment,verifyParcelSupportReference,parcelSupportCopy} from '../lib/support/parcel-context.js';
 import {createSupportWorkspace,supportCopy,SUPPORT_TOPICS,supportMessageValid,supportFollowupAllowed,supportCustomerUpdate,type SupportCase,type SupportTopic,type SupportState} from '../lib/support/intake.js';
 const workspace=document.getElementById('support-workspace');
 if(workspace){
@@ -40,11 +43,15 @@ if(workspace){
  const form=document.getElementById('support-form') as HTMLFormElement,topic=document.getElementById('support-topic') as HTMLSelectElement,message=document.getElementById('support-message') as HTMLInputElement,confirm=document.getElementById('support-confirm') as HTMLInputElement;
  const submit=document.getElementById('support-submit') as HTMLButtonElement,retry=document.getElementById('support-retry') as HTMLButtonElement,refresh=document.getElementById('support-refresh') as HTMLButtonElement;
  let eligible:SupportCase[]=[];
+ const target=parseParcelSupportFragment(location.hash),parcelCopy=parcelSupportCopy('en'),parcelButton=document.getElementById('parcel-support-verify') as HTMLButtonElement,parcelStatus=document.getElementById('parcel-support-status')!;
+ let parcelCheck:AbortController|null=null;
+ const cancelParcel=()=>{parcelCheck?.abort();parcelCheck=null;parcelStatus.hidden=true;};
  const selectedCase=()=>eligible.find(r=>topic.value==='case:'+r.caseId);
- const valid=()=>!form.hidden&&(SUPPORT_TOPICS.includes(topic.value as SupportTopic)||Boolean(selectedCase()))&&supportMessageValid(message.value)&&confirm.checked;
+ const valid=()=>!parcelCheck&&!form.hidden&&(SUPPORT_TOPICS.includes(topic.value as SupportTopic)||Boolean(selectedCase()))&&supportMessageValid(message.value)&&confirm.checked;
  const sync=()=>{submit.disabled=!valid();const row=selectedCase();submit.textContent=row?(row.caseStatus==='resolved'?copy.reopen:copy.followup):copy.submit;};
  const render=(state:SupportState)=>{
-  form.hidden=state.phase!=='ready'||state.retry;retry.hidden=state.phase!=='ready'||!state.retry;
+  cancelParcel();
+  form.hidden=state.phase!=='ready'||state.retry;parcelButton.hidden=!target||form.hidden;parcelButton.disabled=false;retry.hidden=state.phase!=='ready'||!state.retry;
   eligible=state.phase==='ready'&&!state.retry?state.rows.filter(r=>supportFollowupAllowed(r.caseStatus)):[];
   topic.replaceChildren();
   const addOption=(value:string,label:string)=>{const option=document.createElement('option');option.value=value;option.textContent=label;topic.append(option);};
@@ -61,12 +68,17 @@ if(workspace){
   }
   status.textContent=state.phase==='ready'?(state.limited?copy.limited:state.retry?'No confirmed receipt for the last request. You can explicitly retry the same request.':state.rows.length?'Recent requests (up to 20).':copy.empty):state.phase==='loading'?copy.loading:state.phase==='submitting'?copy.sending:state.phase==='uncertain'?copy.uncertain:state.phase==='unavailable'?copy.unavailable:'';
  };
- const host=createSupportWorkspace({baseUrl:location.origin,requestId:()=>crypto.randomUUID(),render,getIdentity:async signal=>{
+ const getIdentity=async(signal?:AbortSignal)=>{
   const response=await fetch('/api/moderation-session',{credentials:'same-origin',redirect:'error',cache:'no-store',signal});
   if(!response.ok||response.redirected)throw Error('Session unavailable');
   const body=await response.json();if(body?.apiVersion!==1||body.state!=='available'||typeof body.userId!=='string')throw Error('Session unavailable');return{userId:body.userId};
- }});
- form.addEventListener('input',sync);
+ };
+ const host=createSupportWorkspace({baseUrl:location.origin,requestId:()=>crypto.randomUUID(),render,getIdentity});
+ parcelButton.addEventListener('click',async()=>{if(!target||form.hidden||parcelCheck||document.hidden)return;const controller=new AbortController();parcelCheck=controller;parcelButton.disabled=true;parcelStatus.hidden=false;parcelStatus.textContent=parcelCopy.checking;sync();const timer=setTimeout(()=>controller.abort(),10000);
+  try{const owner=await getIdentity(controller.signal);const prefix=await verifyParcelSupportReference({target,expectedUserId:owner.userId,baseUrl:location.origin,getIdentity,signal:controller.signal});if(controller.signal.aborted||parcelCheck!==controller||form.hidden||document.hidden)return;topic.value='delivery';message.value=prefix;confirm.checked=false;parcelStatus.textContent=parcelCopy.verified;sync();}
+  catch{if(parcelCheck===controller)parcelStatus.textContent=parcelCopy.unavailable;}finally{clearTimeout(timer);if(parcelCheck===controller){parcelCheck=null;parcelButton.disabled=false;sync();}}
+ });
+ form.addEventListener('input',()=>{if(parcelCheck){cancelParcel();parcelButton.disabled=false;}sync();});
  form.addEventListener('change',sync);
  form.addEventListener('submit',event=>{event.preventDefault();if(valid()){const row=selectedCase();if(row)void host.followup(row.caseId,message.value,confirm.checked);else void host.submit(topic.value as SupportTopic,message.value,confirm.checked);}});
  retry.addEventListener('click',()=>void host.retry());refresh.addEventListener('click',()=>void host.load());

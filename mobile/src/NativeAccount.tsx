@@ -17,6 +17,7 @@ import {NativeModeration, type NativeModerationProps} from './NativeModeration';
 import {ModerationWorkspace, type ModerationWorkspaceProps} from './ModerationWorkspace';
 import {NativePaymentNotifications} from './NativePaymentNotifications';
 import {NativeOrderNotifications} from './NativeOrderNotifications';
+import type {ParcelSupportTarget} from '../../src/lib/support/parcel-context.js';
 import {NativeBuyerOrders} from './NativeBuyerOrders';
 import {NativeAddressBook} from './NativeAddressBook';
 import {NativeAppointments} from './NativeAppointments';
@@ -71,11 +72,13 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
   native?: NativeModerationProps; moderation?: ModerationWorkspaceProps;
   apiOrigin: string; webOrigin: string; language: 'en' | 'hi'; openWeb: (path: string) => void; testBuildRevision?: string|null; legalPreview?: boolean; deletionIntake?:boolean; supportIntake?:boolean; orderNotifications?:boolean; paymentNotifications?:boolean; community?:boolean; animals?:boolean; animalReminders?:boolean; reviews?:boolean; favourites?:boolean; favouriteTarget?:FavouriteTarget|null; onOpenFavourite?:(target:FavouriteTarget)=>void; onBuyAgain?:(target:RepeatTarget)=>void; onAddWholeOrder?:(quote:CheckoutQuoteResponse)=>boolean; stockHealth?:boolean;
 }) {
+  const [parcelSupport,setParcelSupport]=useState<{owner:string;target:ParcelSupportTarget}|null>(null);
   const [reminderProfile,setReminderProfile]=useState<string|null>(null);
   const [reviewEvidence,setReviewEvidence]=useState<ReviewEvidence|null>(null);
   const session = native?.session;
   const [verified, setVerified] = useState({session, identity: session?.snapshot() ?? null});
   const identity: NativeIdentity | null = verified.session === session ? verified.identity : null;
+  useEffect(()=>{if(screen!=='support'||parcelSupport?.owner!==identity?.userId)setParcelSupport(null);},[screen,identity?.userId]);
   const [checking, setChecking] = useState(Boolean(session && !session.snapshot()));
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
@@ -156,7 +159,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
     </>}
     {visibleScreen === 'addresses' && (nativeProps ? <NativeAddressBook key={identity?.userId} {...nativeProps} />
       : native ? signInRow() : openRow(hi ? 'पते ऑनलाइन देखें' : 'View addresses online', '/addresses'))}
-    {visibleScreen === 'orders' && (nativeProps ? <NativeBuyerOrders key={identity?.userId} {...nativeProps} onBuyAgain={onBuyAgain} onAddWholeOrder={onAddWholeOrder} onReview={reviews?id=>{setReviewEvidence({kind:'product',evidenceId:id});onNavigate('my-reviews');}:undefined} />
+    {visibleScreen === 'orders' && (nativeProps ? <NativeBuyerOrders key={identity?.userId} {...nativeProps} onBuyAgain={onBuyAgain} onAddWholeOrder={onAddWholeOrder} onParcelSupport={supportIntake&&identity?.userId?target=>{setParcelSupport({owner:identity.userId,target});onNavigate('support');}:undefined} onReview={reviews?id=>{setReviewEvidence({kind:'product',evidenceId:id});onNavigate('my-reviews');}:undefined} />
       : native ? signInRow() : openRow(hi ? 'ऑर्डर ऑनलाइन देखें' : 'View orders online', `/orders?lang=${language}`))}
     {visibleScreen==='order-notifications'&&(nativeProps?<NativeOrderNotifications key={identity?.userId} {...nativeProps}/>:native?signInRow():openRow(hi?'ऑर्डर सूचनाएँ ऑनलाइन':'View order notifications online','/orders/notifications'))}
     {visibleScreen==='payment-notifications'&&(nativeProps?<NativePaymentNotifications key={identity?.userId} {...nativeProps}/>:native?signInRow():openRow(hi?'भुगतान और रिफंड सूचनाएँ ऑनलाइन':'View payment and refund notifications online','/orders/payment-notifications'))}
@@ -189,7 +192,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
     {visibleScreen==='my-reviews'&&reviews&&(nativeProps?<NativeVerifiedReviews key={identity?.userId+':'+(reviewEvidence?.evidenceId??'mine')} {...nativeProps} initialEvidence={reviewEvidence??undefined}/>:native?signInRow():openRow('My reviews','/my-reviews'))}
     {visibleScreen==='favourites'&&favourites&&(nativeProps?<NativeFavourites key={identity?.userId+':'+(favouriteTarget?.targetId??'list')} {...nativeProps} initialTarget={favouriteTarget??undefined} onOpenTarget={onOpenFavourite}/>:native?signInRow():openRow('Favourites','/favourites'))}
     {visibleScreen==='community'&&community&&(nativeProps&&native?.requestId?<NativeCommunity key={identity?.userId} {...nativeProps} requestId={native.requestId}/>:native?signInRow():openRow('Vetit Community','/community'))}
-    {visibleScreen==='support'&&supportIntake&&(nativeProps&&native?.requestId?<NativeSupport key={identity?.userId} {...nativeProps} requestId={native.requestId}/>:native?signInRow():openRow(hi?'ऑनलाइन सहायता अनुरोध':'Support requests online','/support'))}
+    {visibleScreen==='support'&&supportIntake&&(nativeProps&&native?.requestId?<NativeSupport key={identity?.userId} {...nativeProps} requestId={native.requestId} parcelTarget={parcelSupport?.owner===identity?.userId?parcelSupport?.target:undefined}/>:native?signInRow():openRow(hi?'ऑनलाइन सहायता अनुरोध':'Support requests online','/support'))}
     {visibleScreen==='delete-account'&&deletionIntake&&(nativeProps?<NativeAccountDeletion key={identity?.userId} {...nativeProps}/>:native?signInRow():openRow(hi?'खाता हटाने का अनुरोध ऑनलाइन':'Request account deletion online','/account-deletion'))}
     {visibleScreen === 'legal' && legalPreview && <NativeLegalPreview language={language}/>}
     {visibleScreen === 'review' && <>

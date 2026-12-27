@@ -188,3 +188,14 @@ for(const platform of ['ios','android'])test('care reminders require animal prof
  assert.equal(f.find('NativeAnimalReminders').props.session,f.props.native.session);assert.equal(f.find('NativeAnimalReminders').props.initialProfile,target);assert.deepEqual(f.opened,[]);
  f.publish(null);f.ui.render();assert.equal(f.find('NativeAnimalReminders'),undefined);f.ui.unmount();
 });
+
+test('parcel issue handoff opens in-app support only when enabled and drops reference after leaving or switching accounts',async()=>{
+ const f=mount('ios',{userId:'customer',reviewerHint:false});
+ try{await f.settle();f.props.screen='orders';f.ui.render();assert.equal(f.find('NativeBuyerOrders').props.onParcelSupport,undefined);
+ f.props.supportIntake=true;f.props.native.requestId=()=> 'request';f.ui.render();
+ const target={orderId:'10000000-0000-4000-8000-000000000001',parcelId:'10000000-0000-4000-8000-000000000002'};
+ f.find('NativeBuyerOrders').props.onParcelSupport(target);f.ui.render();assert.equal(f.props.screen,'support');assert.deepEqual(f.find('NativeSupport').props.parcelTarget,target);
+ f.props.screen='orders';f.ui.render();f.props.screen='support';f.ui.render();assert.equal(f.find('NativeSupport').props.parcelTarget,undefined);
+ f.props.screen='orders';f.ui.render();f.find('NativeBuyerOrders').props.onParcelSupport(target);f.ui.render();f.publish({userId:'another',reviewerHint:false});f.ui.render();assert.equal(f.find('NativeSupport').props.parcelTarget,undefined);
+ }finally{f.ui.unmount();}
+});

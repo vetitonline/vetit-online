@@ -24,15 +24,16 @@ class Element {
   addEventListener(name,callback){(this.listeners[name]??=[]).push(callback);}
   async emit(name,event={}){for(const callback of this.listeners[name]??[])await callback(event);}
 }
-async function mount(file,dependencies,query='',saved='[]') {
+async function mount(file,dependencies,query='',saved='[]',options={}) {
   const source=fs.readFileSync(new URL('../'+file,import.meta.url),'utf8');
   const elements=new Map();
   for(const match of source.matchAll(/<([a-zA-Z][a-zA-Z0-9]*)\b([^<>]*\bid="([^"]+)"[^<>]*)>/g)){
     const element=new Element(match[1]);element.hidden=/\bhidden\b/.test(match[2]);element.disabled=/\bdisabled\b/.test(match[2]);elements.set(match[3],element);
   }
+  if(options.supportPilot&&elements.has('orders-content'))elements.get('orders-content').dataset={supportPilot:'true'};
   const events={};
   const document={documentElement:{lang:'en'},hidden:false,getElementById:id=>elements.get(id),createElement:tag=>new Element(tag),addEventListener(name,callback){events[name]=callback;}};const url=new URL('http://localhost:4321/'+file.split('/').at(-1).replace('.astro','')+query);
-  const location={href:url.href,origin:url.origin,pathname:url.pathname,search:url.search};
+  const location={href:url.href,origin:url.origin,pathname:url.pathname,search:url.search,hash:url.hash};
   const dispatched=[];let cartStorage=saved;const storage={getItem(){return cartStorage;},setItem(_key,value){cartStorage=value;}};
   const window={localStorage:storage,setTimeout,clearTimeout,dispatchEvent(event){dispatched.push(event);return true;},addEventListener(name,callback){events[name]=callback;}};
   // Resolve the actual script imports instead of stripping them. A newly
@@ -49,7 +50,7 @@ async function mount(file,dependencies,query='',saved='[]') {
     modules.set(specifier,Object.fromEntries(Object.entries(module).map(([name,value])=>[name,Object.hasOwn(dependencies,name)?dependencies[name]:value])));
   }
   const code=ts.transpileModule(script,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
-  vm.runInNewContext(code,{require:specifier=>{assert.ok(modules.has(specifier),'Unresolved page script import: '+specifier);return modules.get(specifier);},exports:{},document,window,location,history:{replaceState(_state,_title,url){location.href=url.href;location.search=url.search;}},localStorage:storage,URL,URLSearchParams,AbortController,CustomEvent,Intl,Date,console},{filename:file});
+  vm.runInNewContext(code,{require:specifier=>{assert.ok(modules.has(specifier),'Unresolved page script import: '+specifier);return modules.get(specifier);},exports:{},document,window,location,history:{replaceState(_state,_title,url){location.href=url.href;location.search=url.search;}},localStorage:storage,URL,URLSearchParams,AbortController,CustomEvent,Intl,Date,console,setTimeout,clearTimeout,fetch:options.fetch,crypto:options.crypto},{filename:file});
   const flush=async()=>{await new Promise(setImmediate);await new Promise(setImmediate);};
   await flush();
   return {elements,document,events,flush,dispatched,storage};
@@ -225,4 +226,19 @@ test('web checkout renders released disclosure as text only and clears it on car
  const page=await mount('src/pages/checkout.astro',quoteDependencies(async()=>Response.json(body)),'',JSON.stringify([{id,variantId,quantity:1}]));
  await page.elements.get('quote-refresh').emit('click');assert.ok(page.elements.get('quote-lines').textContent.includes(terms));assert.match(page.elements.get('quote-lines').textContent,/No purchase acceptance/);assert.equal(page.elements.get('quote-payment').disabled,true);
  page.events.storage({key:'vetit-cart-v1'});assert.equal(page.elements.get('quote-lines').textContent,'');
+});
+
+test('actual web order page exposes exact parcel support link only for enabled Test intake',async()=>{
+ const parcelId='10000000-0000-4000-8000-000000000002',detail={apiVersion:1,state:'available',order,items:[],fulfilments:[{id:parcelId,business_id:id,status:'shipped',carrier:'Synthetic carrier',tracking_reference:'private-tracking',shipped_at:null,delivered_at:null}],truncated:false};
+ for(const enabled of [false,true]){
+  const page=await mount('src/pages/orders.astro',orderDependencies(async()=>Response.json(detail)),'?orderId='+id,'[]',{supportPilot:enabled});
+  const walk=node=>[node,...node.children.flatMap(walk)],links=walk(page.elements.get('orders-content')).filter(n=>n.tagName==='A'&&n.href?.startsWith('/support#'));
+  assert.equal(links.length,enabled?1:0);if(enabled){assert.equal(links[0].href,'/support#orderId='+id+'&parcelId='+parcelId);assert.doesNotMatch(links[0].href,/private-tracking/);}
+ }
+});
+test('actual web support page verifies parcel only on click and prefills without sending',async()=>{
+ const support=await import('../src/lib/support/intake.js'),parcelId='10000000-0000-4000-8000-000000000002',calls=[],verifications=[];
+ const page=await mount('src/pages/support.astro',{createSupportWorkspace:o=>support.createSupportWorkspace({...o,request:async args=>{calls.push(args.command);return{state:'available',accountId:id,rows:[]};}}),verifyParcelSupportReference:async args=>{verifications.push(args.target);return 'Order '+id+'; parcel '+parcelId+'; ';}},'#orderId='+id+'&parcelId='+parcelId,'[]',{fetch:async()=>Response.json({apiVersion:1,state:'available',userId:id}),crypto:{randomUUID:()=>id}});
+ assert.equal(verifications.length,0);assert.equal(page.elements.get('parcel-support-verify').hidden,false);await page.elements.get('parcel-support-verify').emit('click');
+ assert.deepEqual(verifications,[{orderId:id,parcelId}]);assert.equal(page.elements.get('support-topic').value,'delivery');assert.equal(page.elements.get('support-confirm').checked,false);assert.equal(page.elements.get('support-submit').disabled,true);assert.ok(calls.every(v=>v===undefined));
 });
