@@ -29,7 +29,7 @@ export function validateWholeOrderQuote(lines,quote){
 export const repeatBasketAllowed=quote=>quote?.lines?.length>0&&quote.lines.every(row=>row.stockAvailability!=='insufficient');
 // Merge the complete reviewed selection atomically, with no silent quantity caps,
 // partial addition, or replacement of unrelated cart contents.
-function merge(current,quote,identity,build){
+function merge(current,quote,identity,build,combine=(a,b)=>a+b){
  if(!Array.isArray(current)||current.length>50||!repeatBasketAllowed(quote))return null;
  try{validateWholeOrderQuote(quote.lines,quote);}catch{return null;}
  const map=new Map();
@@ -37,31 +37,34 @@ function merge(current,quote,identity,build){
   const id=identity(row);if(!id||!quantity(row.quantity)||map.has(id))return null;map.set(id,row);
  }
  for(const line of quote.lines){
-  const key=selectionKey(line.listingId,line.variantId),previous=map.get(key),n=(previous?.quantity??0)+line.quantity;
+  const key=selectionKey(line.listingId,line.variantId),previous=map.get(key),n=combine(previous?.quantity??0,line.quantity);
   if(!quantity(n))return null;
   map.set(key,build(line,n,previous));if(map.size>50)return null;
  }
  return [...map.values()];
 }
-export function mergeNativeRepeatBasket(current,quote){
+export function mergeNativeRepeatBasket(current,quote,combine){
  return merge(current,quote,row=>typeof row?.product?.id==='string'&&row.product.id?selectionKey(row.product.id,row.variant?.id):null,(line,n,previous)=>{
   const variant=line.variantId?{id:line.variantId,label:line.variantLabel,priceMinor:line.unitAmountMinor,currencyCode:'INR',active:true}:undefined;
   // A quote-backed preview line has no invented photo, category URL or inventory data.
   const p=previous?.product;
   const product={id:line.listingId,slug:p?.slug??line.listingId,title:line.title,description:p?.description??'',category:line.category,categorySlug:p?.categorySlug??'',categoryId:p?.categoryId??'',species:p?.species??[],brand:null,sellerName:line.sellerName,priceMinor:variant?null:line.unitAmountMinor,priceIsFrom:!!variant,currencyCode:'INR',imageUrl:p?.imageUrl??null,imageAlt:p?.imageAlt??null,variants:variant?[variant]:[]};
   return {product,quantity:n,...(variant?{variant}:{})};
- });
+ },combine);
 }
-export function mergeBrowserRepeatBasket(current,quote){
- return merge(current,quote,row=>typeof row?.id==='string'&&row.id&&(row.variantId==null||typeof row.variantId==='string')?selectionKey(row.id,row.variantId):null,(line,n,previous)=>({id:line.listingId,variantId:line.variantId??null,variantLabel:line.variantLabel??null,title:line.title,category:line.category,seller:line.sellerName,image:previous?.image??null,pricePaise:line.unitAmountMinor,quantity:n}));
+export function mergeBrowserRepeatBasket(current,quote,combine){
+ return merge(current,quote,row=>typeof row?.id==='string'&&row.id&&(row.variantId==null||typeof row.variantId==='string')?selectionKey(row.id,row.variantId):null,(line,n,previous)=>({id:line.listingId,variantId:line.variantId??null,variantLabel:line.variantLabel??null,title:line.title,category:line.category,seller:line.sellerName,image:previous?.image??null,pricePaise:line.unitAmountMinor,quantity:n}),combine);
 }
-export function addBrowserRepeatBasket(storage,quote){
+export const mergeNativeSavedBasket=(current,quote)=>mergeNativeRepeatBasket(current,quote,Math.max);
+export const mergeBrowserSavedBasket=(current,quote)=>mergeBrowserRepeatBasket(current,quote,Math.max);
+export function addBrowserRepeatBasket(storage,quote,merger=mergeBrowserRepeatBasket){
  try{
-  const raw=storage.getItem('vetit-cart-v1');const next=mergeBrowserRepeatBasket(JSON.parse(raw??'[]'),quote);
+  const raw=storage.getItem('vetit-cart-v1');const next=merger(JSON.parse(raw??'[]'),quote);
   if(!next||storage.getItem('vetit-cart-v1')!==raw)return false;
   storage.setItem('vetit-cart-v1',JSON.stringify(next));return true;
  }catch{return false;}
 }
+export const restoreBrowserSavedBasket=(storage,quote)=>addBrowserRepeatBasket(storage,quote,mergeBrowserSavedBasket);
 // Shared account-bound review. Only a second, explicit confirmation invokes a
 // synchronous local-cart merge. No payment, stock hold, or saved-cart write.
 export function createRepeatBasketReview({lines,actorId,getIdentity,request,commit,render,timeoutMs=12000,maxReviewMs=120000,clock=Date.now}){

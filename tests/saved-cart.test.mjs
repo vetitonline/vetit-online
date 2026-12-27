@@ -100,3 +100,71 @@ test('saved basket uses existing quote client and rejects mismatched price recei
  assert.equal((await invoke(response)).subtotalMinor,600);
  await assert.rejects(invoke({...response,subtotalMinor:1}));
 });
+
+import {canRestoreSavedBasket} from '../src/lib/buyer/saved-cart-workspace.js';
+import {mergeBrowserSavedBasket,mergeNativeSavedBasket,restoreBrowserSavedBasket} from '../src/lib/buyer/order-repeat-basket.js';
+import {mountNativeComponent,drainNativeTasks} from './native-component-harness.mjs';
+import * as savedCartModule from '../src/lib/buyer/saved-cart.js';
+import * as workspaceModule from '../src/lib/buyer/saved-cart-workspace.js';
+const restoreQuote=()=>({apiVersion:1,state:'quote_only',checkoutEnabled:false,marketCode:'IN',currencyCode:'INR',deliveryMinor:null,feesMinor:null,totalMinor:null,subtotalMinor:600,lines:[{listingId:listing,variantId:null,quantity:2,currencyCode:'INR',title:'Dog food',category:'Dogs',sellerName:'Test seller',unitAmountMinor:300,lineAmountMinor:600,stockAvailability:'unverified'}]});
+test('saved basket restore uses max quantity, preserves unrelated rows and is idempotent on both clients',()=>{
+ const q=restoreQuote(),unrelated={id:other,quantity:8,title:'Other'};
+ for(const n of [1,2,4]){
+  const input=[{id:listing,quantity:n,title:'Old'},unrelated],merged=mergeBrowserSavedBasket(input,q);
+  assert.equal(merged[0].quantity,Math.max(n,2));assert.equal(merged[1],unrelated);assert.deepEqual(mergeBrowserSavedBasket(merged,q),merged);
+  const nativeOther={product:{id:other},quantity:8};
+  const native=mergeNativeSavedBasket([{product:{id:listing},quantity:n},nativeOther],q);
+  assert.equal(native[0].quantity,Math.max(n,2));assert.equal(native[1],nativeOther);assert.deepEqual(mergeNativeSavedBasket(native,q),native);
+ }
+ const bad=restoreQuote();bad.lines[0].stockAvailability='insufficient';
+ assert.equal(mergeBrowserSavedBasket([],bad),null);assert.equal(mergeNativeSavedBasket([],bad),null);
+ let value='[]';const storage={getItem:()=>value,setItem:(_k,v)=>{value=v;}};
+ assert.equal(restoreBrowserSavedBasket(storage,q),true);assert.equal(restoreBrowserSavedBasket(storage,q),true);assert.equal(JSON.parse(value)[0].quantity,2);
+ value='malformed';assert.equal(restoreBrowserSavedBasket(storage,q),false);assert.equal(value,'malformed');
+});
+test('restore is explicit, never writes server state and rechecks same saved rows and quote',async()=>{
+ let reads=0,quotes=0,commits=0;
+ const {f,states}=workspace({request:async options=>{assert.equal(options.command,undefined);reads++;return saved;},quote:async()=>{quotes++;return restoreQuote();}});
+ await f.load();let state=states.at(-1);assert.equal(canRestoreSavedBasket(state.data,state.price),true);
+ assert.equal(commits,0);assert.equal(reads,1);assert.equal(quotes,1);
+ const commit=()=>{commits++;return true;};
+ await Promise.all([f.restore(state.data,state.price,commit),f.restore(state.data,state.price,commit)]);
+ assert.equal(commits,1);assert.equal(reads,2);assert.equal(quotes,2);assert.equal(states.at(-1).restored,true);
+ assert.equal(canRestoreSavedBasket({...saved,writeEnabled:false},restoreQuote()),false);
+ f.dispose();
+});
+test('stale saved rows, changed price, identity change, failed quote or local storage block restore',async()=>{
+ for(const change of ['row','price','owner','quote','storage','background']){
+  let reads=0,quotes=0,identity=actor,commits=0,finish;
+  const {f,states}=workspace({getIdentity:async()=>({userId:identity}),request:async()=>{reads++;return reads===2&&change==='row'?{...saved,items:[{...saved.items[0],updatedAt:later}]}:saved;},quote:async()=>{
+   quotes++;if(quotes===2&&change==='quote')throw Error();
+   if(quotes===2&&change==='background')await new Promise(r=>{finish=r;});
+   const q=restoreQuote();if(quotes===2&&change==='price'){q.lines[0].unitAmountMinor=400;q.lines[0].lineAmountMinor=800;q.subtotalMinor=800;}return q;
+  }});
+  await f.load();const state=states.at(-1);if(change==='owner')identity=other;
+  const pending=f.restore(state.data,state.price,()=>{commits++;return false;});
+  if(change==='background'){await drainNativeTasks();f.clear();finish();}
+  await pending;
+  if(change==='storage'){assert.equal(commits,1);assert.equal(states.at(-1).phase,'restore_conflict');}
+  else {assert.equal(commits,0);assert.equal(states.at(-1).phase,change==='owner'?'signin':change==='background'?'idle':'restore_changed');}
+  f.dispose();
+ }
+});
+for(const OS of ['ios','android'])test('actual native saved basket restore confirmation and account isolation '+OS,async()=>{
+ let user=actor,restores=0;const listeners=new Set(),session={snapshot:()=>({userId:user}),subscribe:f=>{listeners.add(f);return()=>listeners.delete(f);},refresh:async()=>{},getSession:async()=>({userId:user,accessToken:'token'})};
+ const ui=mountNativeComponent('NativeSavedCart.tsx','NativeSavedCart',{session,apiBaseUrl:'http://localhost:4321',testApiOrigin:'http://localhost:4321',preview:[],language:'en',onSignIn:()=>{},onRestore:()=>{restores++;return true;}},{
+  '../../src/lib/buyer/saved-cart.js':{...savedCartModule,requestSavedCart:async options=>{assert.equal(options.command,undefined);return options.expectedUserId===actor?saved:{...saved,items:[]};}},
+  '../../src/lib/buyer/saved-cart-workspace.js':workspaceModule,
+  '../../src/lib/commerce/quote-client.js':{requestCheckoutQuote:async()=>restoreQuote()}
+ },{Platform:{OS}});
+ await drainNativeTasks();ui.render();assert.equal(ui.button('Confirm restore'),undefined);ui.button('Restore saved basket to this device').props.onPress();ui.render();assert.equal(restores,0);assert.match(ui.text(),/per item/);
+ ui.button('Confirm restore').props.onPress();await drainNativeTasks();ui.render();assert.equal(restores,1);assert.match(ui.text(),/Saved basket copied/);
+ ui.button('Restore saved basket to this device').props.onPress();ui.render();const stale=ui.button('Confirm restore');user=other;for(const l of listeners)l({userId:other});ui.render();await drainNativeTasks();ui.render();assert.equal(ui.button('Confirm restore'),undefined);stale.props.onPress();await drainNativeTasks();assert.equal(restores,1);ui.unmount();
+});
+test('browser saved basket invokes explicit restore and refreshes local cart presentation',()=>{
+ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+ assert.match(read('src/components/buyer/SavedCart.astro'),/Confirm restore[\s\S]*workspace\.restore\(state\.data,reviewed/);
+ assert.match(read('src/components/buyer/SavedCart.astro'),/restoreBrowserSavedBasket\(localStorage,quote\)/);
+ assert.match(read('script.js'),/vetit:cart-restored.*cart = readCart\(\); updateCartBadges\(\); renderCartPage\(\)/);
+ assert.match(read('mobile/App.tsx'),/onRestore=\{restoreSavedBasket\}/);
+});

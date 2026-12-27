@@ -159,6 +159,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   updateCartBadges();
   renderCartPage();
+  window.addEventListener("vetit:cart-restored", () => { cart = readCart(); updateCartBadges(); renderCartPage(); });
 
   document.querySelectorAll("[data-add-to-cart]").forEach((button) => {
     const card = button.closest("[data-cart-product]");

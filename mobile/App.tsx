@@ -11,7 +11,7 @@ import {NativeLanguagePreference} from './src/NativeLanguagePreference';
 import {useDeviceLanguage} from './src/use-device-language';
 import {nativeReturnSafetyEnabled,returnCategorySignal,returnSafetyCopy} from '../src/lib/commerce/return-policy-screening.js';
 import {nativeStockHealthEnabled} from '../src/lib/seller/stock-health.js';
-import {mergeNativeRepeatBasket} from '../src/lib/buyer/order-repeat-basket.js';
+import {mergeNativeRepeatBasket,mergeNativeSavedBasket} from '../src/lib/buyer/order-repeat-basket.js';
 import type {CheckoutQuoteResponse} from '../src/lib/commerce/checkout-quote.js';
 import {repeatOption,repeatCopy,repeatOptionMessage,type RepeatTarget} from '../src/lib/buyer/order-repeat.js';
 import {nativeRemindersEnabled} from '../src/lib/buyer/animal-reminders.js';
@@ -199,6 +199,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const [cart, setCart] = useState<CartLine[]>([]);
   const currentCart=useRef(cart);currentCart.current=cart;
   const addWholeOrder=(quote:CheckoutQuoteResponse)=>{const next=mergeNativeRepeatBasket(currentCart.current,quote);if(!next)return false;currentCart.current=next;setCart(next);setCartMessage('');return true;};
+  const restoreSavedBasket=(quote:CheckoutQuoteResponse)=>{const next=mergeNativeSavedBasket(currentCart.current,quote);if(!next)return false;currentCart.current=next;setCart(next);setCartMessage('');return true;};
   const [catalog, setCatalog] = useState<LoadState>({ loading: true, data: null, error: null });
   const [detail, setDetail] = useState<LoadState & {key?:string}>({ loading: false, data: null, error: null });
   const [webHandoff,setWebHandoff]=useState<{path:string;failed:boolean;secureRequired?:boolean}|null>(null);
@@ -463,7 +464,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
       <Pressable disabled style={[styles.primaryButton,styles.buttonDisabled]} accessibilityRole="button" accessibilityState={{disabled:true}}><Text style={styles.primaryButtonText}>{copy.checkout}</Text></Pressable>
       <Pressable onPress={() => setCart([])} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Clear preview cart</Text></Pressable>
     </>}
-    {nativeModeration&&<NativeSavedCart session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} preview={cart.map(line=>({listingId:line.product.id,variantId:line.variant?.id,quantity:line.quantity,title:line.variant?line.product.title+' · '+line.variant.label:line.product.title}))} language={language} onSignIn={()=>{setDetailKey(null);setAccountScreen('profile');setTab('account');}}/>}
+    {nativeModeration&&<NativeSavedCart onRestore={restoreSavedBasket} session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} preview={cart.map(line=>({listingId:line.product.id,variantId:line.variant?.id,quantity:line.quantity,title:line.variant?line.product.title+' · '+line.variant.label:line.product.title}))} language={language} onSignIn={()=>{setDetailKey(null);setAccountScreen('profile');setTab('account');}}/>}
   </>;
 
   const serviceFiltered=!!(serviceCategory||Object.values(appliedServiceLocation).some(value=>value.trim()));
