@@ -1,0 +1,62 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {randomUUID} from 'node:crypto';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {directoryClaimsEnabled} from '../../lib/services/directory-claims.server.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=directoryClaimsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_CLAIMS);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+if(enabled&&auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
+const allowed=enabled&&auth.state==='authenticated'&&auth.user.app_metadata?.vetit_admin===true;
+if(!enabled)Astro.response.status=404;
+else if(auth.state==='unavailable')Astro.response.status=503;
+else if(!allowed)Astro.response.status=403;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Private directory ownership claims | Vetit Admin</title></head>
+<body><div class="page-shell"><SiteHeader adminMode/><main class="seller-page">
+<section class="seller-panel"><h1>Private directory ownership claims</h1><p><a href="/admin">Administration</a> · <a href="/admin/service-directory-intake">Private directory intake</a></p>
+{allowed&&auth.state==='authenticated'?<>
+<p>Coordinate claims only for an existing private intake and an authenticated active seller business. No message is sent, and no listing, provider verification, booking or charge is activated. Keep restricted evidence outside this page; enter references only.</p>
+<section class="seller-panel" data-claim-panel data-mode="admin" data-action="offer" data-actor={auth.user.id}>
+<h2>Prepare a claim offer</h2>
+<fieldset class="seller-form" data-claim-fields><legend>Verified account and research references</legend>
+<label>Private intake reference<input data-field="intakeId" maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Existing seller business reference<input data-field="businessId" maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Current owner's account reference<input data-field="claimantId" maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Claim reference<input data-field="claimId" value={randomUUID()} maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<p>Retain these exact references. The offer expires after 14 days if not accepted; it is not an ownership or credential approval.</p>
+</fieldset>
+<button type="button" data-claim-prepare class="button button-primary">Review offer</button>
+<pre data-claim-result style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<section data-claim-review hidden><h3>Confirm private claim offer</h3><pre data-claim-summary style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><button type="button" data-claim-confirm class="button button-primary">Confirm private action</button> <button type="button" data-claim-cancel class="button button-secondary">Cancel</button></section>
+<p data-claim-status role="status" aria-live="polite"></p><a href="/admin/service-directory-claims" data-claim-next hidden>Open a fresh claim workspace</a>
+</section>
+<section class="seller-panel" data-claim-panel data-mode="admin" data-action="decide" data-actor={auth.user.id}>
+<h2>Independent ownership review</h2><p>The offer issuer and claimant cannot decide this claim. Inspect the current claim status first. Resolve competing claims and verify the restricted evidence independently.</p>
+<fieldset class="seller-form" data-claim-fields><legend>Claim and decision evidence</legend>
+<label>Claim reference<input data-field="claimId" maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Decision reference<input data-field="decisionId" value={randomUUID()} maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Restricted evidence reference<input data-field="evidenceRef" maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Decision<select data-field="outcome"><option value="rejected">Reject claim</option><option value="associated">Approve private association only</option></select></label>
+<label>Reason<select data-field="reason"><option value="ownership-not-established">Ownership not established</option><option value="duplicate-or-conflict">Duplicate or competing claim</option><option value="withdrawn">Withdrawn</option><option value="account-ineligible">Account ineligible</option><option value="ownership-confirmed">Ownership confirmed</option></select></label>
+<label><input type="checkbox" data-field="ownershipChecked"/> Independent ownership evidence checked</label>
+<label><input type="checkbox" data-field="identityChecked"/> Current claimant identity checked</label>
+<label><input type="checkbox" data-field="conflictsChecked"/> Competing claims resolved</label>
+</fieldset>
+<p><button type="button" data-claim-read class="button button-secondary">Read current claim</button> <button type="button" data-claim-prepare class="button button-primary">Review decision</button></p>
+<pre data-claim-result style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<section data-claim-review hidden><h3>Confirm independent decision</h3><pre data-claim-summary style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p>Retain the exact claim and decision references. Approval means private association only.</p><button type="button" data-claim-confirm class="button button-primary">Confirm private action</button> <button type="button" data-claim-cancel class="button button-secondary">Cancel</button></section>
+<p data-claim-status role="status" aria-live="polite"></p><a href="/admin/service-directory-claims" data-claim-next hidden>Open a fresh claim workspace</a>
+</section>
+<noscript><p>JavaScript is required for explicit review and confirmation.</p></noscript>
+</>:<p role="alert">Private ownership claim access is unavailable or not granted.</p>}
+</section></main></div><script>
+import {bindDirectoryClaimPanel} from '../../lib/services/directory-claim-browser.js';
+document.querySelectorAll<HTMLElement>('[data-claim-panel]').forEach(panel=>bindDirectoryClaimPanel(panel));
+window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
+</script></body></html>

@@ -1,0 +1,38 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {loadSellerOnboarding} from '../../lib/seller/onboarding.server.js';
+import {directoryClaimsEnabled} from '../../lib/services/directory-claims.server.js';
+import type {SellerOnboardingStatus} from '../../lib/seller/onboarding.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=directoryClaimsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_CLAIMS);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+if(enabled&&auth.state==='unauthenticated')return Astro.redirect('/login?next=%2Fseller%2Fdirectory-claim',302);
+let owner:SellerOnboardingStatus|null=null;
+if(!enabled)Astro.response.status=404;
+else if(auth.state!=='authenticated')Astro.response.status=503;
+else if(auth.user.app_metadata?.vetit_admin===true)Astro.response.status=403;
+else{try{owner=await loadSellerOnboarding(auth.supabase,auth.user.id);}catch{Astro.response.status=503;}}
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Service directory ownership claim | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader sellerMode/><main class="seller-page"><section class="seller-panel">
+<h1>Service directory ownership claim</h1><p><a href="/seller/provider">Provider setup and verification</a></p>
+{owner?.state==='existing'&&auth.state==='authenticated'?<div data-claim-panel data-mode="owner" data-action="accept" data-actor={auth.user.id} data-business={owner.business.id}>
+<h2>{owner.business.displayName}</h2><p>If Vetit staff has given you a private claim reference for this business, check it here. Accepting it asks for independent ownership review. It does not publish your business or enable appointments or fees.</p>
+<fieldset class="seller-form" data-claim-fields><legend>Claim reference</legend><label>Private claim reference<input data-field="claimId" maxlength="36" autocomplete="off" spellcheck="false" /></label></fieldset>
+<p><button type="button" data-claim-read class="button button-secondary">Check claim status</button> <button type="button" data-claim-prepare class="button button-primary">Review acceptance</button></p>
+<pre data-claim-result style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<section data-claim-review hidden><h2>Confirm ownership review request</h2><pre data-claim-summary style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p>Confirm only for the business you own. Keep the exact claim reference if the response is interrupted.</p><button type="button" data-claim-confirm class="button button-primary">Confirm private action</button> <button type="button" data-claim-cancel class="button button-secondary">Cancel</button></section>
+<p data-claim-status role="status" aria-live="polite"></p><a data-claim-next href="/seller/directory-claim" hidden>Check claim status again</a>
+<noscript><p>JavaScript is required for explicit private claim confirmation.</p></noscript>
+</div>:owner?.state==='can_create'?<p>Create your seller business before asking staff for a claim reference. <a href="/seller/onboarding">Set up seller business</a></p>:<p role="alert">Claim access is unavailable or existing seller ownership needs review.</p>}
+</section></main></div><script>
+import {bindDirectoryClaimPanel} from '../../lib/services/directory-claim-browser.js';
+document.querySelectorAll<HTMLElement>('[data-claim-panel]').forEach(panel=>bindDirectoryClaimPanel(panel));
+window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
+</script></body></html>
