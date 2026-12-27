@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { authenticateApiRequest } from '../../../lib/supabase/api-auth';
 import { getSupabasePublicConfig } from '../../../lib/supabase/config';
 import { sellerBusinessInput, assertSingleSellerFields, isSellerUuid } from '../../../lib/seller/validation.js';
+import { createSellerOnboarding } from '../../../lib/seller/onboarding.server.js';
 import { canManageSellerBusiness } from '../../../lib/seller/permissions.js';
 import { isSameOriginFormMutation } from '../../../lib/api/request-security.js';
 
@@ -47,17 +48,13 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       return redirect(request, '/seller?saved=business');
     }
 
-    const input = sellerBusinessInput(form);
-    const { data: createdBusinessId, error } = await supabase.rpc('create_seller_business', {
-      p_display_name: input.displayName,
-      p_legal_name: input.legalName,
-      p_business_type: input.businessType,
-      p_public_email: input.publicEmail,
-      p_public_phone: input.publicPhone,
-      p_website_url: input.websiteUrl,
-    });
-    if (error || !isSellerUuid(createdBusinessId)) throw new Error('Seller creation was not confirmed.');
-    return redirect(request, '/seller?saved=business');
+    // Web and native use the same idempotent owner-bound onboarding transaction.
+    // Refuse an old form after sign-out/account switch; never fall back to legacy creation.
+    assertSingleSellerFields(form, ['expected_user', 'display_name', 'legal_name', 'business_type', 'public_email', 'public_phone', 'website_url']);
+    if (form.get('expected_user') !== user.id) return new Response('Seller session changed. Reload onboarding.', { status: 409, headers: { 'cache-control': 'no-store' } });
+    const details = Object.fromEntries(['display_name', 'legal_name', 'business_type', 'public_email', 'public_phone', 'website_url'].map(key => [key, form.get(key) ?? '']));
+    const receipt = await createSellerOnboarding(supabase, user.id, details);
+    return redirect(request, receipt.outcome === 'created' ? '/seller?saved=business' : '/seller/onboarding?recovered=business');
   } catch (error) {
     console.error('[seller] Business profile operation failed.');
     return redirect(request, failurePath);
