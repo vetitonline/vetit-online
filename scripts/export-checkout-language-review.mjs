@@ -5,7 +5,8 @@ import {pathToFileURL} from 'node:url';
 import {checkoutRecoverySourceCopy} from '../src/lib/commerce/checkout-status-panel.js';
 import {checkoutConsentSourceCopy} from '../src/lib/commerce/payable-policy-panel.js';
 import {checkoutLanguageReview} from '../src/lib/i18n/checkout-language-review.js';
-import {recoveryDrafts} from '../src/lib/i18n/checkout-recovery-drafts.js';
+import {consentDrafts,CONSENT_DRAFT_SOURCE_SHA256} from '../src/lib/i18n/checkout-consent-drafts.js';
+import {recoveryDrafts,RECOVERY_DRAFT_SOURCE_SHA256} from '../src/lib/i18n/checkout-recovery-drafts.js';
 
 const hash=value=>createHash('sha256').update(value,'utf8').digest('hex');
 const scriptTags=Object.freeze({as:'as-beng',bn:'bn-beng',brx:'brx-deva',doi:'doi-deva',gu:'gu-gujr',hi:'hi-deva',kn:'kn-knda',ks:'ks-arab',kok:'kok-deva',mai:'mai-deva',ml:'ml-mlym',mni:'mni-mtei',mr:'mr-deva',ne:'ne-deva',or:'or-orya',pa:'pa-guru',sa:'sa-deva',sat:'sat-olck',sd:'sd-arab',ta:'ta-taml',te:'te-telu',ur:'ur-arab',en:'en-latn'});
@@ -23,9 +24,12 @@ const notes=Object.freeze({
  total:'Use final payable total; do not confuse with subtotal.',
  notice:'Preserve the Test-only scope and no-payment/no-order meaning.'
 });
-function surface(source,candidate,status){
+export function buildTranslationReviewSurface(source,candidate,status,expectedSourceSha256){
  const entries=Object.keys(source).sort().map(key=>({key,source:source[key],sourceSha256:hash(source[key]),draft:candidate?.[key]??null,reviewNote:notes[key]??null}));
- return {status,sourceSha256:hash(JSON.stringify(entries.map(({key,sourceSha256})=>[key,sourceSha256]))),entries};
+ const sourceSha256=hash(JSON.stringify(entries.map(({key,sourceSha256})=>[key,sourceSha256])));
+ if(status==='draft_needs_review'&&(sourceSha256!==expectedSourceSha256||!candidate||Object.keys(candidate).length!==entries.length||entries.some(row=>typeof row.draft!=='string'||!row.draft.trim())))
+  return {status:'draft_stale',sourceSha256,draftSourceSha256:expectedSourceSha256??null,entries:entries.map(row=>({...row,draft:null}))};
+ return {status,sourceSha256,draftSourceSha256:status==='draft_needs_review'?expectedSourceSha256:null,entries};
 }
 export function createCheckoutLanguagePacket(code){
  const entry=checkoutLanguageReview().find(x=>x.code===code);
@@ -33,8 +37,8 @@ export function createCheckoutLanguagePacket(code){
  return {version:1,language:code,suggestedScriptTag:scriptTags[code],scriptSelectionNeedsReview:true,
   direction:['ks','sd','ur'].includes(code)?'rtl':'ltr',
   legalDisclosure:'Not included. Exact released wording requires its own qualified review and versioned approval.',
-  recovery:surface(checkoutRecoverySourceCopy(),recoveryDrafts[entry.recoveryDraftTag],entry.recovery),
-  consent:surface(checkoutConsentSourceCopy(),null,entry.consent)};
+  recovery:buildTranslationReviewSurface(checkoutRecoverySourceCopy(),recoveryDrafts[entry.recoveryDraftTag],entry.recovery,RECOVERY_DRAFT_SOURCE_SHA256),
+  consent:buildTranslationReviewSurface(checkoutConsentSourceCopy(),consentDrafts[entry.consentDraftTag],entry.consent,CONSENT_DRAFT_SOURCE_SHA256)};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const code=process.argv[2];

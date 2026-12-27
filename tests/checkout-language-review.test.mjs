@@ -7,7 +7,7 @@ import {payablePolicyPanelModel} from '../src/lib/commerce/payable-policy-panel.
 test('all 22 scheduled languages plus English explicitly tracked per surface; draft is not approved',()=>{
  const rows=checkoutLanguageReview();assert.equal(rows.length,23);assert.deepEqual(rows.map(x=>x.code),CHECKOUT_LANGUAGE_CODES);assert.equal(new Set(rows.map(x=>x.code)).size,23);
  assert.equal(rows.filter(x=>x.recovery==='existing_copy').length,2);assert.equal(rows.filter(x=>x.recovery==='draft_needs_review').length,15);assert.equal(rows.filter(x=>x.recovery==='missing').length,6);
- assert.equal(rows.filter(x=>x.consent==='missing').length,21);assert.ok(rows.every(x=>x.legalDisclosure==='separate_release_review_required'));
+ assert.equal(rows.filter(x=>x.consent==='draft_needs_review').length,8);assert.equal(rows.filter(x=>x.consent==='missing').length,13);assert.ok(rows.every(x=>x.legalDisclosure==='separate_release_review_required'));
 });
 test('fifteen complete translation candidates retain every status and the warning; reviewed activation remains separate',()=>{
  for(const [tag,copy] of Object.entries(recoveryDrafts)){
@@ -32,7 +32,7 @@ test('shared panels use region-aware Hindi and clearly announce English fallback
  }
 });
 
-import {createCheckoutLanguagePacket} from '../scripts/export-checkout-language-review.mjs';
+import {createCheckoutLanguagePacket,buildTranslationReviewSurface} from '../scripts/export-checkout-language-review.mjs';
 import {createHash} from 'node:crypto';
 test('review packets enumerate exact current copy, script, source hashes and absent drafts without exposing policy text',()=>{
  for(const code of CHECKOUT_LANGUAGE_CODES){
@@ -43,7 +43,7 @@ test('review packets enumerate exact current copy, script, source hashes and abs
    for(const entry of surface.entries)assert.equal(entry.sourceSha256,createHash('sha256').update(entry.source).digest('hex'));
    assert.match(surface.sourceSha256,/^[a-f0-9]{64}$/);
   }
-  assert.ok(packet.consent.entries.every(x=>x.draft===null));
+  assert.equal(packet.consent.entries.length,23);assert.equal(packet.consent.entries.every(x=>x.draft!==null),packet.consent.status==='draft_needs_review');
   assert.equal(packet.recovery.entries.every(x=>x.draft!==null),packet.recovery.status==='draft_needs_review');
   assert.equal(packet.recovery.entries.find(x=>x.key==='not_recorded').reviewNote,'Must not imply no money was taken.');
   assert.equal(packet.direction,['ks','sd','ur'].includes(code)?'rtl':'ltr');
@@ -53,4 +53,28 @@ test('review packets enumerate exact current copy, script, source hashes and abs
  assert.equal(createCheckoutLanguagePacket('mni').suggestedScriptTag,'mni-mtei');
  assert.equal(createCheckoutLanguagePacket('sd').recovery.status,'draft_needs_review');
  assert.equal(createCheckoutLanguagePacket('brx').recovery.entries.every(x=>x.draft===null),true);
+});
+
+import {consentDrafts,CONSENT_DRAFT_KEYS,CONSENT_DRAFT_SOURCE_SHA256} from '../src/lib/i18n/checkout-consent-drafts.js';
+import {checkoutConsentSourceCopy} from '../src/lib/commerce/payable-policy-panel.js';
+test('eight new consent drafts cover every source key and never activate in the customer UI',()=>{
+ assert.equal(Object.keys(consentDrafts).length,8);
+ for(const [tag,copy] of Object.entries(consentDrafts)){
+  assert.deepEqual(Object.keys(copy),CONSENT_DRAFT_KEYS);
+  assert.ok(Object.values(copy).every(x=>typeof x==='string'&&x.trim()));
+  assert.equal(resolveCheckoutUiLocale(tag,'consent').language,'en');
+  const packet=createCheckoutLanguagePacket(tag.split('-')[0]);assert.equal(packet.consent.status,'draft_needs_review');assert.equal(packet.consent.sourceSha256,CONSENT_DRAFT_SOURCE_SHA256);
+  assert.equal(packet.consent.entries.find(x=>x.key==='sku').draft,'SKU');
+ }
+});
+test('source or key changes invalidate old draft rather than presenting it as ready for current review',()=>{
+ const source=checkoutConsentSourceCopy(),candidate=consentDrafts.ta;
+ const valid=buildTranslationReviewSurface(source,candidate,'draft_needs_review',CONSENT_DRAFT_SOURCE_SHA256);
+ assert.equal(valid.status,'draft_needs_review');
+ for(const invalid of [
+  buildTranslationReviewSurface({...source,total:'Changed source'},candidate,'draft_needs_review',CONSENT_DRAFT_SOURCE_SHA256),
+  buildTranslationReviewSurface(source,{...candidate,total:''},'draft_needs_review',CONSENT_DRAFT_SOURCE_SHA256),
+  buildTranslationReviewSurface(source,{...candidate,extra:'extra'},'draft_needs_review',CONSENT_DRAFT_SOURCE_SHA256)]){
+  assert.equal(invalid.status,'draft_stale');assert.ok(invalid.entries.every(x=>x.draft===null));
+ }
 });

@@ -2,6 +2,7 @@
 // Order: heading, notice, check, idle, loading, not_recorded,
 // confirmation_pending, recovery_required, order_recorded, recovery_resolved,
 // unavailable, caution. Validate for completeness, not translation accuracy.
+export const RECOVERY_DRAFT_SOURCE_SHA256='a9439c238e797716e527146d6fe4ac4ec2111852d6c96c991f5f00062c265032';
 export const RECOVERY_DRAFT_KEYS=Object.freeze(['heading','notice','check','idle','loading','not_recorded','confirmation_pending','recovery_required','order_recorded','recovery_resolved','unavailable','caution']);
 const candidates={
  ta:[
