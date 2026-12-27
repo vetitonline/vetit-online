@@ -132,3 +132,68 @@ test('fifteen stage draft pairs are complete, pinned, script-specific and unavai
  assert.match(ur.admission.entries.find(x=>x.key==='verified').reviewNote,/not an order or payment confirmation/);
  assert.match(ur.preparation.entries.find(x=>x.key==='prepared').reviewNote,/explicit acceptance/);
 });
+
+import {createCheckoutReviewerTemplate,validateCheckoutReviewerReturn} from '../scripts/export-checkout-language-review.mjs';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+const fillDraft=packet=>{
+ for(const surface of Object.values(packet.surfaces))for(const row of surface.entries){row.decision='accept';row.reviewedText=row.draft;}
+ return packet;
+};
+test('offline reviewer return requires every regional string and preserves candidate provenance',()=>{
+ for(const code of ['ta','te','ml','kn','bn','mr','gu','ur','pa','ne','as','or','mai','sa','sd']){
+  const packet=createCheckoutReviewerTemplate(code);
+  assert.throws(()=>validateCheckoutReviewerReturn(packet),/review decision/);
+  const result=validateCheckoutReviewerReturn(fillDraft(packet));
+  assert.deepEqual(result.counts,{accept:52,revise:0,translate:0});
+  assert.equal(result.customerActivation,false);assert.equal(result.requiresIndependentReview,true);
+  assert.equal(result.status,'review_return_validated_not_approved');
+ }
+ for(const code of ['en','hi','invalid'])assert.throws(()=>createCheckoutReviewerTemplate(code));
+});
+test('missing six languages start with a blank review and need all 52 specialist-supplied strings',()=>{
+ // Deliberately synthetic single-script placeholders demonstrate structural
+ // validation only; these are not translations or approved customer copy.
+ for(const [code,placeholder,direction] of [['brx','ब','ltr'],['doi','द','ltr'],['ks','ک','rtl'],['kok','क','ltr'],['mni','ꯃ','ltr'],['sat','ᱥ','ltr']]){
+  const packet=createCheckoutReviewerTemplate(code);
+  assert.equal(packet.direction,direction);
+  for(const surface of Object.values(packet.surfaces))for(const row of surface.entries){
+   assert.equal(row.draft,null);assert.equal(row.reviewedText,null);assert.equal(row.decision,null);
+   row.decision='translate';row.reviewedText=row.key==='sku'?'SKU':placeholder;
+  }
+  const result=validateCheckoutReviewerReturn(packet);
+  assert.deepEqual(result.counts,{accept:0,revise:0,translate:52});
+  assert.equal(result.requiresIndependentReview,true);assert.equal(result.customerActivation,false);
+ }
+});
+test('review return denies changes to source, draft, script, scope, or implicit approval',()=>{
+ const fresh=()=>fillDraft(createCheckoutReviewerTemplate('ta'));
+ for(const mutate of [
+  t=>{t.surfaces.admission.sourceSha256='0'.repeat(64);},
+  t=>{t.surfaces.admission.entries[0].source='different source';},
+  t=>{t.surfaces.admission.entries[0].draft='different candidate';},
+  t=>{t.surfaces.admission.entries[0].reviewNote='different reviewer instruction';},
+  t=>{t.surfaces.admission.entries.pop();},
+  t=>{t.surfaces.admission.entries[1]=t.surfaces.admission.entries[0];},
+  t=>{t.surfaces.admission.entries[0].reviewedText='English';},
+  t=>{t.surfaces.admission.entries[0].reviewedText+='\u202e';},
+  t=>{t.surfaces.admission.entries[0].reviewedText+='அ';},
+  t=>{t.surfaces.admission.entries[0].decision='revise';},
+  t=>{t.surfaces.consent.entries.find(r=>r.key==='sku').reviewedText='எண்';},
+  t=>{t.suggestedScriptTag='ta-latn';},t=>{t.direction='rtl';},
+  t=>{t.customerActivation=true;},t=>{t.surfaces.admission.entries[0].approved=true;}
+ ]){const packet=fresh();mutate(packet);assert.throws(()=>validateCheckoutReviewerReturn(packet));}
+ const packet=fresh(),row=packet.surfaces.admission.entries[0];row.decision='revise';row.reviewedText+=' அ';
+ assert.deepEqual(validateCheckoutReviewerReturn(packet).counts,{accept:51,revise:1,translate:0});
+});
+test('local review CLI exports and validates explicit files without saving or returning reviewer text',()=>{
+ const script='scripts/export-checkout-language-review.mjs',packet=JSON.parse(execFileSync(process.execPath,[script,'--template','ta'],{encoding:'utf8'}));
+ const dir=mkdtempSync(join(tmpdir(),'vetit-review-')),file=join(dir,'review.json');
+ try{
+  writeFileSync(file,JSON.stringify(packet));assert.notEqual(spawnSync(process.execPath,[script,'--validate',file]).status,0);
+  writeFileSync(file,JSON.stringify(fillDraft(packet)));const response=JSON.parse(execFileSync(process.execPath,[script,'--validate',file],{encoding:'utf8'}));
+  assert.equal(response.complete,true);assert.equal(response.customerActivation,false);assert.equal(response.surfaces,undefined);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
