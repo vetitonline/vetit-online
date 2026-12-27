@@ -1,0 +1,2 @@
+import type {CheckoutStatusContext,createCheckoutStatusPanel} from './checkout-status-panel.js';
+export function mountCheckoutStatusPanel(options:{root:HTMLElement;document:Document;window:Window;getIdentity:(signal:AbortSignal)=>Promise<{userId:string;accessToken?:string}>;subscribeIdentity:(callback:(identity:{userId:string}|null)=>void)=>()=>void;language?:string;createPanel?:typeof createCheckoutStatusPanel}):{setContext:(context:CheckoutStatusContext|null)=>void;clear:()=>void;dispose:()=>void};
