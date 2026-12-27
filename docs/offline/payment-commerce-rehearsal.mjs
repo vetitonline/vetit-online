@@ -10,6 +10,7 @@ import {createRefundedHoldResolution} from '../../src/lib/payments/refunded-hold
 import {createExpiredCaptureRecovery} from '../../src/lib/payments/expired-capture-recovery.server.js';
 import {createTestUnconfirmedOrderRecovery} from '../../src/lib/payments/unconfirmed-order-recovery.server.js';
 import {testOrderReceipt} from '../../src/lib/payments/order-receipt.server.js';
+import {createTestCheckoutAttemptStatus} from '../../src/lib/payments/checkout-attempt-status.server.js';
 import {createSyntheticTestOrderOrchestrator} from '../../src/lib/payments/synthetic-test-order-orchestrator.server.js';
 import {createTestPaymentExpiry} from '../../src/lib/payments/payment-aware-expiry.server.js';
 import {createTestReturnPolicyAcceptance} from '../../src/lib/payments/return-policy-acceptance.server.js';
@@ -54,6 +55,8 @@ async function run(){
  const payments=new Map(),refunds=new Map(),providerOrders=new Map();
  const lookup={orderByReceipt:async receipt=>providerOrders.get(receipt)??{state:'not_observed'},payment:async id=>payments.get(id),refund:async(paymentId,id)=>{const r=refunds.get(id);assert.equal(r?.paymentId,paymentId);return r;}};
  const inbox=createPostgresTestPaymentInbox(cfg);
+ const attemptStatus=createTestCheckoutAttemptStatus(cfg);
+ const status=async(f,state)=>assert.deepEqual(await attemptStatus.read({holdAttempt:f.holdAttempt,buyerId:f.buyerId}),{apiVersion:1,holdAttempt:f.holdAttempt,state});
  const unknownRecovery=createTestUnconfirmedOrderRecovery({...cfg,lookup});
  const recovery=createExpiredCaptureRecovery({...cfg,lookup});
  const resolution=createRefundedHoldResolution({...cfg,lookup});
@@ -268,6 +271,8 @@ async function run(){
   await q("insert into public.markets values('IN','INR','active')");
   await q("insert into public.categories(id,kind,moderation_status,slug) values($1,'product','active','pet-toys'),($2,'product','active','pet-health')",[category,sensitiveCategory]);await q('insert into public.profiles values($1),($2)',[actor,policyReviewer]);
   const a=await seed('Cancel');
+  await status(a,'confirmation_pending');
+  assert.deepEqual(await attemptStatus.read({holdAttempt:a.holdAttempt,buyerId:actor}),{state:'not_found'});
   assert.deepEqual((await notices(a.buyerId)).rows,[]); // capture without a confirmed order
   // Prove two independent pooled sessions wait for the capture row, then converge.
   locker=await pool.connect();await locker.query('begin');
@@ -284,6 +289,7 @@ async function run(){
   const results=await both;waiting=[];
   assert.deepEqual(results.map(x=>x.state).sort(),['already_confirmed','confirmed_test_order']);assert.equal(results[0].orderId,results[1].orderId);
   const orderId=results[0].orderId;
+  await status(a,'order_recorded');
   const captureNotices=(await notices(a.buyerId)).rows;assert.equal(captureNotices.length,1);assertNotice(captureNotices[0],'payment',orderId,orderId,'capture_recorded',105000);
   assert.equal((await row('select count(*)::int n from public.fulfilment_items fi join public.fulfilments f on f.id=fi.fulfilment_id where f.order_id=$1',[orderId])).n,1);
   assert.deepEqual(await stock(a.sku),{quantity_on_hand:8,quantity_reserved:0});
@@ -371,10 +377,12 @@ async function run(){
   const stalePolicy=await seed('StalePolicy','capture',null,'stale');
   assert.deepEqual(await stock(stalePolicy.sku),{quantity_on_hand:10,quantity_reserved:0});
   const noIntent=await seed('MissingIntent','no_intent');
+  await status(noIntent,'not_recorded');
   assert.deepEqual(await stock(noIntent.sku),{quantity_on_hand:10,quantity_reserved:0});
   const unpaid=await seed('ExpiredUnpaid','unpaid',-1);
   const locked=await seed('ExpiredLocked','unpaid',-1);
   const intent=await seed('ExpiredIntent','intent',7);
+  await status(intent,'recovery_required');
   // The order may not bind to a different reviewed checkout, even if the
   // total has not changed. The original marker remains protected.
   await assert.rejects(q(`insert into vetit_payments.checkout_bindings
@@ -519,6 +527,7 @@ async function run(){
   await q('drop trigger rehearsal_fail_release on public.inventory_levels');
   const releaseResults=await Promise.all([resolution.resolve(recoveryRefundId),resolution.resolve(recoveryRefundId)]);
   assert.deepEqual(releaseResults.map(r=>r.state).sort(),['already_released','released']);
+  await status(bound,'recovery_resolved');
   assert.deepEqual(await stock(bound.sku),{quantity_on_hand:10,quantity_reserved:3});
   assert.deepEqual((await notices(intent.buyerId)).rows,[]); // orderless recovery stays out of order-linked inbox
   console.log('Verified payment/refund inbox: actual paid-order/refund adapters, capture-only and pending/foreign/recovery exclusion, partial amount, exact cursor, immutable concurrent reads and least privilege passed.');
@@ -564,6 +573,7 @@ async function run(){
   refunds.get(unknownRefund).amountMinor=105000;
   const unknownRelease=await Promise.all([resolution.resolve(unknownRequest),resolution.resolve(unknownRequest)]);
   assert.deepEqual(unknownRelease.map(x=>x.state).sort(),['already_released','released']);
+  await status(intent,'recovery_resolved');
   assert.deepEqual(await stock(intent.sku),{quantity_on_hand:10,quantity_reserved:0});
   assert.equal((await row('select capture_kind from vetit_payments.recovery_resolutions where hold_attempt=$1',[intent.holdAttempt])).capture_kind,'unconfirmed');
   assert.equal((await row('select count(*)::int n from vetit_payments.checkout_bindings where hold_attempt=$1',[intent.holdAttempt])).n,0);
