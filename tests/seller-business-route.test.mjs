@@ -127,3 +127,50 @@ test('onboarding page fails closed for auth or status outages and redirects sign
  }
  const r=await renderOnboardingState({authState:'unauthenticated'});assert.equal(r.state.status,302);assert.match(r.state.url,/^\/login\?/);
 });
+
+const draftPage=fs.readFileSync(new URL('../src/pages/seller/products/new.astro',import.meta.url),'utf8');
+const draftFront=draftPage.split('---')[1];
+const draftSplit=draftFront.indexOf('Astro.response.headers');
+const draftPageCode=ts.transpileModule(draftFront.slice(0,draftSplit)+
+ 'export async function run(Astro:any){'+draftFront.slice(draftSplit)+'\nreturn {catalogBusinesses,selectedBusiness,taxonomy,selectionRejected,unavailable};}',{
+ compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+}).outputText;
+const secondBusiness='20000000-0000-4000-8000-000000000002',inactiveBusiness='20000000-0000-4000-8000-000000000003',viewerBusiness='20000000-0000-4000-8000-000000000004';
+const draftBusinesses=[
+ {id:businessId,display_name:'First business',is_active:true},
+ {id:secondBusiness,display_name:'Second business',is_active:true},
+ {id:inactiveBusiness,display_name:'Inactive business',is_active:false},
+ {id:viewerBusiness,display_name:'Viewer business',is_active:true},
+];
+const draftMemberships=draftBusinesses.map(b=>({business_id:b.id,member_role:b.id===viewerBusiness?'viewer':'owner'}));
+async function renderDraftSelection(search='',options={}){
+ const workspace=await import('../src/lib/seller/workspace.js');
+ const exports={},response={status:200,headers:new Headers()};let taxonomyReads=0;
+ const modules={
+ '../../../../styles.css':{},'../../../components/SiteHeader.astro':{},'../../../components/seller/SellerProductForm.astro':{},
+ '../../../lib/seller/data':{loadSellerDashboard:async()=>{if(options.fail)throw Error('private');return {user:options.signedOut?null:{id:userId},businesses:options.businesses??draftBusinesses,memberships:options.memberships??draftMemberships};},getSellerTaxonomy:async()=>{taxonomyReads++;return {state:options.taxonomyError?'error':'available',categories:[],animals:[]};}},
+ '../../../lib/supabase/config':{getSupabasePublicConfig:()=>options.configured!==false},
+ '../../../lib/seller/workspace.js':workspace,'../../../lib/seller/validation.js':validation};
+ new Function('require','exports',draftPageCode)(name=>{assert.ok(name in modules,name);return modules[name];},exports);
+ const url=new URL('http://localhost:4321/seller/products/new'+search);
+ const state=await exports.run({url,request:new Request(url),cookies:{},response,redirect:(url,status)=>({url,status})});
+ return {state,response,taxonomyReads};
+}
+test('new product page requires an explicit choice when multiple eligible businesses exist',async()=>{
+ const r=await renderDraftSelection();assert.equal(r.response.status,200);assert.equal(r.state.selectedBusiness,null);assert.equal(r.taxonomyReads,0);assert.deepEqual(r.state.catalogBusinesses.map(b=>b.id),[businessId,secondBusiness]);
+ const second=await renderDraftSelection('?business='+secondBusiness);assert.equal(second.state.selectedBusiness.id,secondBusiness);assert.equal(second.taxonomyReads,1);
+ assert.match(draftPage,/businesses=\{\[selectedBusiness\]\}/);
+ assert.equal(second.response.headers.get('cache-control'),'private, no-store');
+ assert.equal(second.response.headers.get('vary'),'Cookie, Authorization');
+});
+test('new product page rejects stale, unauthorized, inactive, malformed or ambiguous business links without fallback',async()=>{
+ for(const [search,status] of [['?business='+userId,403],['?business='+inactiveBusiness,403],['?business='+viewerBusiness,403],['?business=',400],['?business=malformed',400],['?business='+businessId+'&business='+secondBusiness,400]]){
+  const r=await renderDraftSelection(search);assert.equal(r.response.status,status);assert.equal(r.state.selectionRejected,true);assert.equal(r.state.selectedBusiness,null);assert.equal(r.taxonomyReads,0);
+ }
+});
+test('new product page preserves a valid signed-out deep link, handles one eligible business, and fails closed when access or taxonomy is unavailable',async()=>{
+ const signedOut=await renderDraftSelection('?business='+secondBusiness,{signedOut:true});assert.equal(signedOut.state.status,302);assert.equal(new URL(signedOut.state.url,'https://vetit.invalid').searchParams.get('next'),'/seller/products/new?business='+secondBusiness);
+ const one=await renderDraftSelection('',{memberships:[draftMemberships[0]]});assert.equal(one.state.selectedBusiness.id,businessId);assert.equal(one.taxonomyReads,1);
+ const none=await renderDraftSelection('',{memberships:[]});assert.equal(none.response.status,403);assert.equal(none.taxonomyReads,0);
+ for(const options of [{fail:true},{configured:false},{taxonomyError:true}]){const r=await renderDraftSelection('?business='+businessId,options);assert.equal(r.response.status,503);}
+});
