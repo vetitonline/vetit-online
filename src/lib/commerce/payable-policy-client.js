@@ -23,8 +23,10 @@ export async function requestPayablePolicy(command,{enabled=false,baseUrl,testAp
  }catch{throw error(503,'unavailable');}
 }
 /** Caller must dispose/clear on account, hold, cart or destination changes and backgrounding. */
-export function createPayablePolicyConsent({enabled=false,holdAttempt,expectedUserId,baseUrl,testApiOrigin,getIdentity,render,read=requestPayablePolicy,timeoutMs=10000}={}){
+export function createPayablePolicyConsent({enabled=false,holdAttempt,expectedUserId,baseUrl,testApiOrigin,getIdentity,render,read=requestPayablePolicy,timeoutMs=10000,expectedManifestDigest,expectedExpiresAtMs}={}){
  if(!uuid(holdAttempt)||!uuid(expectedUserId)||typeof getIdentity!=='function'||typeof render!=='function'||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw Error('Invalid payable review context');
+ const prepared=expectedManifestDigest!==undefined||expectedExpiresAtMs!==undefined;
+ if(prepared&&(!/^[a-f0-9]{64}$/.test(expectedManifestDigest??'')||!Number.isSafeInteger(expectedExpiresAtMs)||expectedExpiresAtMs<=0))throw Error('Invalid prepared checkout proof');
  if(enabled)resolveMobileApiBase(baseUrl,testApiOrigin);
  let view=null,phase='idle',epoch=0,active=null,expiryTimer,disposed=false;
  function publish(next,nextView=null){clearTimeout(expiryTimer);phase=next;view=nextView?Object.freeze({...nextView,lines:Object.freeze(nextView.lines.map(l=>Object.freeze({...l})))}):null;
@@ -35,6 +37,7 @@ export function createPayablePolicyConsent({enabled=false,holdAttempt,expectedUs
  async function execute(action){
   if(disposed||active)return;
   if(!enabled){publish('disabled');return;}
+  if(prepared&&Date.now()>=expectedExpiresAtMs){clear('expired');return;}
   const prior=view;
   if(action==='accept'&&(phase!=='review_required'||!prior||Date.now()>=prior.expiresAtMs)){if(phase==='review_required')clear('expired');return;}
   const command=action==='review'?{action,holdAttempt}:{action,holdAttempt,accepted:true,checkoutDigest:prior.checkoutDigest,manifestDigest:prior.manifestDigest};
@@ -45,7 +48,7 @@ export function createPayablePolicyConsent({enabled=false,holdAttempt,expectedUs
   try{
    const result=await Promise.race([(async()=>{const identity=await verify();if(action==='accept'&&Date.now()>=prior.expiresAtMs)throw error(409,'review_changed');
     const v=payablePolicyReview(await read(command,{enabled:true,baseUrl,testApiOrigin,expectedUserId,accessToken:identity.accessToken,signal:controller.signal}),holdAttempt);guard();
-    await verify();guard();if(action==='accept'&&(v.state!=='already_accepted'||proof(v)!==proof(prior)))throw error(503,'unavailable');return v;
+    await verify();guard();if(prepared&&(v.manifestDigest!==expectedManifestDigest||v.expiresAtMs!==expectedExpiresAtMs||Date.now()>=expectedExpiresAtMs))throw error(409,'review_changed');if(action==='accept'&&(v.state!=='already_accepted'||proof(v)!==proof(prior)))throw error(503,'unavailable');return v;
    })(),new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(error(0,'unavailable'));},timeoutMs);})]);
    guard();publish(result.state,result);
   }catch(e){if(!disposed&&epoch===version)publish(e?.status===401?'signin':conflict(e?.state)?e.state:action==='accept'?'uncertain':'unavailable');}

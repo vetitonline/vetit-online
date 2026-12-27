@@ -15,7 +15,7 @@ export function NativePayablePolicyPanel({session,context,language='en'}:{sessio
   if(!key||!context||owner!==context.expectedUserId){setSaved({session,key,state:blankPayablePolicyPanel});return;}
   let active=true;const publish=(state:PayablePolicyStatus)=>{if(active)setSaved({session,key,state});};
   let controller:ReturnType<typeof createPayablePolicyConsent>;
-  try{controller=createPayablePolicyConsent({...context,getIdentity:async()=>{if(session.snapshot()?.userId!==context.expectedUserId)throw Object.assign(Error('Account changed'),{status:401});return session.getSession();},render:publish});}catch{publish({...blankPayablePolicyPanel,phase:'disabled'});return;}
+  try{controller=createPayablePolicyConsent({...context,...(context.expiresAtMs!==undefined?{expectedManifestDigest:context.contextRevision,expectedExpiresAtMs:context.expiresAtMs}:{}),getIdentity:async()=>{if(session.snapshot()?.userId!==context.expectedUserId)throw Object.assign(Error('Account changed'),{status:401});return session.getSession();},render:publish});}catch{publish({...blankPayablePolicyPanel,phase:'disabled'});return;}
   host.current={key,session,controller};publish(blankPayablePolicyPanel);
   const unsubscribe=session.subscribe(identity=>{if(identity?.userId!==context.expectedUserId)controller.clear();});
   const lifecycle=AppState.addEventListener('change',state=>{foreground.current=state==='active';if(!foreground.current)controller.clear();});

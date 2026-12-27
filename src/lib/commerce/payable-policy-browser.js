@@ -22,7 +22,7 @@ export function mountPayablePolicyPanel({root,window,document,getIdentity,subscr
   if(disposed)return;const next=payablePolicyContextKey(context);if(next===key&&controller)return;
   clear();if(!next||document.hidden)return;
   current={...context};key=next;const version=generation;
-  try{controller=createConsent({...current,getIdentity:async signal=>{const auth=await getIdentity(signal);if(version!==generation||auth?.userId!==current?.expectedUserId)throw Object.assign(Error('Account or checkout changed'),{status:401});return auth;},render:state=>{if(version===generation)render(state);}});render(blankPayablePolicyPanel);}catch{clear();}
+  try{controller=createConsent({...current,...(current.expiresAtMs!==undefined?{expectedManifestDigest:current.contextRevision,expectedExpiresAtMs:current.expiresAtMs}:{}),getIdentity:async signal=>{const auth=await getIdentity(signal);if(version!==generation||auth?.userId!==current?.expectedUserId)throw Object.assign(Error('Account or checkout changed'),{status:401});return auth;},render:state=>{if(version===generation)render(state);}});render(blankPayablePolicyPanel);}catch{clear();}
  }
  const onIdentity=identity=>{if(current&&identity?.userId!==current.expectedUserId)clear();};
  const unsubscribe=subscribeIdentity(onIdentity);
