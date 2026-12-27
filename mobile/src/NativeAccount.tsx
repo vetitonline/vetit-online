@@ -26,6 +26,7 @@ import {NativeAppointmentNotifications} from './NativeAppointmentNotifications';
 import {NativeSellerCatalogue} from './NativeSellerCatalogue';
 import {NativeSellerOnboarding} from './NativeSellerOnboarding';
 import {NativeProviderSetup} from './NativeProviderSetup';
+import {nativeDirectoryClaimsEnabled} from './directory-claim.js';
 import {NativeProviderActivation} from './NativeProviderActivation';
 import {NativeProviderServices} from './NativeProviderServices';
 import {NativeStockHealth} from './NativeStockHealth';
@@ -183,7 +184,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
         <NativeSellerCatalogue key={identity?.userId} {...nativeProps} webOrigin={webOrigin} nativeOnboarding refreshToken={sellerRefresh} />
       </View>}
     {visibleScreen === 'provider' && <>
-      {nativeProps ? <><NativeProviderSetup key={'provider:'+identity?.userId} {...nativeProps} onSeller={()=>onNavigate('seller')} /><NativeProviderActivation key={'activation:'+identity?.userId} {...nativeProps} /><NativeProviderServices key={'services:'+identity?.userId} {...nativeProps} onPhotos={listingId=>openWeb('/seller/service-photos?listing='+encodeURIComponent(listingId))} /><NativeAppointments {...nativeProps} audience="provider" /></> : native && signInRow()}
+      {nativeProps ? <><NativeProviderSetup key={'provider:'+identity?.userId} {...nativeProps} directoryClaims={nativeDirectoryClaimsEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_DIRECTORY_CLAIMS,testBuildRevision)} onSeller={()=>onNavigate('seller')} /><NativeProviderActivation key={'activation:'+identity?.userId} {...nativeProps} /><NativeProviderServices key={'services:'+identity?.userId} {...nativeProps} onPhotos={listingId=>openWeb('/seller/service-photos?listing='+encodeURIComponent(listingId))} /><NativeAppointments {...nativeProps} audience="provider" /></> : native && signInRow()}
       {!nativeProps && openRow(hi?'सेवा प्रदाता पंजीकरण ऑनलाइन':'Set up service provider online','/seller/provider')}
       {openRow(hi ? 'सेवा प्रदाता का समय ऑनलाइन' : 'Open provider scheduling online', '/appointments#appointment-provider')}
     </>}

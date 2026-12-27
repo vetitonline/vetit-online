@@ -1,12 +1,13 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {AppState,Pressable,Text,TextInput,View} from 'react-native';
+import {NativeDirectoryClaim} from './NativeDirectoryClaim';
 import {createNativeProviderSetup,type ProviderSetupView} from './provider-setup.js';
 import {providerTypes,providerTypeLabels,type ProviderSetupForm} from '../../src/lib/seller/provider-setup.js';
 import type {NativeModerationSession} from './moderation-session.js';
 const blank=():ProviderSetupForm=>({businessId:'',providerType:'veterinary_clinic',biography:'',addressLine1:'',locality:'',city:'',stateRegion:'',postalCode:'',latitude:'',longitude:''});
 const idle:ProviderSetupView={phase:'idle',data:null,review:null,receipt:null,message:null};
 const hindiTypes={veterinary_clinic:'पशु चिकित्सा क्लिनिक',veterinarian:'पशु चिकित्सक',groomer:'ग्रूमिंग',daycare:'डेकेयर',boarding:'बोर्डिंग',trainer:'प्रशिक्षण',walker:'कुत्ते टहलाना',pet_sitter:'पालतू देखभाल',transport:'पशु परिवहन',livestock_provider:'पशुधन सेवाएँ',other:'अन्य सेवा'};
-export function NativeProviderSetup({session,apiBaseUrl,testApiOrigin,language='en',onSeller}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string;onSeller:()=>void}){
+export function NativeProviderSetup({session,apiBaseUrl,testApiOrigin,language='en',onSeller,directoryClaims=false}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string;onSeller:()=>void;directoryClaims?:boolean}){
  const hi=language==='hi',t=(en:string,h:string)=>hi?h:en,labels=hi?hindiTypes:providerTypeLabels;
  const source=apiBaseUrl+'|'+testApiOrigin,actor=session.snapshot()?.userId??null;
  const [stored,setStored]=useState({session,source,actor,value:idle}),[form,setForm]=useState(blank);
@@ -54,6 +55,7 @@ export function NativeProviderSetup({session,apiBaseUrl,testApiOrigin,language='
    {state.message&&<Text accessibilityRole="alert">{state.message}</Text>}
    {button(t('Review provider setup','पंजीकरण की समीक्षा करें'),()=>host.current?.prepare({...form,businessId:ready.business.id}))}
   </>}
+  {directoryClaims&&actor&&ready?.business&&<NativeDirectoryClaim key={actor+':'+ready.business.id} session={session} actorId={actor} businessId={ready.business.id} businessName={ready.business.displayName} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} language={language}/>}
   {state.phase==='review'&&state.review&&<View style={{gap:8}}>
    <Text accessibilityRole="header">{t('Check provider details','प्रदाता विवरण जाँचें')}</Text>
    <Text>{labels[state.review.providerType]}</Text><Text>{state.review.biography}</Text>

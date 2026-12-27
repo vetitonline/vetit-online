@@ -241,6 +241,9 @@ on:
       - 'src/pages/api/seller/provider-setup.ts'
       - 'src/pages/seller/provider.astro'
       - 'mobile/src/NativeProviderSetup.tsx'
+      - 'mobile/src/NativeDirectoryClaim.tsx'
+      - 'mobile/src/directory-claim.*'
+      - 'tests/native-directory-claim.test.mjs'
       - 'mobile/src/provider-setup.*'
       - 'tests/native-provider-setup.test.mjs'
       - 'tests/provider-setup.postgres.test.mjs'
@@ -448,7 +451,7 @@ jobs:
       - name: Native seller onboarding and catalogue regression
         run: node --test tests/seller-onboarding-native.test.mjs tests/seller-business-route.test.mjs tests/seller-validation.test.mjs tests/native-seller-handoff.test.mjs tests/native-seller-catalogue.test.mjs
       - name: Provider setup contract, API and native component regression
-        run: node --test tests/native-provider-setup.test.mjs tests/native-provider-services.test.mjs tests/provider-service-photos.test.mjs tests/provider-activation.test.mjs tests/provider-availability.test.mjs tests/provider-batch-ui.test.mjs tests/native-provider-appointments.test.mjs tests/native-appointments.test.mjs
+        run: node --test tests/native-directory-claim.test.mjs tests/native-provider-setup.test.mjs tests/native-provider-services.test.mjs tests/provider-service-photos.test.mjs tests/provider-activation.test.mjs tests/provider-availability.test.mjs tests/provider-batch-ui.test.mjs tests/native-provider-appointments.test.mjs tests/native-appointments.test.mjs
       - name: Seller verification and reviewer regression
         run: node --test tests/native-seller-review.test.mjs tests/moderation-api.test.mjs tests/moderation-mobile.test.mjs tests/moderation-panel.test.mjs tests/moderation-session-workspace.test.mjs tests/native-moderation-session.test.mjs tests/native-moderation-queue.test.mjs tests/native-component-compatibility.test.mjs tests/secure-native-auth.test.mjs
       - name: Native order component regression
