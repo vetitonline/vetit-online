@@ -1,0 +1,51 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {randomUUID} from 'node:crypto';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {directoryIntakeEnabled} from '../../lib/services/directory-intake.server.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=directoryIntakeEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_INTAKE);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+if(enabled&&auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
+const allowed=enabled&&auth.state==='authenticated'&&auth.user.app_metadata?.vetit_admin===true;
+if(!enabled)Astro.response.status=404;
+else if(auth.state==='unavailable')Astro.response.status=503;
+else if(!allowed)Astro.response.status=403;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Private service directory intake | Vetit Admin</title></head>
+<body><div class="page-shell"><SiteHeader adminMode/><main class="seller-page">
+<section class="seller-panel"><h1>Private service directory intake</h1><p><a href="/admin">Back to administration</a></p>
+{allowed&&auth.state==='authenticated'?<div data-directory-intake data-actor={auth.user.id}>
+<p>Test staff workspace only. Import a single reviewed research candidate, not a public provider listing. No contact, booking, verification, fees or publication will be activated.</p>
+<fieldset class="seller-form" data-directory-fields>
+<legend>Original research and completed review</legend>
+<label>Prepared batch JSON <input type="file" accept=".json,application/json" data-directory-batch /></label>
+<label>Completed review JSON (not the receipt) <input type="file" accept=".json,application/json" data-directory-review /></label>
+<label>Reviewed row number <input type="number" min="1" max="500" step="1" value="1" data-directory-row /></label>
+<label>Request reference <input type="text" value={randomUUID()} maxlength="36" autocomplete="off" spellcheck="false" data-directory-id /></label>
+<p>Retain the request reference and original files securely before confirming. For an unclear previous attempt, use that exact reference, row and files with the same administrator account. Maximum combined request size: 512 KiB.</p>
+</fieldset>
+<button type="button" class="button button-secondary" data-directory-preview>Preview selected row</button>
+<section class="seller-panel" data-directory-confirmation hidden>
+<h2>Review private intake</h2>
+<p>Request reference: <strong data-directory-reference></strong></p>
+<p data-directory-details style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
+<p data-directory-note style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
+<label><input type="checkbox" data-directory-check /> I reviewed the source rights, public business contact, details, location and duplicate decision and retained the exact request reference. This is private intake only.</label>
+<p><button type="button" class="button button-primary" data-directory-confirm disabled>Confirm private intake</button> <button type="button" class="button button-secondary" data-directory-cancel>Cancel preview</button></p>
+</section>
+<p role="status" aria-live="polite" data-directory-status></p>
+<a href="/admin/service-directory-intake" data-directory-new hidden>Prepare another independent intake</a>
+<noscript><p>JavaScript is required for the local-only file preview and explicit confirmation. No files are submitted without it.</p></noscript>
+</div>:<p role="alert">Private intake is unavailable or access has not been granted.</p>}
+</section></main></div>
+<script>
+import {bindDirectoryIntakePanel} from '../../lib/services/directory-intake-browser.js';
+document.querySelectorAll<HTMLElement>('[data-directory-intake]').forEach(panel=>bindDirectoryIntakePanel(panel));
+window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
+</script></body></html>
