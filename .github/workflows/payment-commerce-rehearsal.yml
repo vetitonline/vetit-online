@@ -121,6 +121,9 @@ on:
       - 'docs/offline/authoritative-reservations.sql'
       - 'src/lib/payments/**'
       - 'src/lib/commerce/payable-checkout.server.js'
+      - 'src/lib/commerce/payable-charge-authority.server.js'
+      - 'docs/offline/payment-charge-authority.sql'
+      - 'tests/payable-charge-authority.test.mjs'
       - 'src/lib/buyer/address-edit.js'
       - 'src/lib/buyer/validation.js'
       - 'tests/payment-inbox-durability.test.mjs'
@@ -382,7 +385,7 @@ jobs:
           package-manager-cache: false
       - name: Offline regression and fixture checks
         run: |
-          node --test tests/payment-inbox-durability.test.mjs tests/payment-aware-expiry.test.mjs tests/unconfirmed-order-recovery.test.mjs tests/expired-capture-recovery.test.mjs tests/refunded-hold-resolution.test.mjs tests/payable-checkout.test.mjs tests/razorpay-payment-foundation.test.mjs tests/buyer-order-history.test.mjs tests/catalogue-assistant.test.mjs tests/global-locales.test.mjs
+          node --test tests/payment-inbox-durability.test.mjs tests/payment-aware-expiry.test.mjs tests/unconfirmed-order-recovery.test.mjs tests/expired-capture-recovery.test.mjs tests/refunded-hold-resolution.test.mjs tests/payable-checkout.test.mjs tests/payable-charge-authority.test.mjs tests/razorpay-payment-foundation.test.mjs tests/buyer-order-history.test.mjs tests/catalogue-assistant.test.mjs tests/global-locales.test.mjs
           node --test tests/seller-operations.test.mjs tests/seller-operations-native.test.mjs tests/seller-fulfilment-actions.test.mjs
           node --test tests/appointment-payment-inbox.test.mjs tests/appointment-refund.test.mjs tests/appointment-capture.test.mjs tests/appointment-finance.test.mjs tests/appointment-notifications.test.mjs tests/customer-appointments.test.mjs tests/appointment-client.test.mjs tests/appointment-slots.test.mjs tests/service-booking.test.mjs
           node --test tests/service-discovery.test.mjs tests/service-client.test.mjs tests/service-search.test.mjs

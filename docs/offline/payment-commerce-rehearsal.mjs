@@ -17,14 +17,14 @@ import {createPaidTestOrder} from '../../src/lib/payments/paid-test-order.server
 import {createTestRefundLedger} from '../../src/lib/payments/test-refund-ledger.server.js';
 import {createTestCancellation} from '../../src/lib/payments/test-cancellation.server.js';
 import {createTestProductReturn} from '../../src/lib/payments/test-product-return.server.js';
-import {preparePayableChargeRequest} from '../../src/lib/commerce/payable-checkout.server.js';
+import {createTestPayableChargeAuthority} from '../../src/lib/commerce/payable-charge-authority.server.js';
 import {createTestPayablePolicyHandler} from '../../src/lib/payments/payable-policy-api.server.js';
 import {TEST_SUPABASE_ORIGIN} from '../../src/lib/supabase/test-endpoints.js';
 import {createLockedReturnPolicyRegistryReader} from '../../src/lib/payments/return-policy-registry-reader.server.js';
 import {readReview,readCatalogue,createLockedCheckout} from './payment-commerce-readers.mjs';
 
 const names=['payment-commerce-baseline.sql','authoritative-inventory.sql','authoritative-reservations.sql','payment-event-inbox.sql',
- 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-aware-expiry.sql','payment-return-policy-acceptance.sql','payment-order-observation.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-recovery-capture.sql','payment-recovery-resolution.sql','payment-notification-auth-baseline.sql','payment-return-policy-registry-baseline.sql','../../supabase/test-project/product-return-policies.proposal.sql','../../supabase/test-project/product-return-policy-releases.proposal.sql','../../supabase/test-project/customer-payment-notifications.proposal.sql'];
+ 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-aware-expiry.sql','payment-return-policy-acceptance.sql','payment-charge-authority.sql','payment-order-observation.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-recovery-capture.sql','payment-recovery-resolution.sql','payment-notification-auth-baseline.sql','payment-return-policy-registry-baseline.sql','../../supabase/test-project/product-return-policies.proposal.sql','../../supabase/test-project/product-return-policy-releases.proposal.sql','../../supabase/test-project/customer-payment-notifications.proposal.sql'];
 const sql=names.map(name=>readFileSync(new URL(name,import.meta.url),'utf8'));
 for(const [i,name] of names.entries()){
  if(name.startsWith('payment-')||name.endsWith('customer-payment-notifications.proposal.sql'))assert.ok(sql[i].indexOf("current_database() <> 'vetit_payment_inbox_scratch'")>=0);
@@ -45,6 +45,10 @@ async function run(){
  const accountId='acc_CombinedTest',scope={provider:'razorpay',environment:'test',accountId};
  const secret=Buffer.alloc(32,7),webhookSecret='synthetic-combined-webhook-secret';
  const cfg={enabled:true,databaseMode:'disposable-test',environment:'test',accountId,pool};
+ // Only synthetic rates in this rehearsal. A real approved calculator must be configured separately.
+ let chargeCalls=0;const chargeAuthority=createTestPayableChargeAuthority({...cfg,secret,calculate:async request=>{chargeCalls++;assert.equal(request.buyerId,undefined);assert.equal(request.holdAttempt,undefined);assert.doesNotMatch(JSON.stringify(request),/Synthetic Buyer|Synthetic Test Street/);
+  return {state:'charges_reviewed',environment:'test',marketCode:'IN',currency:'INR',requestDigest:request.requestDigest,quoteId:'Synthetic-'+request.requestDigest,policyVersion:'synthetic-v1',expiresAtMs:request.holdExpiresAtMs-1000,
+   delivery:request.sellerIds.map(sellerId=>({sellerId,serviceable:true,amountBasis:'all_in',amountMinor:4000})),tax:request.lines.map(l=>({inventoryId:l.inventoryId,treatment:'additional',additionalTaxMinor:1000}))};}});
  const payments=new Map(),refunds=new Map(),providerOrders=new Map();
  const lookup={orderByReceipt:async receipt=>providerOrders.get(receipt)??{state:'not_observed'},payment:async id=>payments.get(id),refund:async(paymentId,id)=>{const r=refunds.get(id);assert.equal(r?.paymentId,paymentId);return r;}};
  const inbox=createPostgresTestPaymentInbox(cfg);
@@ -134,15 +138,21 @@ async function run(){
   let h=await row('select vetit_stock.reserve_authoritative($1,$2,$3) as expires_at',[holdAttempt,buyerId,JSON.stringify(acceptedQuote)]);
   if(expirySeconds!==null)h=await row("update vetit_stock.authoritative_holds set expires_at=clock_timestamp()+($2::int*interval '1 second') where attempt=$1 returning expires_at",[holdAttempt,expirySeconds]);
   if(mode==='unpaid')return{buyerId,providerOrderId,paymentId,sku,sellerId,holdAttempt,expiresAtMs:h.expires_at.getTime()};
-  const expiresAtMs=h.expires_at.getTime(),nowMs=Date.now();
-  const input={environment:'test',secret,buyerId,nowMs,hold:{attempt:holdAttempt,buyer:buyerId,acceptedQuote,expiresAtMs,releasedAt:null,consumedOrderId:null},
-   selection:{id:addressId,revision},address:{id:addressId,ownerId:buyerId,updatedAt:revision,countryCode:'IN',recipientName:'Synthetic Buyer',
-    addressLine1:'Synthetic Test Street',city:'Chennai',stateRegion:'Tamil Nadu',postalCode:'600001'}};
-  const request=preparePayableChargeRequest(input);
-  const charges={state:'charges_reviewed',environment:'test',marketCode:'IN',currency:'INR',requestDigest:request.requestDigest,quoteId:'Synthetic'+suffix,
-   policyVersion:'synthetic-v1',expiresAtMs:expiresAtMs-1000,delivery:[{sellerId,serviceable:true,amountBasis:'all_in',amountMinor:4000}],
-   tax:[{inventoryId:sku,treatment:'additional',additionalTaxMinor:1000}]};
-  await q('insert into vetit_stock.reviewed_checkouts values($1,$2,$3,$4,$5)',[holdAttempt,buyerId,addressId,revision,JSON.stringify(charges)]);
+  const expiresAtMs=h.expires_at.getTime(),chargeKey={holdAttempt,buyerId,selection:{id:addressId,revision}};
+  const beforeCalls=chargeCalls;
+  await assert.rejects(chargeAuthority.review({...chargeKey,buyerId:actor}));
+  assert.equal(chargeCalls,beforeCalls);
+  const pair=suffix==='Cancel'?await Promise.all([chargeAuthority.review(chargeKey),chargeAuthority.review(chargeKey)]):[await chargeAuthority.review(chargeKey)];
+  const payable=pair[0];assert.equal(payable.totalMinor,105000);assert.deepEqual(pair,pair.map(()=>payable));
+  const afterCalls=chargeCalls;assert.ok(afterCalls>=beforeCalls+1&&afterCalls<=beforeCalls+pair.length);
+  assert.deepEqual(await chargeAuthority.review(chargeKey),payable);assert.equal(chargeCalls,afterCalls);
+  assert.equal((await row('select count(*)::int n from vetit_stock.reviewed_checkouts where attempt=$1',[holdAttempt])).n,1);
+  if(suffix==='Cancel'){
+   await assert.rejects(q('update vetit_stock.reviewed_checkouts set charges=charges where attempt=$1',[holdAttempt]),/immutable/);
+   await assert.rejects(q('delete from vetit_stock.reviewed_checkouts where attempt=$1',[holdAttempt]),/immutable/);
+   await assert.rejects(chargeAuthority.review({...chargeKey,selection:{id:addressId,revision:'2026-12-22T10:00:00.123457Z'}}));
+   await assert.rejects(as('authenticated',buyerId,c=>c.query('select * from vetit_stock.reviewed_checkouts')),e=>e.code==='42501');
+  }
   if(mode==='no_intent'){
    await assert.rejects(binding.bind({holdAttempt,buyerId,providerOrder:{...scope,id:providerOrderId,status:'created',currency:'INR',amountMinor:105000,paidMinor:0,dueMinor:105000,attempts:0,receipt:testOrderReceipt(holdAttempt)}}),/Checkout binding unavailable/);
    await q('select vetit_stock.release_authoritative($1,$2)',[holdAttempt,buyerId]);
