@@ -1,0 +1,51 @@
+---
+import '../../styles.css';
+import SiteHeader from '../components/SiteHeader.astro';
+import {randomUUID} from 'node:crypto';
+import {authenticateApiRequest} from '../lib/supabase/api-auth';
+import {directoryCorrectionsEnabled} from '../lib/services/directory-corrections.server.js';
+import {correctionReasons} from '../lib/services/directory-corrections.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=directoryCorrectionsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_CORRECTIONS);
+const params=Astro.url.searchParams, directoryId=params.get('directoryId');
+const valid=params.size===0||(params.size===1&&directoryId!==null&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(directoryId));
+const auth=enabled&&valid&&!Astro.request.headers.has('authorization')?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+const returnPath='/service-directory-report'+(directoryId&&valid?'?directoryId='+directoryId:'');
+if(enabled&&valid&&auth.state==='unauthenticated')return Astro.redirect('/login?next='+encodeURIComponent(returnPath),302);
+const allowed=enabled&&valid&&auth.state==='authenticated'&&auth.user.app_metadata?.vetit_admin!==true;
+if(!enabled)Astro.response.status=404;
+else if(!valid)Astro.response.status=400;
+else if(Astro.request.headers.has('authorization'))Astro.response.status=403;
+else if(auth.state==='unavailable')Astro.response.status=503;
+else if(!allowed)Astro.response.status=403;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Report a directory contact | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader/><main class="seller-page"><section class="seller-panel">
+<h1>Directory contact correction or removal</h1><p><a href="/service-directory">Back to the local service directory</a></p>
+{allowed&&auth.state==='authenticated'?<div data-correction-panel data-mode="reporter" data-actor={auth.user.id} data-directory={directoryId??''}>
+{directoryId?<p>Report a wrong or outdated public business contact, or ask staff to remove it. You do not need to register as a seller or prove ownership to make a request. Do not submit anyone’s private details. Staff will review the request; sending it does not remove the contact automatically.</p>:<p>Enter the reference from your earlier request to check its private status. To submit a new report, first select a contact in the directory.</p>}
+<fieldset class="seller-form" data-correction-fields><legend>{directoryId?'Report details':'Request status'}</legend>
+{directoryId&&<p>Directory contact reference: <strong style="overflow-wrap:anywhere">{directoryId}</strong></p>}
+<label>Request reference<input data-field="requestId" value={directoryId?randomUUID():''} maxlength="36" autocomplete="off" spellcheck="false"/></label>
+{directoryId&&<>
+<label>What is needed?<select data-field="requestType"><option value="correct">Correct information</option><option value="remove">Remove the contact</option></select></label>
+<label>Reason<select data-field="reason"><option value="">Choose a reason</option>{correctionReasons.map(reason=><option value={reason}>{reason.replaceAll('-',' ')}</option>)}</select></label>
+<label><input type="checkbox" data-field="confirmed"/> I confirm this request is about the selected directory contact. I will retain the reference.</label>
+<p>Keep the request reference before confirming so you can check its status or safely reconcile an interrupted submission.</p>
+</>}
+</fieldset>
+<p><button type="button" class="button button-secondary" data-correction-read>Check request status</button> {directoryId&&<button type="button" class="button button-primary" data-correction-prepare>Review report</button>}</p>
+<pre data-correction-result style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<section data-correction-review hidden><h2>Confirm your private report</h2><pre data-correction-summary style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p>No contact will be withdrawn automatically.</p><button type="button" class="button button-primary" data-correction-confirm>Confirm private action</button> <button type="button" class="button button-secondary" data-correction-cancel>Cancel</button></section>
+<p role="status" aria-live="polite" data-correction-status></p><a href="/service-directory-report" data-correction-next hidden>Check another request</a>
+<noscript><p>JavaScript is required for private request confirmation.</p></noscript>
+</div>:<p role="alert">This request workspace is unavailable or access was not granted.</p>}
+</section></main></div><script>
+import {bindDirectoryCorrectionPanel} from '../lib/services/directory-corrections-browser.js';
+document.querySelectorAll<HTMLElement>('[data-correction-panel]').forEach(panel=>bindDirectoryCorrectionPanel(panel));
+window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
+</script></body></html>

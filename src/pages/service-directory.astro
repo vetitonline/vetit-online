@@ -1,6 +1,7 @@
 ---
 import '../../styles.css';
 import SiteHeader from '../components/SiteHeader.astro';
+import {directoryCorrectionsEnabled} from '../lib/services/directory-corrections.server.js';
 import {directoryPublicConfigured,invokeDirectoryContactSearch} from '../lib/services/directory-public-data';
 import {searchDirectoryContacts} from '../lib/services/directory-public.server.js';
 import {directoryStates,directoryCategories,directoryCategoryLabels,normalizeDirectoryContactQuery,directoryContactQueryString,type DirectoryContactQuery,type DirectoryContactPage} from '../lib/services/directory-public.js';
@@ -10,6 +11,7 @@ Astro.response.headers.set('Cache-Control','no-store');
 Astro.response.headers.set('Referrer-Policy','no-referrer');
 Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
 const enabled=directoryPublicConfigured();
+const corrections=directoryCorrectionsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_CORRECTIONS);
 let query:DirectoryContactQuery|null=null,page:DirectoryContactPage|null=null,problem='';
 if(!enabled)Astro.response.status=404;
 else if(Astro.url.searchParams.size){
@@ -22,6 +24,7 @@ const more=page?.hasMore&&query&&page.items.length?directoryContactQueryString({
 <body><div class="page-shell"><SiteHeader/><main class="service-marketplace">
 <div class="product-heading"><div><h1>Local service directory</h1><p>Find public business contacts for veterinary care, grooming, daycare and other animal services.</p><p><a href="/services">Find verified services and appointments instead</a></p></div></div>
 {enabled?<><p class="admin-notice">Directory contacts are not verified or bookable through Vetit Online. Contact the business directly to confirm services, qualifications, current prices and availability. For medical emergencies, seek appropriate veterinary care directly.</p>
+{corrections&&<p><a href="/service-directory-report">Check an existing correction request</a></p>}
 <form action="/service-directory" method="get" class="service-search" role="search">
 <label>State or union territory<select name="state" required><option value="">Select state</option>{directoryStates.map(state=><option value={state} selected={query?.state===state}>{state}</option>)}</select></label>
 <label>City<input name="city" value={query?.city??''} maxlength="100" required placeholder="e.g. Chennai"/></label>
@@ -37,6 +40,7 @@ const more=page?.hasMore&&query&&page.items.length?directoryContactQueryString({
 {entry.businessPhone&&<p><a class="button button-secondary" href={'tel:'+entry.businessPhone}>Call {entry.businessPhone}</a></p>}
 {entry.website&&<p><a class="button button-secondary" href={entry.website} target="_blank" rel="noopener noreferrer">Visit business website</a></p>}
 <p>Bookings and prices are not available through this directory entry.</p>
+{corrections&&<p><a href={'/service-directory-report?directoryId='+entry.directoryId}>Report incorrect details or request removal</a></p>}
 </article>)}</div>}
 {more&&<p><a class="button button-secondary" href={'/service-directory'+more}>Next contacts</a></p>}
 <p><a class="button button-primary" href={'/services?city='+encodeURIComponent(query.city)}>Search verified services in {query.city}</a></p>

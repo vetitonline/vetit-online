@@ -3,6 +3,7 @@ import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
 import {randomUUID} from 'node:crypto';
 import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {directoryCorrectionsEnabled} from '../../lib/services/directory-corrections.server.js';
 import {directoryReleaseEnabled} from '../../lib/services/directory-release.server.js';
 import {directoryWithdrawalReasons} from '../../lib/services/directory-release.js';
 export const prerender=false;
@@ -22,6 +23,7 @@ else if(!allowed)Astro.response.status=403;
 <body><div class="page-shell"><SiteHeader adminMode/><main class="seller-page"><section class="seller-panel">
 <h1>Contact directory release and removal</h1><p><a href="/admin/service-directory-intake">Private directory intake</a> · <a href="/admin">Administration</a></p>
 {allowed&&auth.state==='authenticated'?<>
+{directoryCorrectionsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_CORRECTIONS)&&<p><a href="/admin/service-directory-corrections">Review correction and removal requests</a></p>}
 <p>Test-only staff controls. Release only public business contact information with current source rights and a working correction/removal process. A different administrator must review the original intake. No provider is verified or bookable by this action.</p>
 <section class="seller-panel" data-release-panel data-action="release" data-actor={auth.user.id}>
 <h2>Review contact for release</h2>
