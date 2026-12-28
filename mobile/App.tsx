@@ -27,6 +27,7 @@ import {NativeSavedCart} from './src/NativeSavedCart';
 import {NativeServiceBooking} from './src/NativeServiceBooking';
 import {NativeProviderProfile} from './src/NativeProviderProfile';
 import {NativeServiceDirectory} from './src/NativeServiceDirectory';
+import {nativeDirectoryInterestEnabled} from './src/directory-interest.js';
 import {nativeDirectoryCorrectionsEnabled} from './src/directory-correction.js';
 import {nativeDirectoryPublicEnabled} from './src/directory-discovery.js';
 import {ProductPhoto} from './src/ProductPhoto';
@@ -68,6 +69,7 @@ const TEST_BUILD_REVISION = process.env.EXPO_PUBLIC_VETIT_TEST_BUILD === '1'
   : undefined;
 const DIRECTORY_PUBLIC=nativeDirectoryPublicEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_DIRECTORY_PUBLIC,TEST_BUILD_REVISION);
 const DIRECTORY_CORRECTIONS=nativeDirectoryCorrectionsEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_DIRECTORY_CORRECTIONS,TEST_BUILD_REVISION);
+const DIRECTORY_INTEREST=nativeDirectoryInterestEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_DIRECTORY_INTEREST,TEST_BUILD_REVISION);
 const LEGAL_PREVIEW=nativeLegalPreviewEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_LEGAL_PREVIEW,TEST_BUILD_REVISION);
 const ORDER_NOTIFICATIONS=nativeOrderNotificationsEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_ORDER_NOTIFICATIONS,TEST_BUILD_REVISION);
 const PAYMENT_NOTIFICATIONS=nativePaymentNotificationsEnabled(process.env.EXPO_PUBLIC_VETIT_TEST_SUPABASE_URL,process.env.EXPO_PUBLIC_VETIT_TEST_PAYMENT_NOTIFICATIONS,TEST_BUILD_REVISION);
@@ -478,7 +480,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const serviceFiltered=!!(serviceCategory||Object.values(appliedServiceLocation).some(value=>value.trim()));
   const serviceEmpty=serviceEmptyNotice({truncated:serviceResults.data?.truncated,filtered:serviceFiltered,nearby:serviceResults.nearby});
   const clearServiceFilters=()=>{Keyboard.dismiss();setServiceCity('');setServiceLocality('');setServicePostalCode('');setServiceCategory('');setAppliedServiceLocation({city:'',locality:'',postalCode:''});setBookingService(null);setAvailability({});};
-  const renderServices = () => DIRECTORY_PUBLIC&&showDirectory?<NativeServiceDirectory apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language} correctionSession={DIRECTORY_CORRECTIONS?nativeModeration?.session:undefined} onSignIn={()=>{setShowDirectory(false);setAccountScreen('profile');setTab('account');}} onClose={()=>setShowDirectory(false)} onVerified={city=>{setServiceCity(city);setServiceLocality('');setServicePostalCode('');setServiceCategory('');setAppliedServiceLocation({city,locality:'',postalCode:''});setBookingService(null);setProviderDetail(null);setAvailability({});setShowDirectory(false);}}/>:providerDetail?<NativeProviderProfile key={providerDetail} reviews={REVIEWS} businessId={providerDetail} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language}
+  const renderServices = () => DIRECTORY_PUBLIC&&showDirectory?<NativeServiceDirectory apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language} correctionSession={DIRECTORY_CORRECTIONS?nativeModeration?.session:undefined} interestSession={DIRECTORY_INTEREST?nativeModeration?.session:undefined} onSeller={()=>{setShowDirectory(false);setAccountScreen('seller');setTab('account');}} onSignIn={()=>{setShowDirectory(false);setAccountScreen('profile');setTab('account');}} onClose={()=>setShowDirectory(false)} onVerified={city=>{setServiceCity(city);setServiceLocality('');setServicePostalCode('');setServiceCategory('');setAppliedServiceLocation({city,locality:'',postalCode:''});setBookingService(null);setProviderDetail(null);setAvailability({});setShowDirectory(false);}}/>:providerDetail?<NativeProviderProfile key={providerDetail} reviews={REVIEWS} businessId={providerDetail} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} language={language}
     onFavourite={FAVOURITES?()=>{setFavouriteTarget({kind:'provider',targetId:providerDetail});setProviderDetail(null);setAccountScreen('favourites');setTab('account');}:undefined} onClose={()=>setProviderDetail(null)} renderBooking={nativeModeration?(id,close)=><NativeServiceBooking key={id} session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} serviceListingId={id} language={language}
       onSignIn={()=>{setProviderDetail(null);setAccountScreen('profile');setTab('account');}} onManage={()=>{setProviderDetail(null);setAccountScreen('appointments');setTab('account');}} onClose={close}/>:undefined}/>:<>
     <Text style={styles.pageTitle}>Pet & vet services</Text>
