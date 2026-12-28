@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {AppState,Pressable,Text,TextInput,View} from 'react-native';
+import {NativeProviderSetupCorrection} from './NativeProviderSetupCorrection';
 import {NativeDirectoryClaim} from './NativeDirectoryClaim';
 import {createNativeProviderSetup,type ProviderSetupView} from './provider-setup.js';
 import {providerTypes,providerTypeLabels,type ProviderSetupForm} from '../../src/lib/seller/provider-setup.js';
@@ -7,16 +8,17 @@ import type {NativeModerationSession} from './moderation-session.js';
 const blank=():ProviderSetupForm=>({businessId:'',providerType:'veterinary_clinic',biography:'',addressLine1:'',locality:'',city:'',stateRegion:'',postalCode:'',latitude:'',longitude:''});
 const idle:ProviderSetupView={phase:'idle',data:null,review:null,receipt:null,message:null};
 const hindiTypes={veterinary_clinic:'पशु चिकित्सा क्लिनिक',veterinarian:'पशु चिकित्सक',groomer:'ग्रूमिंग',daycare:'डेकेयर',boarding:'बोर्डिंग',trainer:'प्रशिक्षण',walker:'कुत्ते टहलाना',pet_sitter:'पालतू देखभाल',transport:'पशु परिवहन',livestock_provider:'पशुधन सेवाएँ',other:'अन्य सेवा'};
-export function NativeProviderSetup({session,apiBaseUrl,testApiOrigin,language='en',onSeller,directoryClaims=false}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string;onSeller:()=>void;directoryClaims?:boolean}){
+export function NativeProviderSetup({session,apiBaseUrl,testApiOrigin,language='en',onSeller,directoryClaims=false,setupCorrections=false}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;language?:string;onSeller:()=>void;directoryClaims?:boolean;setupCorrections?:boolean}){
  const hi=language==='hi',t=(en:string,h:string)=>hi?h:en,labels=hi?hindiTypes:providerTypeLabels;
  const source=apiBaseUrl+'|'+testApiOrigin,actor=session.snapshot()?.userId??null;
  const [stored,setStored]=useState({session,source,actor,value:idle}),[form,setForm]=useState(blank);
+ const [opened,setOpened]=useState<{actor:string;businessId:string;locationId:string}|null>(null);
  const state=stored.session===session&&stored.source===source&&stored.actor===actor?stored.value:idle;
  const host=useRef<ReturnType<typeof createNativeProviderSetup>|null>(null);
  useEffect(()=>{
-  let active=true;setForm(blank());
+  let active=true;setForm(blank());setOpened(null);
   const controller=createNativeProviderSetup({session,apiBaseUrl,testApiOrigin,render:value=>{
-   if(!active)return;setStored({session,source,actor:session.snapshot()?.userId??null,value});
+   if(!active)return;if(value.phase!=='ready'||value.data?.state!=='existing')setOpened(null);setStored({session,source,actor:session.snapshot()?.userId??null,value});
    if(['idle','signin','paused'].includes(value.phase)||value.data?.state==='existing')setForm(blank());
   }});
   host.current=controller;void controller.load();
@@ -26,6 +28,8 @@ export function NativeProviderSetup({session,apiBaseUrl,testApiOrigin,language='
  const button=(label:string,run:()=>void)=><Pressable accessibilityRole="button" onPress={run} style={{minHeight:48,justifyContent:'center'}}><Text style={{color:'#673ab7'}}>{label}</Text></Pressable>;
  const field=(key:Exclude<keyof ProviderSetupForm,'businessId'|'providerType'>,label:string,maxLength:number,keyboardType:'default'|'number-pad'|'numbers-and-punctuation'='default')=><View><Text>{label}</Text><TextInput accessibilityLabel={label} value={form[key]} maxLength={maxLength} keyboardType={keyboardType} multiline={key==='biography'} onChangeText={value=>setForm(s=>({...s,[key]:value}))} style={{padding:8,minHeight:48,borderWidth:1,borderColor:'#ddd',borderRadius:8}}/></View>;
  const ready=state.phase==='ready'?state.data:null;
+ const correctionTarget=setupCorrections&&ready?.state==='existing'&&ready.profile.publishedStatus==='draft'&&ready.profile.credentialStatus==='pending'&&['pending','rejected'].includes(ready.business.verificationStatus)&&ready.locations.length===1&&ready.locations[0].isActive&&!ready.locations[0].isPublic?{businessId:ready.business.id,locationId:ready.locations[0].id}:null;
+ if(actor&&correctionTarget&&opened?.actor===actor&&opened.businessId===correctionTarget.businessId&&opened.locationId===correctionTarget.locationId)return <NativeProviderSetupCorrection key={actor+':'+correctionTarget.businessId+':'+correctionTarget.locationId} session={session} actorId={actor} target={correctionTarget} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} language={language} onClose={()=>{setOpened(null);void host.current?.load();}}/>;
  return <View style={{gap:10}}>
   <Text accessibilityRole="header">{t('Service provider setup','सेवा प्रदाता पंजीकरण')}</Text>
   {['idle','loading'].includes(state.phase)&&<Text accessibilityLiveRegion="polite">{t('Checking provider profile…','प्रोफ़ाइल जाँच रहे हैं…')}</Text>}
@@ -41,6 +45,7 @@ export function NativeProviderSetup({session,apiBaseUrl,testApiOrigin,language='
    <Text>{t('Profile status','प्रोफ़ाइल स्थिति')}: {ready.profile.publishedStatus} · {t('Credentials','प्रमाणपत्र')}: {ready.profile.credentialStatus}</Text>
    {ready.locations.map(location=><View key={location.id}><Text>{[location.locality,location.city,location.stateRegion,location.postalCode].filter(Boolean).join(', ')||t('Location details unavailable','स्थान विवरण उपलब्ध नहीं')}</Text><Text>{location.isActive?(location.isPublic?t('Public location','सार्वजनिक स्थान'):t('Private location','निजी स्थान')):t('Inactive location','निष्क्रिय स्थान')}</Text></View>)}
    {state.receipt&&<Text accessibilityLiveRegion="polite">{t('Private provider profile and location confirmed. No service has been published.','निजी प्रोफ़ाइल और स्थान की पुष्टि हुई। कोई सेवा प्रकाशित नहीं हुई।')}</Text>}
+   {correctionTarget&&actor&&button(t('Check eligibility to correct private setup','निजी पंजीकरण सुधार की पात्रता जाँचें'),()=>setOpened({actor,...correctionTarget}))}
    {button(t('Open seller workspace for verification','सत्यापन के लिए विक्रेता कार्यक्षेत्र'),onSeller)}
   </>}
   {ready?.state==='can_create'&&<>

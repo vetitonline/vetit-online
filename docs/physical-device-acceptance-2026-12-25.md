@@ -54,3 +54,11 @@ Allow approximately 30–45 minutes with the owner's two existing devices **afte
 - **Language:** English/Hindi presentation and fallback are the only currently enabled checkout UI copy. Regional candidates are not activated. Final independently reviewed language/device acceptance is separate, including RTL, fonts, text scaling and accessibility on both target devices plus web.
 
 Record exact revisions, role, journey and pass/fail/blocked/not-run; no screenshots containing credentials, customer addresses or tokens. Stop if isolation or identity is uncertain. No unnecessary replays of the 25 December failed OTP or empty-service steps.
+
+## 28 December follow-up — unified browser and phone validation
+
+The preceding provider correction API/web checkpoint `7691711f4df078016bff3d72ac56439b48f8fd42` passed isolated commerce workflow 52288062210 and directory workflow 52288062242. The subsequent native correction editor has five new focused controller/component tests passing locally, including iOS and Android component profiles, exact revision, explicit confirmation and account/background clearing. This is not an actual device run or a verified hosted Test release.
+
+- Browser first: confirm protected website and native Test API use the intended revision, then validate corrected Test authentication, approved populated fixtures and read-only owner/role journeys. Run the consolidated device checklist only once the same prerequisites and matching native bundle are verified. Review the private provider correction screen only with a dedicated eligible Test owner/profile. Any actual correction save requires a separately approved Test write exercise; no production or real provider data.
+- Owner expects to be available roughly two to two and a half hours after the 28 December discussion; this is tentative availability, not a confirmed validation slot. If Test sign-in, approved fixtures or exact builds remain blocked, do not ask the owner to replay the earlier unsuccessful steps. Browser validation can precede the 30–45 minute phone session.
+- The official domain support mailbox is a separate business/outreach prerequisite, not proof of corrected Test Auth templates.
