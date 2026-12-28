@@ -37,7 +37,15 @@ const check=(name,state,extra={})=>({name,state,...extra});
 export async function probeTestRuntime({expectedRevision,fetchImpl=fetch,deadlineMs=6000}={}){
  if(!isBuildRevision(expectedRevision)||!Number.isInteger(deadlineMs)||deadlineMs<10||deadlineMs>10000)throw Error('Exact expected revision and bounded deadline required.');
  const checks=[];
- const report=()=>({expectedRevision,checks,runtimeVerified:checks.length===8&&checks.every(x=>x.state==='passed'),physicalDeviceVerified:false,authenticatedRoleVerified:false});
+ const report=()=>{
+  const runtimeVerified=checks.length===8&&checks.every(x=>x.state==='passed');
+  const sampleState=name=>checks.find(x=>x.name===name&&x.state==='passed')?.fixtureAvailability??'not_verified';
+  const publicSamples={catalogue:sampleState('catalogue'),catalogueWindow:sampleState('catalogue_window'),services:sampleState('services')};
+  const populatedSamplesVerified=runtimeVerified&&Object.values(publicSamples).every(value=>value==='sample_present');
+  return {expectedRevision,checks,runtimeVerified,publicSamples,populatedSamplesVerified,
+   nextAction:!runtimeVerified?'resolve_runtime_blockers':!populatedSamplesVerified?'prepare_approved_test_fixtures':'verify_exact_fixtures_auth_and_matching_builds',
+   exactFixturesVerified:false,protectedBrowserVerified:false,nativeBundleVerified:false,physicalDeviceVerified:false,authenticatedRoleVerified:false};
+ };
  const read=(path,options={})=>checkedFetch(new URL(path,NATIVE_TEST_API_ORIGIN).href,expectedRevision,fetchImpl,{deadlineMs,...options});
  // Stop before further requests if metadata does not prove configured Test
  // and the expected build. Empty/missing legacy diagnostics are not ready.
@@ -76,10 +84,12 @@ export async function probeTestRuntime({expectedRevision,fetchImpl=fetch,deadlin
  }
  return report();
 }
+/** 0 = runtime and public samples only; 2 = runtime blocked; 3 = healthy but fixture samples missing. */
+export function testRuntimeExitCode(report){return report.runtimeVerified===true?(report.populatedSamplesVerified===true?0:3):2;}
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  try{
   if(process.argv.length!==2)throw Error('No arguments accepted.');
   const report=await probeTestRuntime({expectedRevision:cleanCheckoutRevision()});
-  console.log(JSON.stringify(report,null,2));process.exitCode=report.runtimeVerified?0:2;
+  console.log(JSON.stringify(report,null,2));process.exitCode=testRuntimeExitCode(report);
  }catch{console.error('Test runtime check not started. Use the clean committed development checkout; no configuration or credentials disclosed.');process.exitCode=1;}
 }

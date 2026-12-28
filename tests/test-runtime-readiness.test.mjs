@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import * as status from '../src/lib/api/test-runtime-status.js';
 import {nativeTestApiRejection} from '../src/lib/api/native-test-boundary.ts';
-import {probeTestRuntime} from '../scripts/check-test-runtime.mjs';
+import {probeTestRuntime,testRuntimeExitCode} from '../scripts/check-test-runtime.mjs';
 import {cleanCheckoutRevision} from '../scripts/test-build-revision.mjs';
 import {testApiBuildEnvironment} from '../scripts/build-native-test-api.mjs';
 
@@ -120,4 +120,34 @@ test('prebuilt stamp rejects non-Test, wrong source and forbidden key before inv
   assert.throws(()=>testApiBuildEnvironment(candidate,revision));
  }
  assert.throws(()=>testApiBuildEnvironment(env,'not-a-sha'));
+});
+
+test('public runtime success does not schedule device acceptance when sample data is missing',async()=>{
+ const product={id:'synthetic-product',slug:'synthetic-product',title:'Synthetic bowl',description:'Fixture',
+  category:'Category',categorySlug:'category',categoryId:'category',sellerName:'Synthetic seller',species:['dogs'],
+  priceMinor:49900,priceIsFrom:false,currencyCode:'INR',imageUrl:null,imageAlt:null};
+ const service={id:'10000000-0000-4000-8000-000000000001',businessId:'synthetic-business',title:'Synthetic grooming',description:'Fixture',
+  categorySlug:'grooming',categoryName:'Grooming',mode:null,city:'Pune',locality:null,pricePaise:50000,currencyCode:'INR',durationMinutes:30,
+  appointmentRequired:true,providerName:'Fixture provider',providerSlug:null,distanceKm:null};
+ for(const [productPage,productWindow,servicePage] of [[false,false,false],[true,false,true],[true,true,false],[true,true,true]]){
+  const f=fixture();
+  const fetchImpl=(url,init)=>{
+   const path=new URL(url).pathname;
+   if(path==='/api/catalog'&&productPage)return response({...cat,products:[product],pagination:{...cat.pagination,total:1}});
+   if(path==='/api/catalog/window'&&productWindow)return response({...window,products:[product]});
+   if(path==='/api/services'&&servicePage)return response({...services,services:[service]});
+   return f.fetchImpl(url,init);
+  };
+  const r=await probeTestRuntime({expectedRevision:revision,fetchImpl});
+  const ready=productPage&&productWindow&&servicePage;
+  assert.equal(r.runtimeVerified,true,JSON.stringify(r));assert.equal(r.populatedSamplesVerified,ready);
+  assert.equal(r.nextAction,ready?'verify_exact_fixtures_auth_and_matching_builds':'prepare_approved_test_fixtures');
+  assert.equal(testRuntimeExitCode(r),ready?0:3);
+  assert.deepEqual(r.publicSamples,{catalogue:productPage?'sample_present':'empty_sample',catalogueWindow:productWindow?'sample_present':'empty_sample',services:servicePage?'sample_present':'empty_sample'});
+  for(const key of ['exactFixturesVerified','protectedBrowserVerified','nativeBundleVerified','physicalDeviceVerified','authenticatedRoleVerified'])assert.equal(r[key],false);
+  assert.doesNotMatch(JSON.stringify(r),/Synthetic bowl|Synthetic grooming|synthetic-business/);
+ }
+ const blocked=fixture({enabled:false}),r=await probeTestRuntime({expectedRevision:revision,fetchImpl:blocked.fetchImpl});
+ assert.equal(testRuntimeExitCode(r),2);assert.equal(r.nextAction,'resolve_runtime_blockers');assert.equal(r.populatedSamplesVerified,false);
+ assert.deepEqual(r.publicSamples,{catalogue:'not_verified',catalogueWindow:'not_verified',services:'not_verified'});assert.equal(blocked.calls.length,1);
 });
