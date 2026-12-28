@@ -1,0 +1,63 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {randomUUID} from 'node:crypto';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {directoryReleaseEnabled} from '../../lib/services/directory-release.server.js';
+import {directoryWithdrawalReasons} from '../../lib/services/directory-release.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=directoryReleaseEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_RELEASE);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+if(enabled&&auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
+const allowed=enabled&&auth.state==='authenticated'&&auth.user.app_metadata?.vetit_admin===true;
+if(!enabled)Astro.response.status=404;
+else if(auth.state==='unavailable')Astro.response.status=503;
+else if(!allowed)Astro.response.status=403;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Directory contact release and removal | Vetit Admin</title></head>
+<body><div class="page-shell"><SiteHeader adminMode/><main class="seller-page"><section class="seller-panel">
+<h1>Contact directory release and removal</h1><p><a href="/admin/service-directory-intake">Private directory intake</a> · <a href="/admin">Administration</a></p>
+{allowed&&auth.state==='authenticated'?<>
+<p>Test-only staff controls. Release only public business contact information with current source rights and a working correction/removal process. A different administrator must review the original intake. No provider is verified or bookable by this action.</p>
+<section class="seller-panel" data-release-panel data-action="release" data-actor={auth.user.id}>
+<h2>Review contact for release</h2>
+<fieldset class="seller-form" data-release-fields><legend>Private intake and release evidence</legend>
+<label>Intake reference<input data-field="intakeId" maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Request reference<input data-field="requestId" value={randomUUID()} maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Restricted evidence reference<input data-field="evidenceRef" maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Latest contact check date<input type="date" data-field="checkedOn"/></label>
+<label><input type="checkbox" data-field="sourceRights"/> Source rights and publication authorization independently checked</label>
+<label><input type="checkbox" data-field="contactCurrent"/> Contact details independently checked and current</label>
+<label><input type="checkbox" data-field="publicContact"/> Only public business contact information, not private details</label>
+<label><input type="checkbox" data-field="removalReady"/> Correction and removal process ready</label>
+<p>Retain the request and evidence references before confirming. The contact expires after 90 days unless a separate future review authorizes renewal. No fee is created.</p>
+</fieldset>
+<p><button type="button" class="button button-secondary" data-release-inspect>Read private intake</button> <button type="button" class="button button-primary" data-release-prepare>Review release</button></p>
+<pre data-release-details style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<section data-release-review hidden><h3>Confirm contact-only release</h3><pre data-release-summary style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><button type="button" class="button button-primary" data-release-confirm>Confirm reviewed release</button> <button type="button" class="button button-secondary" data-release-cancel>Cancel</button></section>
+<p role="status" aria-live="polite" data-release-status></p><a href="/admin/service-directory-release" data-release-next hidden>Open a fresh review</a>
+</section>
+<section class="seller-panel" data-release-panel data-action="withdraw" data-actor={auth.user.id}>
+<h2>Withdraw a contact</h2><p>Suppress an incorrect, stale, duplicate, unauthorized or removal-requested entry without deleting the audit history.</p>
+<fieldset class="seller-form" data-release-fields><legend>Public reference and documented reason</legend>
+<label>Public directory reference<input data-field="publicId" maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Request reference<input data-field="requestId" value={randomUUID()} maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Restricted evidence reference<input data-field="evidenceRef" maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Reason<select data-field="reason">{directoryWithdrawalReasons.map(reason=><option value={reason}>{reason.replaceAll('-',' ')}</option>)}</select></label>
+</fieldset>
+<p><button type="button" class="button button-secondary" data-release-inspect>Read current release</button> <button type="button" class="button button-primary" data-release-prepare>Review withdrawal</button></p>
+<pre data-release-details style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<section data-release-review hidden><h3>Confirm withdrawal</h3><pre data-release-summary style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p>Withdrawal cannot be silently reversed by replaying release.</p><button type="button" class="button button-primary" data-release-confirm>Confirm withdrawal</button> <button type="button" class="button button-secondary" data-release-cancel>Cancel</button></section>
+<p role="status" aria-live="polite" data-release-status></p><a href="/admin/service-directory-release" data-release-next hidden>Open a fresh review</a>
+</section>
+<noscript><p>JavaScript is required for private review and explicit confirmation.</p></noscript>
+</>:<p role="alert">Directory release is unavailable or administrator access was not granted.</p>}
+</section></main></div><script>
+import {bindDirectoryReleasePanel} from '../../lib/services/directory-release-browser.js';
+document.querySelectorAll<HTMLElement>('[data-release-panel]').forEach(panel=>bindDirectoryReleasePanel(panel));
+window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
+</script></body></html>

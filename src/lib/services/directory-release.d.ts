@@ -1,0 +1,10 @@
+type Base={expectedActor:string};
+export type DirectoryReleaseCommand=Base&({action:'inspect-intake';intakeId:string}|{action:'inspect-release';publicId:string}|{action:'release';intakeId:string;expectedFingerprint:string;requestId:string;evidenceRef:string;checkedOn:string;sourceRights:true;contactCurrent:true;publicContact:true;removalReady:true;confirmed:true}|{action:'withdraw';publicId:string;expectedReleaseRequestId:string;requestId:string;evidenceRef:string;reason:string;confirmed:true});
+export type DirectoryReleaseIntake={intakeId:string;savedBy:string;candidateFingerprint:string;candidate:Record<string,string|null>};
+export type DirectoryReleaseReceipt={scope:'contact-only-release';publicId:string;intakeId:string;releaseRequestId:string;status:'released'|'expired'|'withdrawn';checkedOn:string;expiresAt:string;withdrawnAt:string|null;withdrawalRequestId:string|null;providerVerified:false;bookingEnabled:false;feesActivated:false};
+export const directoryWithdrawalReasons:readonly string[];
+export function normalizeDirectoryReleaseCommand(value:unknown):DirectoryReleaseCommand;
+export function projectDirectoryReleaseIntake(value:unknown,intakeId:string):DirectoryReleaseIntake;
+export function projectDirectoryReleasePreview(value:unknown,intakeId:string):DirectoryReleaseIntake;
+export function validateDirectoryReleaseCandidate(item:DirectoryReleaseIntake,command:Extract<DirectoryReleaseCommand,{action:'release'}>):DirectoryReleaseIntake;
+export function projectDirectoryReleaseReceipt(value:unknown,command:DirectoryReleaseCommand):DirectoryReleaseReceipt;
