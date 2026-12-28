@@ -67,6 +67,7 @@ const businessNames = new Map((dashboard?.businesses ?? []).map(business => [bus
           <p class="seller-muted">Seller profile · India · {business.business_type}</p><a href="/seller/provider">Offering services? Set up your provider profile before verification.</a> · <a href={`/seller/review?kind=seller&subject=${business.id}`}>Application review / आवेदन समीक्षा</a>
           <form class="seller-business-form" method="post" action="/api/seller/business">
             <input type="hidden" name="business_id" value={business.id}>
+            <input type="hidden" name="expected_user" value={dashboard.user?.id}>
             <label>Business name<input name="display_name" maxlength="120" required value={business.display_name} disabled={!['owner','admin'].includes(roleByBusiness.get(business.id) ?? '')}></label>
             <label>Legal name<input name="legal_name" maxlength="180" value={business.legal_name ?? ''} disabled={!['owner','admin'].includes(roleByBusiness.get(business.id) ?? '')}></label>
             <p class="seller-muted">Business type · {business.business_type.replace('_', ' ')}</p>

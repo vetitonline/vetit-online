@@ -8,6 +8,7 @@ import type { SellerOnboardingStatus } from '../../lib/seller/onboarding.js';
 let actorId: string | null = null;
 let status: SellerOnboardingStatus | null = null;
 Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('Vary', 'Cookie, Authorization');
 try {
   const auth = await authenticateApiRequest(Astro.request, Astro.cookies);
   if (auth.state === 'unauthenticated') return Astro.redirect('/login?mode=join&next=%2Fseller%2Fonboarding', 302);

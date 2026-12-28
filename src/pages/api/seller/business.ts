@@ -27,6 +27,12 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     if (existingBusinessId && !isSellerUuid(existingBusinessId)) return new Response('Invalid seller profile.', { status: 400 });
     if (existingBusinessId) {
       failurePath = '/seller?error=save';
+      // A browser tab may predate a sign-out/account switch. Even if the
+      // new account can manage the same business, do not apply the old form.
+      try { assertSingleSellerFields(form, ['expected_user']); }
+      catch { return new Response('Invalid seller business form.', { status: 400, headers: { 'cache-control': 'no-store' } }); }
+      if (form.get('expected_user') !== user.id) return new Response('Seller session changed. Reload your seller workspace.', { status: 409, headers: { 'cache-control': 'no-store' } });
+
       const { data: membership, error: membershipError } = await supabase.from('business_memberships')
         .select('profile_id, business_id, member_role, membership_status').eq('business_id', existingBusinessId).eq('profile_id', user.id)
         .eq('membership_status', 'active').maybeSingle();

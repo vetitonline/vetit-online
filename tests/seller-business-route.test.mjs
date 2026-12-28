@@ -174,3 +174,21 @@ test('new product page preserves a valid signed-out deep link, handles one eligi
  const none=await renderDraftSelection('',{memberships:[]});assert.equal(none.response.status,403);assert.equal(none.taxonomyReads,0);
  for(const options of [{fail:true},{configured:false},{taxonomyError:true}]){const r=await renderDraftSelection('?business='+businessId,options);assert.equal(r.response.status,503);}
 });
+
+test('stale existing seller form never edits a shared business under another active account',async()=>{
+ for(const member_role of ['owner','admin']){
+  for(const expected of ['',businessId]){
+   const f=fixture({membership:{member_role}}),r=await f.post({business_id:businessId,expected_user:expected});
+   assert.equal(r.status,409);assert.equal(r.headers.get('cache-control'),'no-store');assert.equal(f.reads.length,0);assert.equal(f.writes.length,0);
+  }
+  const f=fixture({membership:{member_role}}),r=await f.post({}, {},`business_id=${businessId}&display_name=Farm`);
+  assert.equal(r.status,409);assert.equal(f.reads.length,0);assert.equal(f.writes.length,0);
+ }
+ const f=fixture(),r=await f.post({}, {},`business_id=${businessId}&expected_user=${userId}&expected_user=${userId}&display_name=Farm`);
+ assert.equal(r.status,400);assert.equal(f.reads.length,0);assert.equal(f.writes.length,0);
+ const current=fixture(),valid=await current.post({business_id:businessId});
+ assert.equal(location(valid),'/seller?saved=business');assert.equal(current.writes.length,1);
+ const dashboard=fs.readFileSync(new URL('../src/pages/seller/index.astro',import.meta.url),'utf8');
+ const businessForm=dashboard.match(/<form class="seller-business-form" method="post" action="\/api\/seller\/business">([\s\S]*?)<\/form>/);
+ assert.ok(businessForm);assert.match(businessForm[1],/name="expected_user" value=\{dashboard.user\?\.id\}/);
+});
