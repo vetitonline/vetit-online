@@ -477,4 +477,38 @@ test('provider setup uses real atomic private profile/location creation on compo
 
  });
 
+ await apply('test-project/development/provider-setup-corrections-v1.proposal.sql');
+ await t.test('private provider setup correction is exact-revision, owner-only and leaves review/publication unchanged',async()=>{
+  const actor=uid(2),business=bid(2);
+  const initial=await call(actor,business);
+  const location=initial.locationId;
+  const read=(who=actor,b=business,l=location)=>as(who,`select public.read_provider_setup_correction_v1('${b}','${l}');`).then(JSON.parse);
+  const edit=(revision,details,who=actor)=>as(who,`select public.edit_provider_setup_correction_v1('${business}','${location}','${revision}','${JSON.stringify(details).replaceAll("'","''")}'::jsonb);`).then(JSON.parse);
+  const original=await read();
+  assert.equal(original.scope,'private_setup_only');assert.equal(original.outcome,'preview');assert.equal(original.details.city,'Pune');assert.match(original.revision,/^[a-f0-9]{64}$/);
+  const unchanged=await edit(original.revision,original.details);assert.equal(unchanged.outcome,'unchanged');assert.equal(unchanged.revision,original.revision);
+  for(const role of ['anon','service_role'])await assert.rejects(sql(`set role ${role}; select public.read_provider_setup_correction_v1('${business}','${location}');`),/permission denied/i);
+  await assert.rejects(read(uid(9)),/ownership/i);
+  await assert.rejects(read(actor,business,uid(999)),/one private India location/i);
+  await assert.rejects(edit(original.revision,{...original.details,publishedStatus:'published'}),/Invalid provider correction details/i);
+  await assert.rejects(edit(original.revision,{...original.details,latitude:null}),/Invalid provider correction details/i);
+  await assert.rejects(edit(original.revision,{...original.details,city:'Mumbai'},uid(9)),/ownership/i);
+  // Competing changes from the same loaded snapshot must not overwrite one another.
+  const changes=[{...original.details,city:'Mumbai',postalCode:'400001',latitude:null,longitude:null},{...original.details,city:'Nagpur',postalCode:'440001',latitude:null,longitude:null}];
+  const results=await Promise.allSettled(changes.map(d=>edit(original.revision,d)));
+  const accepted=results.filter(r=>r.status==='fulfilled');assert.equal(accepted.length,1);assert.equal(results.filter(r=>r.status==='rejected').length,1);
+  const saved=accepted[0].value;assert.equal(saved.outcome,'updated');assert.notEqual(saved.revision,original.revision);
+  const fresh=await read();assert.deepEqual(fresh.details,saved.details);assert.equal(fresh.revision,saved.revision);
+  await assert.rejects(edit(original.revision,original.details),/revision changed/i);
+  assert.equal(await sql(`select count(*) from public.provider_profiles where business_id='${business}' and published_status='draft' and credential_verification_status='pending';`),'1');
+  assert.equal(await sql(`select count(*) from public.provider_locations where business_id='${business}' and id='${location}' and not is_public and is_active;`),'1');
+  assert.equal(await sql(`select count(*) from public.listings where business_id='${business}' and kind='service';`),'0');
+  await as(actor,`select public.moderation_open('seller','${business}');`);
+  await assert.rejects(read(),/independent review/i);
+  await assert.rejects(edit(fresh.revision,fresh.details),/independent review/i);
+  // Previously published/suspended provider and historical services remain outside this edit path.
+  const former=await sql(`select id from public.provider_locations where business_id='${bid(1)}';`);
+  await assert.rejects(read(uid(1),bid(1),former),/independent review/i);
+ });
+
 });

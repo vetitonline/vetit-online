@@ -1,0 +1,12 @@
+import type {ProviderSetupDetails} from './provider-setup.js';
+export type CorrectionTarget={businessId:string;locationId:string};
+export type CorrectionDetails=Omit<ProviderSetupDetails,'businessId'>;
+export type SetupCorrectionCommand=CorrectionTarget&{expectedRevision:string;details:CorrectionDetails};
+export type SetupCorrectionSnapshot=CorrectionTarget&{apiVersion:1;scope:'private_setup_only';revision:string;details:CorrectionDetails;outcome:'preview'|'updated'|'unchanged'};
+type RpcClient={rpc:(name:string,args:Record<string,unknown>)=>PromiseLike<{data:unknown;error:unknown}>};
+export function providerSetupCorrectionsEnabled(url:unknown,flag:unknown):boolean;
+export function providerSetupCorrectionQuery(params:URLSearchParams):CorrectionTarget;
+export function normalizeProviderSetupCorrection(v:unknown):SetupCorrectionCommand;
+export function projectProviderSetupCorrection(v:unknown,target:CorrectionTarget,outcomes?:SetupCorrectionSnapshot['outcome'][]):SetupCorrectionSnapshot;
+export function readProviderSetupCorrection(client:RpcClient,target:CorrectionTarget):Promise<SetupCorrectionSnapshot>;
+export function editProviderSetupCorrection(client:RpcClient,command:unknown,readExact:(target:CorrectionTarget)=>Promise<unknown>):Promise<SetupCorrectionSnapshot>;
