@@ -119,10 +119,12 @@ test('web actual script filters species and requires review; duplicate and uncer
   const form={dataset:{business,actor},querySelector:key=>key==='[name=categoryId]'?categoryChoice:key==='[name=locationId]'?{selectedOptions:[{textContent:'Pune'}]}:elements[key.slice(6,-1)],querySelectorAll:()=>labels,addEventListener(event,fn){handlers[event]=fn;}};
   class MockFormData{get(key){return key==='rupees'?'1250.50':details[key];}getAll(){return [dog];}}
   let writes=0;const fetchImpl=async(url,options)=>{writes++;assert.equal(url,endpoint);assert.deepEqual(JSON.parse(options.body),details);return new Response(JSON.stringify({apiVersion:1,data:success?receipt:{...receipt,status:'published'}}));};
-  new Function('require','exports','document','FormData','window','fetch',compiled)(()=>contract,{}, {querySelector:()=>form},MockFormData,{setTimeout,clearTimeout},fetchImpl);
+  const navigation={};const browser={setTimeout,clearTimeout,addEventListener:(name,fn)=>navigation[name]=fn,removeEventListener:(name,fn)=>{if(navigation[name]===fn)delete navigation[name];}};
+  new Function('require','exports','document','FormData','window','fetch',compiled)(()=>contract,{}, {querySelector:()=>form},MockFormData,browser,fetchImpl);
+  assert.equal(navigation.beforeunload,undefined);handlers.input();let prevented=false;const event={preventDefault(){prevented=true;},returnValue:null};navigation.beforeunload(event);assert.equal(prevented,true);assert.equal(event.returnValue,'');
   assert.equal(labels[1].hidden,true);assert.equal(labels[1].input.disabled,true);
   handlers.submit({preventDefault(){}});assert.equal(writes,0);assert.match(elements.summary.textContent,/1250.50/);assert.equal(elements.review.hidden,false);
-  await Promise.all([handlers['confirm:click'](),handlers['confirm:click']()]);assert.equal(writes,1);assert.match(elements.status.textContent,success?/Private service draft confirmed/:/Refresh and check/);assert.equal(elements.refresh.hidden,false);await handlers['confirm:click']();assert.equal(writes,1);
+  await Promise.all([handlers['confirm:click'](),handlers['confirm:click']()]);assert.equal(writes,1);assert.match(elements.status.textContent,success?/Private service draft confirmed/:/Refresh and check/);assert.equal(elements.refresh.hidden,false);assert.equal(Boolean(navigation.beforeunload),!success);await handlers['confirm:click']();assert.equal(writes,1);
  }
 });
 test('edit contract rejects stale, wrong target and changed receipt, allows explicit no-op',()=>{
@@ -156,9 +158,11 @@ test('web actual edit script uses the rendered revision, PATCH only after review
   const form={dataset:{business,actor,listing,revision},querySelector:key=>key==='[name=categoryId]'?categoryChoice:key==='[name=locationId]'?{selectedOptions:[{textContent:'Pune'}]}:elements[key.slice(6,-1)],querySelectorAll:()=>labels,addEventListener(event,fn){handlers[event]=fn;}};
   class MockFormData{get(key){return key==='rupees'?'1400.50':editDetails[key];}getAll(){return [dog];}}
   let writes=0;const fetchImpl=async(url,options)=>{writes++;assert.equal(url,endpoint);assert.equal(options.method,'PATCH');assert.deepEqual(JSON.parse(options.body),editRequest);return success?new Response(JSON.stringify({apiVersion:1,data:editReceipt})):new Response('{}',{status:409});};
-  new Function('require','exports','document','FormData','window','fetch',compiled)(()=>contract,{}, {querySelector:()=>form},MockFormData,{setTimeout,clearTimeout},fetchImpl);
+  const navigation={};const browser={setTimeout,clearTimeout,addEventListener:(name,fn)=>navigation[name]=fn,removeEventListener:(name,fn)=>{if(navigation[name]===fn)delete navigation[name];}};
+  new Function('require','exports','document','FormData','window','fetch',compiled)(()=>contract,{}, {querySelector:()=>form},MockFormData,browser,fetchImpl);
+  assert.equal(navigation.beforeunload,undefined);handlers.input();let prevented=false;const event={preventDefault(){prevented=true;},returnValue:null};navigation.beforeunload(event);assert.equal(prevented,true);assert.equal(event.returnValue,'');
   handlers.submit({preventDefault(){}});assert.equal(writes,0);assert.match(elements.summary.textContent,/1400.50/);
-  await Promise.all([handlers['confirm:click'](),handlers['confirm:click']()]);assert.equal(writes,1);assert.match(elements.status.textContent,success?/Private service draft confirmed/:/Refresh and check/);assert.equal(elements.refresh.hidden,false);
+  await Promise.all([handlers['confirm:click'](),handlers['confirm:click']()]);assert.equal(writes,1);assert.match(elements.status.textContent,success?/Private service draft confirmed/:/Refresh and check/);assert.equal(elements.refresh.hidden,false);assert.equal(Boolean(navigation.beforeunload),!success);
  }
 });
 
@@ -200,4 +204,22 @@ test('actual browser service review requires checked consent, exact actor and re
   await handlers.submit({preventDefault(){}});assert.equal(writes,0);elements['[name=confirm]'].checked=true;
   await Promise.all([handlers.submit({preventDefault(){}}),handlers.submit({preventDefault(){}})]);assert.equal(writes,1);assert.equal(elements['[data-refresh]'].hidden,false);assert.match(elements['[data-status]'].textContent,success?/Submitted for review/:/not confirmed/);
  }
+});
+
+for(const os of ['ios','android'])test('actual '+os+' preserves unsaved provider draft when switching listings or manually refreshing',async()=>{
+ const s=session();let reads=0,writes=0;
+ const ui=mountNativeComponent('NativeProviderServices.tsx','NativeProviderServices',{session:s,apiBaseUrl:origin,testApiOrigin:origin,language:'en'},{'./provider-services.js':{createNativeProviderServices:opts=>createNativeProviderServices({...opts,request:async args=>{if(args.details){writes++;throw Error('unexpected write');}reads++;return existing;}})},'../../src/lib/seller/provider-services.js':contract,'../../src/lib/seller/provider-service-review.js':reviewContract},{Platform:{OS:os}});
+ const settle=async()=>{await drainNativeTasks();ui.render();};
+ const title=()=>ui.nodes().find(n=>n.type==='TextInput'&&n.props.accessibilityLabel==='Service name').props.value;
+ const press=label=>{const b=ui.button(label);assert.ok(b,label);b.props.onPress();ui.render();};
+ try{
+  await settle();assert.equal(reads,1);ui.input('Service name','Unsaved appointment service');
+  press('Edit Dog grooming');assert.equal(title(),'Unsaved appointment service');assert.match(ui.text(),/Save or discard/);
+  press('Refresh service listings');assert.equal(title(),'Unsaved appointment service');assert.equal(reads,1);
+  press('Discard unsaved details');press('Edit Dog grooming');assert.equal(title(),'Dog grooming');
+  press('✓ Grooming');assert.ok(ui.button('✓ Dogs'));
+  ui.input('Service name','Unsaved revised service');press('Edit Dog grooming');assert.equal(title(),'Unsaved revised service');
+  press('Cancel draft editing');press('Refresh service listings');await settle();assert.equal(reads,2);assert.equal(writes,0);
+  ui.appState('background');assert.doesNotMatch(ui.text(),/Unsaved revised service/);
+ }finally{ui.unmount();}
 });

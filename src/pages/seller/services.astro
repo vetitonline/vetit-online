@@ -47,7 +47,13 @@ if(form){
   for(const label of animals){const input=label.querySelector<HTMLInputElement>('input')!;const visible=!!category.value&&(!allowed.length||allowed.includes(input.value));label.hidden=!visible;input.disabled=!visible;if(!visible)input.checked=false;}
  };
  category.addEventListener('change',filter);filter();
- let prepared:ServiceWrite|null=null,pending=false,locked=false;
+ let prepared:ServiceWrite|null=null,pending=false,locked=false,dirty=false;
+ // Warn only while edits or an unconfirmed save are present; a verified receipt
+ // clears the warning. Nothing is stored outside the authenticated form.
+ const warnBeforeLeaving=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
+ const markDirty=()=>{if(!dirty&&!locked){dirty=true;window.addEventListener('beforeunload',warnBeforeLeaving);}};
+ const clearDirty=()=>{if(dirty){dirty=false;window.removeEventListener('beforeunload',warnBeforeLeaving);}};
+ form.addEventListener('input',markDirty);form.addEventListener('change',markDirty);
  form.addEventListener('submit',event=>{
   event.preventDefault();if(pending||locked||prepared)return;
   try{
@@ -60,14 +66,14 @@ if(form){
  });
  edit.addEventListener('click',()=>{if(pending||locked)return;prepared=null;fields.disabled=false;review.hidden=true;summary.textContent='';status.textContent='';});
  confirm.addEventListener('click',async()=>{
-  if(!prepared||pending||locked)return;pending=true;confirm.disabled=true;edit.disabled=true;status.textContent='Saving private service draft…';
+  if(!prepared||pending||locked)return;markDirty();pending=true;confirm.disabled=true;edit.disabled=true;status.textContent='Saving private service draft…';
   const body=prepared,controller=new AbortController(),timer=window.setTimeout(()=>controller.abort(),12000);
   try{
    const response=await fetch('/api/seller/provider-services',{method:isServiceEdit(body)?'PATCH':'POST',credentials:'same-origin',redirect:'error',cache:'no-store',headers:{'content-type':'application/json','accept':'application/json','x-vetit-expected-user':form.dataset.actor??''},body:JSON.stringify(body),signal:controller.signal});
    if(!response.ok||response.redirected)throw Error('unconfirmed');
-   const receipt=await response.json();if(receipt?.apiVersion!==1)throw Error('invalid');projectProviderServiceWriteReceipt(receipt.data,body);
+   const receipt=await response.json();if(receipt?.apiVersion!==1)throw Error('invalid');projectProviderServiceWriteReceipt(receipt.data,body);clearDirty();
    status.textContent='Private service draft confirmed. Not published or available for booking.';
-  }catch{status.textContent='Draft was not confirmed. Refresh and check your service list before attempting further changes.';}
+  }catch{status.textContent='Draft was not confirmed. Refresh and check your service list before attempting further changes. Unsaved details may be lost when leaving.';}
   finally{window.clearTimeout(timer);locked=true;pending=false;prepared=null;summary.textContent='';review.hidden=true;fields.disabled=true;refresh.hidden=false;refresh.focus();}
  });
 }

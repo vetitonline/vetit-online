@@ -35,7 +35,7 @@ export function NativeProviderServices({session,apiBaseUrl,testApiOrigin,languag
   if(ready?.state!=='ready'||!item.review?.revision)return;
   host.current?.prepare({action:item.review.canResume?'resume_corrections':'submit_review',businessId:ready.business.id,listingId:item.id,expectedRevision:item.review.revision});
  };
- const startEdit=(edit:EditableService)=>{const d=edit.details;setEditing(edit);setForm({title:d.title,description:d.description,categoryId:d.categoryId,speciesIds:d.speciesIds,rupees:(d.amountMinor/100).toFixed(2),durationMinutes:String(d.durationMinutes),locationId:d.locationId,deliveryMode:d.deliveryMode});setIssue('');setCategorySearch('');};
+ const startEdit=(edit:EditableService)=>{if(hasUnsavedForm){setIssue(t('Save or discard your service draft before opening another listing.','दूसरी सेवा खोलने से पहले ड्राफ्ट सहेजें या रद्द करें।'));return;}const d=edit.details;setEditing(edit);setForm({title:d.title,description:d.description,categoryId:d.categoryId,speciesIds:d.speciesIds,rupees:(d.amountMinor/100).toFixed(2),durationMinutes:String(d.durationMinutes),locationId:d.locationId,deliveryMode:d.deliveryMode});setIssue('');setCategorySearch('');};
  return <View style={{gap:8,borderTopWidth:1,borderColor:'#ddd',paddingTop:10}}>
   <Text accessibilityRole="header" style={{fontWeight:'700'}}>{t('Service listings','सेवा सूची')}</Text>
   {['idle','loading'].includes(state.phase)&&<Text>{t('Checking service listings…','सेवाएँ जाँच रहे हैं…')}</Text>}
@@ -55,7 +55,7 @@ export function NativeProviderServices({session,apiBaseUrl,testApiOrigin,languag
    {field('description',t('Description (optional)','विवरण (वैकल्पिक)'),5000)}
    <Text>{t('Service category','सेवा श्रेणी')}</Text>
    {ready.categories.length>12&&<TextInput accessibilityLabel={t('Search service categories','सेवा श्रेणी खोजें')} placeholder={t('Search categories','श्रेणी खोजें')} value={categorySearch} onChangeText={setCategorySearch} style={{padding:8,minHeight:48,borderWidth:1,borderColor:'#ddd',borderRadius:8}}/>}
-   {ready.categories.filter(x=>x.id===form.categoryId||x.label.toLowerCase().includes(categorySearch.trim().toLowerCase())).map(item=><Pressable key={item.id} accessibilityRole="radio" accessibilityState={{checked:form.categoryId===item.id}} onPress={()=>setForm(s=>({...s,categoryId:item.id,speciesIds:[]}))} style={{minHeight:44,justifyContent:'center'}}><Text>{form.categoryId===item.id?'✓ ':''}{item.label}</Text></Pressable>)}
+   {ready.categories.filter(x=>x.id===form.categoryId||x.label.toLowerCase().includes(categorySearch.trim().toLowerCase())).map(item=><Pressable key={item.id} accessibilityRole="radio" accessibilityState={{checked:form.categoryId===item.id}} onPress={()=>setForm(s=>s.categoryId===item.id?s:{...s,categoryId:item.id,speciesIds:[]})} style={{minHeight:44,justifyContent:'center'}}><Text>{form.categoryId===item.id?'✓ ':''}{item.label}</Text></Pressable>)}
    {selection&&<><Text>{t('Animals served (up to eight)','पशु (अधिकतम आठ)')}</Text>{ready.animals.filter(a=>!selection.speciesIds.length||selection.speciesIds.includes(a.id)).map(a=><Pressable key={a.id} accessibilityRole="checkbox" accessibilityState={{checked:form.speciesIds.includes(a.id)}} onPress={()=>setForm(s=>({...s,speciesIds:s.speciesIds.includes(a.id)?s.speciesIds.filter(x=>x!==a.id):s.speciesIds.length<8?[...s.speciesIds,a.id]:s.speciesIds}))} style={{minHeight:44,justifyContent:'center'}}><Text>{form.speciesIds.includes(a.id)?'✓ ':''}{a.label}</Text></Pressable>)}</>}
    {field('rupees',t('Price (INR ₹)','मूल्य (₹)'),10,'decimal-pad')}
    {field('durationMinutes',t('Duration (minutes)','अवधि (मिनट)'),4,'number-pad')}
@@ -78,6 +78,6 @@ export function NativeProviderServices({session,apiBaseUrl,testApiOrigin,languag
    <Text>{t('This saves a private draft only. Review, images and availability are still required.','यह केवल निजी ड्राफ्ट है। समीक्षा, चित्र और उपलब्धता अभी आवश्यक हैं।')}</Text>
    {button(t('Confirm private service draft','निजी सेवा ड्राफ्ट की पुष्टि करें'),()=>void host.current?.confirm())}{button(t('Edit details','विवरण संपादित करें'),()=>host.current?.cancel())}
   </>}
-  {['ready','error','uncertain','paused','signin'].includes(state.phase)&&button(t('Refresh service listings','सेवा सूची रीफ़्रेश करें'),()=>void host.current?.load())}
+  {['ready','error','uncertain','paused','signin'].includes(state.phase)&&button(t('Refresh service listings','सेवा सूची रीफ़्रेश करें'),()=>{if(state.phase==='ready'&&hasUnsavedForm){setIssue(t('Save or discard your service draft before refreshing.','रीफ़्रेश करने से पहले ड्राफ्ट सहेजें या रद्द करें।'));return;}void host.current?.load();})}
  </View>;
 }
