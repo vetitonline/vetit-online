@@ -1,0 +1,93 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {providerSetupCorrectionsEnabled,providerSetupCorrectionQuery,readProviderSetupCorrection,type SetupCorrectionSnapshot} from '../../lib/seller/provider-setup-corrections.js';
+import {providerTypes,providerTypeLabels} from '../../lib/seller/provider-setup.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=providerSetupCorrectionsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_PROVIDER_SETUP_CORRECTIONS);
+let snapshot:SetupCorrectionSnapshot|null=null,actor:string|null=null;
+if(!enabled)Astro.response.status=404;
+else if(Astro.request.method!=='GET'){Astro.response.status=405;Astro.response.headers.set('Allow','GET');}
+else {
+ let target;
+ try{target=providerSetupCorrectionQuery(Astro.url.searchParams);}catch{Astro.response.status=400;}
+ if(target){
+  const auth=await authenticateApiRequest(Astro.request,Astro.cookies);
+  if(auth.state==='unauthenticated')return Astro.redirect('/login?next=%2Fseller%2Fprovider',302);
+  if(auth.state!=='authenticated')Astro.response.status=503;
+  else try{
+   const rpc=auth.supabase.rpc.bind(auth.supabase) as unknown as (name:string,args:Record<string,unknown>)=>PromiseLike<{data:unknown;error:unknown}>;
+   snapshot=await readProviderSetupCorrection({rpc},target);actor=auth.user.id;
+  }catch(error){
+   const status=typeof error==='object'&&error&&'status' in error?Number(error.status):503;
+   Astro.response.status=status===403?403:503;
+  }
+ }
+}
+const d=snapshot?.details;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Correct private provider setup | Vetit Online</title></head><body><div class="page-shell"><SiteHeader sellerMode/><main class="seller-page seller-onboarding"><section class="seller-panel seller-form-panel">
+<h1>Correct private provider setup / निजी सेवा प्रोफ़ाइल सुधारें</h1>
+<p><a href="/seller/provider">Return to provider setup</a></p>
+{snapshot&&d&&actor?<><p>Correct your initial private profile before creating services or completing verification. This cannot publish a location, verify credentials or activate bookings.</p>
+<noscript><p>Enable JavaScript to review and confirm private corrections.</p></noscript>
+<form id="provider-correction" class="seller-form" data-actor={actor} data-business={snapshot.businessId} data-location={snapshot.locationId} data-revision={snapshot.revision}>
+<fieldset data-fields disabled>
+<label>Provider type<select name="providerType" required>{providerTypes.map(type=><option value={type} selected={d.providerType===type}>{providerTypeLabels[type]}</option>)}</select></label>
+<label>Description (optional)<textarea name="biography" maxlength="1200" rows="3">{d.biography}</textarea></label>
+<label>Business street address (optional)<input name="addressLine1" maxlength="180" value={d.addressLine1}/></label>
+<label>Area (optional)<input name="locality" maxlength="100" value={d.locality}/></label>
+<label>City / शहर<input name="city" required minlength="2" maxlength="100" value={d.city}/></label>
+<label>State or union territory / राज्य<input name="stateRegion" required minlength="2" maxlength="100" value={d.stateRegion}/></label>
+<label>Six-digit PIN code / पिन कोड<input name="postalCode" required inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" value={d.postalCode}/></label>
+<p>Enter both optional business coordinates or leave both blank. Do not enter identity documents.</p>
+<label>Latitude (optional)<input name="latitude" inputmode="decimal" maxlength="14" value={d.latitude??''}/></label>
+<label>Longitude (optional)<input name="longitude" inputmode="decimal" maxlength="14" value={d.longitude??''}/></label>
+<button type="submit" class="button button-primary">Review corrections</button>
+</fieldset>
+<section data-review hidden><h2>Confirm private corrections</h2><pre data-summary style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p>These changes remain private. Any later publication requires separate review.</p><button class="button button-primary" type="button" data-confirm>Save private corrections</button> <button class="button button-secondary" type="button" data-edit>Edit details</button></section>
+<p data-status role="status" aria-live="polite"></p>
+<a data-refresh hidden href={'/seller/provider-correction?'+new URLSearchParams({businessId:snapshot.businessId,locationId:snapshot.locationId})}>Refresh current private details</a>
+</form></>:<p role="alert">{!enabled?'Private corrections are not enabled in this environment.':Astro.response.status===403?'This profile needs independent review before corrections. Return to provider setup or contact support.':Astro.response.status===400?'Choose one valid private provider location.':'Private corrections are temporarily unavailable. Return to provider setup and try again.'}</p>}
+</section></main></div>
+<script>
+import {normalizeProviderSetup,providerTypeLabels} from '../../lib/seller/provider-setup.js';
+import {normalizeProviderSetupCorrection,type SetupCorrectionCommand} from '../../lib/seller/provider-setup-corrections.js';
+import {requestProviderSetupCorrection} from '../../lib/seller/provider-setup-corrections-client.js';
+const form=document.querySelector<HTMLFormElement>('#provider-correction');
+if(form){
+ const fields=form.querySelector<HTMLFieldSetElement>('[data-fields]')!,review=form.querySelector<HTMLElement>('[data-review]')!,summary=form.querySelector<HTMLElement>('[data-summary]')!,status=form.querySelector<HTMLElement>('[data-status]')!,confirm=form.querySelector<HTMLButtonElement>('[data-confirm]')!,edit=form.querySelector<HTMLButtonElement>('[data-edit]')!,refresh=form.querySelector<HTMLAnchorElement>('[data-refresh]')!;
+ let command:SetupCorrectionCommand|null=null,pending=false,locked=false,dirty=false;
+ const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
+ const mark=()=>{if(!dirty){dirty=true;window.addEventListener('beforeunload',warn);}};
+ const clear=()=>{if(dirty){dirty=false;window.removeEventListener('beforeunload',warn);}};
+ form.addEventListener('input',mark);form.addEventListener('change',mark);
+ form.addEventListener('submit',event=>{
+  event.preventDefault();if(pending||locked||command)return;
+  try{
+   const {businessId,...details}=normalizeProviderSetup({...Object.fromEntries(new FormData(form)),businessId:form.dataset.business});
+   command=normalizeProviderSetupCorrection({businessId,locationId:form.dataset.location,expectedRevision:form.dataset.revision,details});
+   summary.textContent=[providerTypeLabels[details.providerType],details.biography,[details.addressLine1,details.locality,details.city,details.stateRegion,details.postalCode].filter(Boolean).join(', '),details.latitude===null?'No coordinates':details.latitude+', '+details.longitude].filter(Boolean).join('\n');
+   fields.disabled=true;review.hidden=false;status.textContent='';confirm.focus();
+  }catch{command=null;status.textContent='Check your provider details.';}
+ });
+ edit.addEventListener('click',()=>{if(pending||locked)return;command=null;summary.textContent='';review.hidden=true;fields.disabled=false;});
+ confirm.addEventListener('click',async()=>{
+  if(!command||pending||locked)return;
+  pending=true;confirm.disabled=true;edit.disabled=true;mark();status.textContent='Saving private corrections…';
+  const controller=new AbortController(),timer=window.setTimeout(()=>controller.abort(),12000);
+  try{
+   const item=await requestProviderSetupCorrection({command,expectedUserId:form.dataset.actor??'',signal:controller.signal});
+   clear();status.textContent=item.outcome==='unchanged'?'No changes were needed. Review the current private details.':'Private corrections confirmed. Nothing has been published.';
+  }catch(error){status.textContent=typeof error==='object'&&error&&'status' in error&&error.status===409?'Details changed. Refresh and review the current version.':'Correction not confirmed. Refresh and check current details before making another change.';}
+  finally{window.clearTimeout(timer);locked=true;pending=false;command=null;summary.textContent='';review.hidden=true;fields.disabled=true;refresh.hidden=false;refresh.focus();}
+ });
+ fields.disabled=false;
+ window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
+}
+</script><style>#provider-correction [hidden]{display:none!important}</style></body></html>

@@ -8,6 +8,7 @@ import {reviewQuery,publicReviewQuery} from '../buyer/verified-reviews.js';
 import {favouriteQuery} from '../buyer/favourites.js';
 import {returnQuery} from '../buyer/return-intake.js';
 import {communityQuery} from '../community/community.js';
+import {providerSetupCorrectionQuery} from '../seller/provider-setup-corrections.js';
 import {normalizeDirectoryContactQuery} from '../services/directory-public.js';
 import {serviceLocationPostStatus} from './public-service-request.js';
 
@@ -38,6 +39,7 @@ const signedMethods = new Map<string,readonly string[]>([
   ['/api/seller/catalogue',['GET','POST']],
   ['/api/seller/onboarding',['GET','POST']],
   ['/api/seller/provider-setup',['GET','POST']],
+  ['/api/seller/provider-setup-correction',['GET','PATCH']],
   ['/api/seller/provider-activation',['GET','POST']],
   ['/api/seller/directory-claim',['POST']],
   ['/api/services/directory-correction',['POST']],
@@ -83,6 +85,7 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
   // The native saved-cart client uses only this versioned, expected-account
   // guarded view. Legacy cart methods remain outside the device API.
   if(path==='/api/buyer/cart'&&(url.searchParams.size!==1||url.searchParams.get('view')!=='saved'))return reject(404,'Not found');
+  if(path==='/api/seller/provider-setup-correction'){try{if(method==='GET')providerSetupCorrectionQuery(url.searchParams);else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid provider setup correction request');}}
   if(['/api/seller/onboarding','/api/seller/provider-setup','/api/seller/provider-services'].includes(path)&&url.search)return reject(400,'Invalid seller onboarding request');
   if(path==='/api/buyer/payment-notifications'){try{if(method==='GET')parsePaymentNotificationQuery(url.searchParams);else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid payment notification request');}}
   if(path==='/api/buyer/order-notifications'){try{if(method==='GET')parseOrderNotificationQuery(url.searchParams);else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid order notification request');}}
