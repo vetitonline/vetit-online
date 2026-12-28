@@ -55,12 +55,12 @@ const last=page?.rows.at(-1);
 <body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page pricing-plans">
 <h1>Commercial pricing drafts — India</h1>
 {enabled&&admin?<><p><strong>Planning only — no charges will be activated by this screen.</strong> No launch date, commission, payment deduction, billing, subscription, or advertising charge is scheduled.</p>
-<section class="seller-panel"><h2>Launch strategy</h2><ul><li>Customer platform and registration fee: ₹0</li><li>Seller registration and listings: ₹0</li><li>Introductory sales and service commission: 0%</li><li>Veterinary booking platform fee: ₹0 pending professional review</li></ul><p>Product prices, delivery, taxes and actual processing costs are separate. Future fees require owner approval, policy review and a separate audited activation workflow.</p></section>
+<section class="seller-panel"><h2>Launch strategy</h2><p>The agreed introductory offer is 90 days from approved public launch, irrespective of hypothetical draft revisions. <a href="/admin/launch-offer">Preview the introductory offer dates</a>.</p><ul><li>Customer platform and registration fee: ₹0</li><li>Seller registration and listings: ₹0</li><li>Introductory sales and service commission: 0%</li><li>Veterinary booking platform fee: ₹0 pending professional review</li></ul><p>Product prices, delivery, taxes and actual processing costs are separate. Future fees require owner approval, policy review and a separate audited activation workflow.</p></section>
 {problem&&<p role="alert">{problem}</p>}
 {page&&before===null&&auth.state==='authenticated'&&<section class="seller-panel"><h2>Propose a new revision</h2><form action="/admin/pricing-plans" method="post" class="seller-form">
 <input type="hidden" name="expectedActor" value={auth.user.id}/><input type="hidden" name="expectedRevision" value={page.currentRevision}/><input type="hidden" name="requestId" value={randomUUID()}/>
-<label>Proposed introductory period (days from launch)<input name="launchDays" type="number" min="1" max="365" step="1" value={terms.launchDays} required/></label>
-<p>Rates below are possible future terms, not active prices. Leave any amount empty if undecided.</p>
+<label>Alternative introductory period (unapproved proposal only)<input name="launchDays" type="number" min="1" max="365" step="1" value={terms.launchDays} required/></label>
+<p>The duration and rates below are possible alternative terms, not active policy or prices. Leave any amount empty if undecided.</p>
 {fieldList.map(f=><label>{f.label}<input name={f.name} type="number" min="0" max={f.max} step="0.01" value={draftDecimal(f.value)} inputmode="decimal"/></label>)}
 <label><input type="checkbox" name="confirmed" value="yes" required/> Save this proposal as a private draft only. I understand it cannot charge anyone.</label>
 <button type="submit" class="button button-primary">Save draft revision</button>

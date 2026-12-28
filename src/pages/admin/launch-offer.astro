@@ -1,0 +1,44 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {pricingDraftsEnabled,isPricingAdmin} from '../../lib/finance/commercial-pricing-drafts.js';
+import {INTRODUCTORY_OFFER_DAYS,previewLaunchOffer} from '../../lib/finance/commercial-launch-offer.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=pricingDraftsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_PRICING_DRAFTS);
+const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+if(enabled&&auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
+const admin=isPricingAdmin(auth);
+const allowed=enabled&&admin&&Astro.request.method==='GET';
+const preview=allowed?previewLaunchOffer(Astro.url.searchParams):{state:'unscheduled' as const};
+if(!enabled)Astro.response.status=404;
+else if(auth.state==='unavailable')Astro.response.status=503;
+else if(!admin)Astro.response.status=403;
+else if(!allowed){Astro.response.status=405;Astro.response.headers.set('Allow','GET');}
+else if(preview.state==='invalid')Astro.response.status=400;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Introductory offer planning | Vetit Admin</title></head>
+<body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page launch-offer">
+<h1>India introductory offer</h1>
+{allowed?<><section class="seller-panel">
+<h2>{INTRODUCTORY_OFFER_DAYS} days from approved public launch</h2>
+<p><strong>No public launch date is set here.</strong> Seller registration and private onboarding do not start the offer clock.</p>
+<ul><li>Free customer and seller registration</li><li>Free listings and profiles</li><li>0% Vetit sales and service commission; no mandatory subscription</li></ul>
+<p>Goods, services, delivery, taxes and any approved processing costs are separate.</p>
+</section>
+<section class="seller-panel"><h2>Preview a proposed launch date</h2>
+<form method="get" action="/admin/launch-offer" class="seller-form">
+<label>Hypothetical first day (India calendar date)<input name="proposedLaunchDate" type="date" min="2000-01-01" max="9999-10-02" required value={preview.state==='preview_only'?preview.proposedLaunchDate:undefined}/></label>
+<button class="button button-primary" type="submit">Preview dates</button>
+</form>
+{preview.state==='invalid'&&<p role="alert">Enter one valid calendar date. No dates were saved.</p>}
+{preview.state==='preview_only'&&<div role="status"><h3>Hypothetical schedule — not approved</h3><dl><dt>Day 1</dt><dd>{preview.proposedLaunchDate}</dd><dt>Day 90 (inclusive)</dt><dd>{preview.finalOfferDate}</dd><dt>Review required from day 91</dt><dd>{preview.reviewFromDate}</dd></dl><p><a href="/admin/launch-offer">Clear preview</a></p></div>}
+<p><strong>No automatic paid conversion.</strong> The end of the introductory period does not authorize a deduction, subscription, change to booking fees or other charge. Future prices and billing require separately approved terms and audited activation.</p>
+<p>This calculator does not save a launch date, change commercial policy or call payment services.</p></section></>:<p role="alert">{!enabled?'Pricing planning is not enabled in this environment.':auth.state==='unavailable'?'Account verification is unavailable.':!admin?'Administrator access required.':'Method not allowed.'}</p>}
+<p><a href="/admin/pricing-plans">Return to commercial pricing drafts</a></p>
+</main></div></body></html>
+<style>.launch-offer{max-width:64rem;margin:auto;padding:1rem}.launch-offer .seller-panel{margin:1rem 0}.launch-offer .seller-form{display:grid;gap:1rem;max-width:28rem}.launch-offer input{display:block;min-height:44px;width:100%}.launch-offer dd{margin:0 0 .7rem;font-weight:600}.launch-offer :focus-visible{outline:2px solid #6339a8;outline-offset:3px}</style>
