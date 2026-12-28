@@ -4,6 +4,7 @@ import type { ProductAnimal, ProductCategory } from '../../lib/marketplace/featu
 type VariantValue = { seller_sku: string; option_attributes: Record<string, string>; amountMinor?: number | null };
 type ExistingProduct = { id: string; business_id: string; title: string; description: string | null; category_id: string; moderation_status: string; catalogue_revision: string };
 interface Props {
+  actorId: string;
   businesses: Array<{ id: string; display_name: string }>;
   categories: ProductCategory[];
   animals: ProductAnimal[];
@@ -14,11 +15,12 @@ interface Props {
   variants?: VariantValue[];
   existingImageCount?: number;
 }
-const { businesses, categories, animals, product, selectedBusinessId, selectedSpeciesIds = [], baseAmountRupees, variants = [], existingImageCount = 0 } = Astro.props;
+const { actorId, businesses, categories, animals, product, selectedBusinessId, selectedSpeciesIds = [], baseAmountRupees, variants = [], existingImageCount = 0 } = Astro.props;
 const displayVariants: VariantValue[] = variants.length ? variants : [{ seller_sku: '', option_attributes: {}, amountMinor: null }];
 const remainingImageSlots = Math.max(0, 5 - existingImageCount);
 ---
 <form class="seller-form" method="post" action="/api/seller/product" data-seller-product-form>
+  <input type="hidden" name="expected_user" value={actorId} />
   {product && <><input type="hidden" name="listing_id" value={product.id} /><input type="hidden" name="expected_revision" value={product.catalogue_revision} /></>}
   <label>Seller profile
     <select name="business_id" required>
@@ -116,7 +118,7 @@ const remainingImageSlots = Math.max(0, 5 - existingImageCount);
       return;
     }
     saving = true;
-    let rejected = false, conflict = false;
+    let rejected = false, conflict = false, sessionChanged = false;
     if (submitButton) submitButton.disabled = true;
     if (imageStatus) { imageStatus.hidden = false; imageStatus.classList.remove('is-error'); imageStatus.textContent = 'Saving your product draft…'; }
     try {
@@ -124,6 +126,7 @@ const remainingImageSlots = Math.max(0, 5 - existingImageCount);
       const response = await fetch(form.action, { method: 'POST', body: payload, credentials:'same-origin', redirect:'error', headers: { Accept: 'application/json' } });
       if (!response.ok) {
         conflict = response.status===409; rejected = response.status >= 400 && response.status < 500;
+        if(conflict){try{sessionChanged=(await response.json()).error==='seller_session_changed';}catch{/* Conservative locked conflict. */}}
         if(response.status===422){try{const body=await response.json();if(showSellerFieldFeedback(form,body.fieldIssue)){if(imageStatus)imageStatus.textContent=body.fieldIssue.message;}}catch{/* Generic rejection remains available. */}}
         throw new Error('The product draft was not accepted.');
       }
@@ -140,11 +143,14 @@ const remainingImageSlots = Math.max(0, 5 - existingImageCount);
         for (const [index, file] of files.entries()) {
           const reservationResponse = await fetch('/api/seller/image-reservation', {
             method: 'POST', credentials:'same-origin', redirect:'error', headers: { 'content-type': 'application/json', accept: 'application/json' },
-            body: JSON.stringify({ listing_id: listingId, content_type: file.type, alt_text: `${String(payload.get('title') ?? 'Product')} photo ${index + 1}` }),
+            body: JSON.stringify({ expected_user:payload.get('expected_user'), listing_id: listingId, content_type: file.type, alt_text: `${String(payload.get('title') ?? 'Product')} photo ${index + 1}` }),
           });
+          if (reservationResponse.status===409) {sessionChanged=true;throw Error('Seller session changed');}
           if (!reservationResponse.ok) { imageFailure = true; continue; }
           const { path } = await reservationResponse.json();
           if (!isCanonicalSellerImagePath(path,String(payload.get('business_id')),listingId) || !path.endsWith('.'+sellerImageExtension(file.type))) throw new Error('Photo reservation confirmation unavailable.');
+          const {data:verified,error:verifyError}=await supabase.auth.getUser();
+          if(verifyError||verified.user?.id!==payload.get('expected_user')){sessionChanged=true;throw Error('Seller session changed');}
           const { error: uploadError } = await supabase.storage.from('listing-images').upload(path, file, { contentType: file.type, upsert: false });
           if (uploadError) {
             imageFailure = true;
@@ -158,8 +164,8 @@ const remainingImageSlots = Math.max(0, 5 - existingImageCount);
       saveUncertain = conflict || Boolean(savedListingId) || !rejected;
       if (imageStatus) {
         imageStatus.hidden = false; imageStatus.classList.add('is-error');
-        imageStatus.textContent = conflict ? 'This draft changed. Your fields and selected photos are retained. Open the current draft separately and compare before editing again; this save was not retried.' : savedListingId ? 'Draft saved; photo upload is unconfirmed. Open the saved draft before retrying.' : rejected ? 'Draft not accepted. Check the fields and any conflicting product name.' : 'Save confirmation unavailable. Check your drafts before trying again.';
-        if (saveUncertain) { const link = document.createElement('a'); link.textContent = savedListingId ? 'Open saved draft' : 'Check your drafts'; link.href = savedListingId ? `/seller/products/${savedListingId}?images=unavailable` : '/seller'; imageStatus.append(' ',link); }
+        imageStatus.textContent = sessionChanged ? 'Your seller session changed. No further changes will be sent. Open your current seller workspace and review before continuing.' : conflict ? 'This draft changed. Your fields and selected photos are retained. Open the current draft separately and compare before editing again; this save was not retried.' : savedListingId ? 'Draft saved; photo upload is unconfirmed. Open the saved draft before retrying.' : rejected ? 'Draft not accepted. Check the fields and any conflicting product name.' : 'Save confirmation unavailable. Check your drafts before trying again.';
+        if (saveUncertain) { const link = document.createElement('a'); link.textContent = sessionChanged ? 'Open seller workspace' : savedListingId ? 'Open saved draft' : 'Check your drafts'; link.href = sessionChanged ? '/seller' : savedListingId ? `/seller/products/${savedListingId}?images=unavailable` : '/seller'; imageStatus.append(' ',link); }
       }
       if (submitButton) submitButton.disabled = saveUncertain;
     }

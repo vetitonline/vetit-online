@@ -28,6 +28,8 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     const supabase = createSupabaseServerClient({ request, cookies });
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return redirect(request, `/login?mode=join&next=${encodeURIComponent(returnPath)}`);
+    if(form.getAll('expected_user').length>1)return new Response('Ambiguous seller submission.',{status:400,headers:{'cache-control':'no-store'}});
+    if(form.get('expected_user')!==user.id)return new Response('Seller session changed. Reload the draft before submitting.',{status:409,headers:{'cache-control':'no-store'}});
     const { data: membership, error: membershipError } = await supabase.from('business_memberships')
       .select('profile_id, business_id, member_role, membership_status').eq('business_id', businessId).eq('profile_id', user.id)
       .eq('membership_status', 'active').maybeSingle();

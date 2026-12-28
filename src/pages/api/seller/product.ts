@@ -27,8 +27,9 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     if (auth.state !== 'authenticated') return redirect(request, '/login?mode=join&next=%2Fseller%2Fproducts%2Fnew');
     const { supabase, user } = auth;
     let form:FormData;
-    try { form = await request.formData(); assertSingleSellerFields(form, ['business_id', 'listing_id','expected_revision']); }
+    try { form = await request.formData(); assertSingleSellerFields(form, ['business_id', 'listing_id','expected_revision','expected_user']); }
     catch { return new Response('Invalid seller product form.', { status: 400 }); }
+    if(form.get('expected_user')!==user.id)return Response.json({state:'conflict',error:'seller_session_changed'},{status:409,headers:{'cache-control':'no-store'}});
     const businessId = String(form.get('business_id') ?? '').trim();
     const listingId = String(form.get('listing_id') ?? '').trim() || null;
     if (!isSellerUuid(businessId) || (listingId && !isSellerUuid(listingId))) return new Response('Choose a valid seller profile.', { status: 400 });

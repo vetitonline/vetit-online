@@ -23,6 +23,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     if (!body.ok) return json({ error: 'invalid_image_request' }, body.status);
     const input = body.value as Record<string, unknown> | null;
     if (!input || typeof input !== 'object' || Array.isArray(input)) return json({ error: 'invalid_image_request' }, 400);
+    if(input.expected_user!==user.id)return json({error:'seller_session_changed'},409);
     const listingId = String(input?.listing_id ?? '').trim();
     const extension = sellerImageExtension(input?.content_type);
     const altText = String(input?.alt_text ?? '').trim();
@@ -72,6 +73,7 @@ export const DELETE: APIRoute = async ({ request, cookies }) => {
     if (!body.ok) return json({ error: 'invalid_image_request' }, body.status);
     const input = body.value as Record<string, unknown> | null;
     if (!input || typeof input !== 'object' || Array.isArray(input)) return json({ error: 'invalid_image_request' }, 400);
+    if(input.expected_user!==user.id)return json({error:'seller_session_changed'},409);
     const imageId = String(input?.image_id ?? '').trim();
     if (!isSellerUuid(imageId)) return json({ error: 'invalid_image_request' }, 400);
     const { error } = await supabase.rpc('cancel_seller_image_reservation', { p_image_id: imageId });

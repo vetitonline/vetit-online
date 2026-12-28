@@ -12,17 +12,17 @@ class Element{
  set textContent(value){this.text=value;this.children=[];}get textContent(){return this.text??'';}
  addEventListener(name,callback){this.listeners[name]=callback;}append(...children){this.children.push(...children);}
 }
-function mount({fetchImpl,upload=async()=>({error:null}),files=[{type:'image/png',size:100,name:'synthetic.png'}],fields={}}={}){
+function mount({fetchImpl,upload=async()=>({error:null}),files=[{type:'image/png',size:100,name:'synthetic.png'}],fields={},verifiedActor=id}={}){
  const button=new Element(),status=new Element(),images=new Element(),form=new Element();images.files=files;images.dataset.maxImages='5';form.action='http://localhost:4321/api/seller/product';
  let listingField=null,deletes=0,fieldIssue=null;const navigations=[];
  form.querySelector=selector=>({'[data-product-images]':images,'[data-image-status]':status,'button[type="submit"]':button,'input[name="species_ids"]:checked':{checked:true},'input[name="listing_id"]':listingField,'[data-seller-category]':{options:[{value:id,dataset:{species:id}}]}})[selector]??null;
  form.append=element=>{listingField=element;};
- class SyntheticFormData extends FormData{constructor(){super();for(const [key,value] of Object.entries({title:'Synthetic draft',business_id:id,category_id:id,species_ids:id,base_amount_minor:'100',...fields}))this.set(key,value);if(listingField)this.set('listing_id',listingField.value);}}
+ class SyntheticFormData extends FormData{constructor(){super();for(const [key,value] of Object.entries({title:'Synthetic draft',expected_user:id,business_id:id,category_id:id,species_ids:id,base_amount_minor:'100',...fields}))this.set(key,value);if(listingField)this.set('listing_id',listingField.value);}}
  const document={querySelector:selector=>selector==='[data-seller-product-form]'?form:null,createElement:()=>new Element()};
  const window={addEventListener(){},location:{assign:url=>navigations.push(url)}};
  const source=fs.readFileSync(new URL('../src/components/seller/SellerProductForm.astro',import.meta.url),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
  const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
- const modules={'../../lib/supabase/browser':{createSupabaseBrowserClient:()=>({storage:{from:()=>({upload,remove:async()=>{deletes++;}})}})},'../../lib/seller/image-selection.js':{validateSellerImageSelection},'../../lib/seller/validation.js':sellerValidation,'../../lib/seller/field-feedback.js':{clearSellerFieldFeedback:()=>{fieldIssue=null;},showSellerFieldFeedback:(_form,issue)=>{fieldIssue=issue;return Boolean(issue);}}};
+ const modules={'../../lib/supabase/browser':{createSupabaseBrowserClient:()=>({auth:{getUser:async()=>({data:{user:{id:verifiedActor}},error:null})},storage:{from:()=>({upload,remove:async()=>{deletes++;}})}})},'../../lib/seller/image-selection.js':{validateSellerImageSelection},'../../lib/seller/validation.js':sellerValidation,'../../lib/seller/field-feedback.js':{clearSellerFieldFeedback:()=>{fieldIssue=null;},showSellerFieldFeedback:(_form,issue)=>{fieldIssue=issue;return Boolean(issue);}}};
  new Function('require','exports','document','window','fetch','FormData',compiled)(name=>{if(!(name in modules))throw Error('Unexpected dependency');return modules[name];},{},document,window,fetchImpl,SyntheticFormData);
  return{button,status,navigations,fieldIssue:()=>fieldIssue,deletes:()=>deletes,listingField:()=>listingField,submit:()=>form.listeners.submit({preventDefault(){}})};
 }
@@ -51,3 +51,11 @@ test('double submit and failed upload responses preserve existing objects and re
  const pending=ui.submit();await ready;await ui.submit();finish(new Response(JSON.stringify({listingId:id})));await pending;assert.equal(saves,1);assert.equal(ui.deletes(),0);assert.match(ui.navigations[0],/images=unavailable/);
 });
 test('validated photo paths upload with replacement disabled; forged reservation paths preserve the saved draft and never upload',async()=>{for(const valid of [true,false]){let uploads=0;const ui=mount({fetchImpl:async url=>new Response(JSON.stringify(url.includes('image-reservation')?{imageId:id,path:valid?`${id}/${id}/${id}.png`:`${id}/${id}/../foreign.png`}:{listingId:id})),upload:async(path,_file,options)=>{uploads++;assert.equal(path,`${id}/${id}/${id}.png`);assert.equal(options.upsert,false);return{error:null};}});await ui.submit();assert.equal(uploads,valid?1:0);assert.equal(ui.listingField().value,id);assert.equal(ui.deletes(),0);if(valid)assert.equal(ui.navigations[0],`/seller/products/${id}?saved=1`);else{assert.equal(ui.button.disabled,true);assert.match(ui.status.textContent,/Draft saved/);}}});
+
+test('changed seller account stops draft retry or further photo upload and directs to current workspace',async()=>{
+ let requests=0;const rejected=mount({files:[],fetchImpl:async()=>{requests++;return Response.json({error:'seller_session_changed'},{status:409});}});
+ await rejected.submit();await rejected.submit();assert.equal(requests,1);assert.equal(rejected.button.disabled,true);assert.match(rejected.status.textContent,/seller session changed/);
+ let uploads=0,reserves=0;const saved=mount({verifiedActor:'10000000-0000-4000-8000-000000000002',fetchImpl:async(url,opts)=>{
+ if(url.includes('image-reservation')){reserves++;assert.equal(JSON.parse(opts.body).expected_user,id);return Response.json({path:`${id}/${id}/${id}.png`});}assert.equal(opts.body.get('expected_user'),id);return Response.json({listingId:id});},upload:async()=>{uploads++;}});
+ await saved.submit();assert.equal(reserves,1);assert.equal(uploads,0);assert.equal(saved.button.disabled,true);assert.match(saved.status.textContent,/seller session changed/);assert.equal(saved.status.children.find(c=>typeof c!=='string').href,'/seller');
+});

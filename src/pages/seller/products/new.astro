@@ -12,6 +12,7 @@ Astro.response.headers.set('Vary', 'Cookie, Authorization');
 let taxonomy: Awaited<ReturnType<typeof getSellerTaxonomy>> | null = null;
 let catalogBusinesses: Array<{id:string;display_name:string}> = [];
 let selectedBusiness: {id:string;display_name:string} | null = null;
+let actorId: string | null = null;
 let unavailable = false;
 let selectionRejected = false;
 const requested = Astro.url.searchParams.getAll('business');
@@ -26,6 +27,7 @@ if (!getSupabasePublicConfig()) {
       const next = '/seller/products/new' + (validRequest && requested.length===1 ? '?business='+encodeURIComponent(requested[0]) : '');
       return Astro.redirect('/login?mode=join&next='+encodeURIComponent(next), 302);
     }
+    actorId=dashboard.user.id;
     const eligible = sellerCatalogueBusinessIds(dashboard.businesses,dashboard.memberships);
     catalogBusinesses = dashboard.businesses.filter(business => eligible.has(business.id));
     if (!validRequest || (requested.length===1 && !catalogBusinesses.some(b=>b.id===requested[0]))) {
@@ -55,6 +57,6 @@ if (!getSupabasePublicConfig()) {
   {unavailable || (taxonomy && taxonomy.state !== 'available') ? <section class="seller-panel"><h1>Product editor is unavailable</h1><p>Vetit could not load the protected seller catalogue. Please try again shortly.</p><a href="/seller">Return to seller dashboard</a></section> : (selectionRejected || !catalogBusinesses.length) ? <section class="seller-panel"><h1>Catalogue access required</h1><p>The selected business is unavailable or you do not have permission to create products for it. No other business has been selected.</p>{catalogBusinesses.length>0&&<><a href="/seller/products/new">Choose an eligible business</a> · </>}<a href="/seller">Return to seller dashboard</a></section> : !selectedBusiness ? <section class="seller-panel"><h1>Choose the business for this draft</h1><p>Select the business that owns the product. / उत्पाद के लिए व्यवसाय चुनें।</p><ul>{catalogBusinesses.map(business=><li><a href={`/seller/products/new?business=${business.id}`}>{business.display_name}</a></li>)}</ul><a href="/seller">Return to seller dashboard</a></section> : <section class="seller-panel seller-form-panel">
     <span class="section-label dark-label"><span></span>Seller catalogue</span><h1>Create a product draft</h1><p>Seller: <strong>{selectedBusiness.display_name}</strong>{catalogBusinesses.length>1&&<> · <a href="/seller/products/new">Choose another business</a></>}</p><p>Choose a Vetit category and the pets or livestock this product is for. You can save now and submit for review later.</p>
     {Astro.url.searchParams.has('error') && <p class="seller-feedback is-error" role="alert">The draft could not be saved. Review the details and try again.</p>}
-    {!taxonomy?.categories.length || !taxonomy.animals.length ? <p class="seller-empty">Vetit categories are not available yet. Please try again later.</p> : <SellerProductForm businesses={[selectedBusiness]} selectedBusinessId={selectedBusiness.id} categories={taxonomy.categories} animals={taxonomy.animals} />}
+    {!taxonomy?.categories.length || !taxonomy.animals.length ? <p class="seller-empty">Vetit categories are not available yet. Please try again later.</p> : <SellerProductForm actorId={actorId!} businesses={[selectedBusiness]} selectedBusinessId={selectedBusiness.id} categories={taxonomy.categories} animals={taxonomy.animals} />}
   </section>}
 </main></div></body></html>
