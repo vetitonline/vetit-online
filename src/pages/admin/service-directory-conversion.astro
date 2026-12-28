@@ -1,0 +1,43 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {directoryConversionEnabled,loadDirectoryConversion} from '../../lib/services/directory-conversion.server.js';
+import {directoryStates} from '../../lib/services/directory-public.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const result=await loadDirectoryConversion({
+ enabled:directoryConversionEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_CONVERSION),
+ request:Astro.request,authenticate:()=>authenticateApiRequest(Astro.request,Astro.cookies),
+ invoke:(auth,args)=>{
+  const rpc=auth.supabase.rpc.bind(auth.supabase) as unknown as (name:string,args:object)=>PromiseLike<{data:unknown;error:unknown}>;
+  return rpc('vetit_admin_directory_conversion',args);
+ }
+});
+if(result.state==='unauthenticated')return Astro.redirect('/admin/login',302);
+Astro.response.status=result.status;
+const summary=result.state==='available'?result.summary:null;
+const c=summary?.counts;
+const stageRows=c?[
+ ['Contacts ever released',c.released],
+ ['At least one ownership claim offered',c.claimOffered],
+ ['At least one ownership claim accepted',c.claimAccepted],
+ ['Ownership association recorded',c.ownershipAssociated],
+ ['Accepted claim awaiting review (not yet associated)',c.awaitingReview]
+] as const:[];
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Directory acquisition progress | Vetit Admin</title></head>
+<body><div class="page-shell"><SiteHeader adminMode/><main class="seller-page"><section class="seller-panel">
+<h1>Directory acquisition progress</h1><p><a href="/admin/service-directory-intake">Directory intake</a> · <a href="/admin">Administration</a></p>
+{summary&&c?<><p>Private staff summary of previously released contacts in India. Each contact counts once per milestone, even if multiple owners submitted claims. An ownership association is not provider verification or an activated service.</p>
+<form action="/admin/service-directory-conversion" method="get" class="seller-form"><label>State or union territory<select name="state"><option value="">All India</option>{directoryStates.map(state=><option value={state} selected={summary.region===state}>{state}</option>)}</select></label>
+<label>City (optional; select state first)<input name="city" maxlength="100" value={summary.city??''}/></label><button class="button button-primary" type="submit">View progress</button></form>
+<h2>{summary.city?summary.city+', '+summary.region:summary.region??'All India'}</h2><p>Snapshot: <time datetime={summary.snapshotAt}>{new Date(summary.snapshotAt).toISOString().slice(0,10)} UTC</time></p>
+<section class="seller-panel"><h3>Contact visibility</h3><dl><dt>Currently visible</dt><dd>{c.visible}</dd><dt>Expired</dt><dd>{c.expired}</dd><dt>Withdrawn</dt><dd>{c.withdrawn}</dd><dt>Total ever released</dt><dd>{c.released}</dd></dl></section>
+<section class="seller-panel"><h3>Recorded acquisition milestones</h3><dl>{stageRows.map(([label,value])=><><dt>{label}</dt><dd>{value}</dd></>)}</dl><p>Associated contacts still visible: {c.associatedVisible}. Historical milestones are not a count of currently verified businesses.</p></section>
+<p>Contact clicks, call outcomes, appointments, repeat bookings and revenue are not measured here. The introductory 90-day no-commission offer does not automatically activate a paid plan.</p>
+</>:<p role="alert">{result.state==='invalid_request'?'Choose a valid state before entering a city.':'The private acquisition summary is unavailable or access was not granted.'} {result.state==='invalid_request'&&<a href="/admin/service-directory-conversion">Start again</a>}</p>}
+</section></main></div></body></html>

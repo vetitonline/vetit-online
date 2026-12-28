@@ -3,6 +3,7 @@ import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
 import {randomUUID} from 'node:crypto';
 import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {directoryConversionEnabled} from '../../lib/services/directory-conversion.server.js';
 import {directoryCorrectionsEnabled} from '../../lib/services/directory-corrections.server.js';
 import {directoryReleaseEnabled} from '../../lib/services/directory-release.server.js';
 import {directoryClaimsEnabled} from '../../lib/services/directory-claims.server.js';
@@ -27,6 +28,7 @@ else if(!allowed)Astro.response.status=403;
 {directoryClaimsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_CLAIMS)&&<p><a href="/admin/service-directory-claims">Coordinate private ownership claims</a></p>}
 {directoryReleaseEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_RELEASE)&&<p><a href="/admin/service-directory-release">Review contact releases and withdrawals</a></p>}
 {directoryCorrectionsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_CORRECTIONS)&&<p><a href="/admin/service-directory-corrections">Review correction and removal requests</a></p>}
+{directoryConversionEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_CONVERSION)&&<p><a href="/admin/service-directory-conversion">View directory acquisition progress</a></p>}
 <p>Test staff workspace only. Import a single reviewed research candidate, not a public provider listing. No contact, booking, verification, fees or publication will be activated.</p>
 <fieldset class="seller-form" data-directory-fields>
 <legend>Original research and completed review</legend>

@@ -24,6 +24,7 @@ on:
       - 'src/pages/service-directory.astro'
       - 'src/pages/service-directory-report.astro'
       - 'src/pages/admin/service-directory-corrections.astro'
+      - 'src/pages/admin/service-directory-conversion.astro'
       - 'src/pages/admin/service-directory-intake.astro'
       - 'src/pages/admin/service-directory-claims.astro'
       - 'src/pages/seller/directory-claim.astro'
@@ -49,7 +50,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Directory-only offline tests
-        run: node --test tests/service-directory-candidates.test.mjs tests/service-directory-review.test.mjs tests/service-directory-api.test.mjs tests/service-directory-browser.test.mjs tests/service-directory-claims-api.test.mjs tests/service-directory-claim-workspace.test.mjs tests/service-directory-native-claim.test.mjs tests/service-directory-public-api.test.mjs tests/service-directory-discovery.test.mjs tests/service-directory-release-api.test.mjs tests/service-directory-corrections-api.test.mjs tests/service-directory-corrections-workspace.test.mjs tests/service-directory-native-correction.test.mjs
+        run: node --test tests/service-directory-candidates.test.mjs tests/service-directory-review.test.mjs tests/service-directory-api.test.mjs tests/service-directory-browser.test.mjs tests/service-directory-claims-api.test.mjs tests/service-directory-claim-workspace.test.mjs tests/service-directory-native-claim.test.mjs tests/service-directory-public-api.test.mjs tests/service-directory-discovery.test.mjs tests/service-directory-release-api.test.mjs tests/service-directory-corrections-api.test.mjs tests/service-directory-corrections-workspace.test.mjs tests/service-directory-native-correction.test.mjs tests/service-directory-conversion.test.mjs
       - name: Isolated PostgreSQL access and intake rehearsal
         shell: bash
         run: |
@@ -68,3 +69,4 @@ jobs:
           "$pg_bin/psql" -X -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 53674 -U vetit_test -d vetit_directory_scratch -f tests/service-directory-claims.postgres.sql
           "$pg_bin/psql" -X -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 53674 -U vetit_test -d vetit_directory_scratch -f tests/service-directory-publication.postgres.sql
           "$pg_bin/psql" -X -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 53674 -U vetit_test -d vetit_directory_scratch -f tests/service-directory-corrections.postgres.sql
+          "$pg_bin/psql" -X -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 53674 -U vetit_test -d vetit_directory_scratch -f tests/service-directory-conversion.postgres.sql
