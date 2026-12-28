@@ -1,0 +1,20 @@
+---
+import '../../styles.css';
+import SiteHeader from '../components/SiteHeader.astro';
+import {directoryPrivacyEmail} from '../lib/services/directory-privacy.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','no-store');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const email=directoryPrivacyEmail(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_PRIVACY_CONTACT,import.meta.env.VETIT_DIRECTORY_PRIVACY_EMAIL);
+if(!email)Astro.response.status=404;
+else if(Astro.request.method!=='GET'){Astro.response.status=405;Astro.response.headers.set('Allow','GET');}
+else if(Astro.url.searchParams.size)Astro.response.status=400;
+const allowed=Boolean(email)&&Astro.request.method==='GET'&&!Astro.url.searchParams.size;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Directory corrections and removal | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader/><main class="service-marketplace">
+<h1>Directory corrections and removal</h1>
+{allowed?<section class="seller-panel"><h2>Contact us without an account</h2><p>If a contact-only business listing contains incorrect information or you want it reviewed for removal, you do not need to register or claim the business.</p><p>Email <a href={'mailto:'+email}>{email}</a> with the business name, city and public directory reference (if available). Explain whether you are requesting correction or removal. Do not include passwords, identity documents, financial, clinical or other sensitive information.</p><p>Sending email opens a request for review; it does not itself remove a listing, verify ownership or create a provider account. The email is sent only if you send it from your own email application.</p></section>:<p role="alert">The no-account directory contact is not available in this environment.</p>}
+<p><a href="/service-directory">Return to the contact directory</a></p>
+</main></div></body></html>

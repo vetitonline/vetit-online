@@ -1,10 +1,11 @@
 import {TEST_SUPABASE_ORIGIN,resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
 import {normalizeDirectoryContactQuery,projectDirectoryContactPage} from '../../src/lib/services/directory-public.js';
+import {requestDirectoryPrivacyContact,validDirectoryPrivacyEmail} from '../../src/lib/services/directory-privacy.js';
 import {requestDirectoryContacts} from '../../src/lib/services/directory-public-client.js';
 export const nativeDirectoryPublicEnabled=(url,flag,revision)=>url===TEST_SUPABASE_ORIGIN&&flag==='true'&&typeof revision==='string'&&/^[a-f0-9]{40}$/.test(revision);
 const blank=phase=>({phase,query:null,page:null,message:null});
 /** Contact discovery has no account, device location or booking identifiers. */
-export function createNativeDirectoryDiscovery({apiBaseUrl,testApiOrigin,render,open,request=requestDirectoryContacts}){
+export function createNativeDirectoryDiscovery({apiBaseUrl,testApiOrigin,render,open,request=requestDirectoryContacts,requestPrivacy=requestDirectoryPrivacyContact}){
  const base=resolveMobileApiBase(apiBaseUrl,testApiOrigin);
  let state=blank('idle'),active=true,foreground=true,pending=null,epoch=0;
  const publish=s=>{state=s;if(active)render(s);};
@@ -52,6 +53,28 @@ export function createNativeDirectoryDiscovery({apiBaseUrl,testApiOrigin,render,
    const entry=state.page.items.find(row=>row.directoryId===directoryId),value=entry?.[field];
    if(!value)return Promise.resolve();
    return run(state.query,{directoryId,field,value});
+  },
+  async privacyContact(directoryId=null){
+   if(!active||!foreground||pending)return;
+   const entry=directoryId!==null&&state.phase==='ready'?state.page?.items.find(row=>row.directoryId===directoryId):null;
+   if(directoryId!==null&&!entry)return;
+   const context={privacyReference:directoryId,privacyBusiness:entry?entry.name+' · '+entry.city+', '+entry.state:null};
+   const controller=new AbortController(),generation=++epoch;pending=controller;
+   const live=()=>active&&foreground&&pending===controller&&epoch===generation&&!controller.signal.aborted;
+   publish({...blank('checking-privacy'),...context});
+   const unavailable=()=>publish({...blank('privacy'),...context,privacyEmail:null});
+   const timer=setTimeout(()=>{if(live()){unavailable();controller.abort();pending=null;}},10000);
+   try{
+    const email=await requestPrivacy({apiBaseUrl:base,testApiOrigin:base,signal:controller.signal});
+    if(live()){if(validDirectoryPrivacyEmail(email))publish({...blank('privacy'),...context,privacyEmail:email});else unavailable();}
+   }catch{if(live())unavailable();}
+   finally{clearTimeout(timer);if(pending===controller)pending=null;}
+  },
+  async openPrivacyEmail(){
+   if(!active||!foreground||pending||state.phase!=='privacy'||!validDirectoryPrivacyEmail(state.privacyEmail))return;
+   const generation=epoch;
+   try{await open('mailto:'+state.privacyEmail);}
+   catch{if(active&&foreground&&epoch===generation)publish({...state,message:'Unable to open email. Copy the displayed address into your email app.'});}
   },
   clear(){if(active)invalidate(foreground?'idle':'paused');},
   pause(){foreground=false;invalidate('paused');},

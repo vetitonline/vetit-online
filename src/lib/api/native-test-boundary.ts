@@ -61,6 +61,7 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
   const url=new URL(request.url);
   const path=url.pathname.replace(/\/$/,'');
   const method=request.method;
+  if(method==='GET'&&path==='/api/services/directory-privacy')return url.searchParams.size?reject(400,'Invalid directory privacy request'):undefined;
   if(method==='GET'&&path==='/api/services/directory'){try{normalizeDirectoryContactQuery(url.searchParams);return;}catch{return reject(400,'Invalid contact directory request');}}
   if(method==='GET'&&path==='/api/services/provider'){
     const id=url.searchParams.get('businessId');
