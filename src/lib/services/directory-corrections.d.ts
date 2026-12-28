@@ -1,0 +1,13 @@
+export type CorrectionReason='incorrect-contact'|'incorrect-details'|'privacy'|'owner-request'|'source-rights'|'duplicate'|'stale';
+export type CorrectionOutcome='withdrawn'|'no-change';
+type Base={expectedActor:string};
+type Read=Base&{action:'read';requestId:string};
+export type ReporterCorrectionCommand=Read|Base&{action:'submit';requestId:string;directoryId:string;requestType:'correct'|'remove';reason:CorrectionReason;confirmed:true};
+export type AdminCorrectionCommand=Read|Base&{action:'resolve';requestId:string;decisionId:string;evidenceRef:string;outcome:CorrectionOutcome;reviewed:true;confirmed:true}|Base&{action:'queue';afterAt:string|null;afterId:string|null;limit:number};
+export type CorrectionReceipt={scope:'private-directory-correction';requestId:string;directoryId:string;requestType:'correct'|'remove';reason:CorrectionReason;status:'pending'|CorrectionOutcome;submittedAt:string;resolvedAt:string|null;publicationChangedByRequest:false;providerVerified:false;bookingEnabled:false};
+export type CorrectionQueue={items:CorrectionReceipt[];hasMore:boolean};
+export const correctionReasons:readonly CorrectionReason[];
+export function normalizeDirectoryCorrectionCommand(mode:'reporter',input:unknown):ReporterCorrectionCommand;
+export function normalizeDirectoryCorrectionCommand(mode:'admin',input:unknown):AdminCorrectionCommand;
+export function projectDirectoryCorrectionReceipt(value:unknown,command?:ReporterCorrectionCommand|AdminCorrectionCommand):CorrectionReceipt;
+export function projectDirectoryCorrectionQueue(value:unknown,command:Extract<AdminCorrectionCommand,{action:'queue'}>):CorrectionQueue;

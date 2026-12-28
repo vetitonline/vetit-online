@@ -40,6 +40,7 @@ const signedMethods = new Map<string,readonly string[]>([
   ['/api/seller/provider-setup',['GET','POST']],
   ['/api/seller/provider-activation',['GET','POST']],
   ['/api/seller/directory-claim',['POST']],
+  ['/api/services/directory-correction',['POST']],
   ['/api/seller/provider-services',['GET','POST','PATCH']],
   ['/api/seller/operations',['GET']],
   ['/api/seller/stock-health',['GET','POST']],
@@ -105,6 +106,7 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
   if(path==='/api/seller/stock-health'){try{if(method==='GET')stockHealthQuery(url.searchParams);else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid stock health request');}}
   if((path==='/api/seller/inventory'||path==='/api/seller/stock-batch')&&url.search)return reject(400,'Invalid stock adjustment request');
   if(path==='/api/seller/directory-claim'&&url.search)return reject(400,'Invalid directory claim request');
+  if(path==='/api/services/directory-correction'&&url.search)return reject(400,'Invalid directory correction request');
   if(path==='/api/seller/provider-activation'){
     const p=url.searchParams,view=p.get('view'),id=p.get('request');
     if(p.size!==0&&(method!=='GET'||!(p.size===1&&view==='queue'||p.size===2&&view==='case'&&id!==null&&uuid.test(id))))return reject(400,'Invalid provider activation request');

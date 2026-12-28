@@ -13,6 +13,9 @@ on:
       - 'src/pages/api/admin/service-directory-intake.ts'
       - 'src/pages/api/admin/service-directory-claim.ts'
       - 'src/pages/api/admin/service-directory-release.ts'
+      - 'src/pages/api/admin/service-directory-correction.ts'
+      - 'src/pages/api/services/directory-correction.ts'
+      - 'src/lib/api/native-test-boundary.ts'
       - 'src/pages/admin/service-directory-release.astro'
       - 'src/pages/api/seller/directory-claim.ts'
       - 'src/pages/api/services/directory.ts'
@@ -42,7 +45,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Directory-only offline tests
-        run: node --test tests/service-directory-candidates.test.mjs tests/service-directory-review.test.mjs tests/service-directory-api.test.mjs tests/service-directory-browser.test.mjs tests/service-directory-claims-api.test.mjs tests/service-directory-claim-workspace.test.mjs tests/service-directory-native-claim.test.mjs tests/service-directory-public-api.test.mjs tests/service-directory-discovery.test.mjs tests/service-directory-release-api.test.mjs
+        run: node --test tests/service-directory-candidates.test.mjs tests/service-directory-review.test.mjs tests/service-directory-api.test.mjs tests/service-directory-browser.test.mjs tests/service-directory-claims-api.test.mjs tests/service-directory-claim-workspace.test.mjs tests/service-directory-native-claim.test.mjs tests/service-directory-public-api.test.mjs tests/service-directory-discovery.test.mjs tests/service-directory-release-api.test.mjs tests/service-directory-corrections-api.test.mjs
       - name: Isolated PostgreSQL access and intake rehearsal
         shell: bash
         run: |
