@@ -9,6 +9,8 @@ on:
       - 'mobile/src/directory-claim.*'
       - 'mobile/src/NativeDirectoryClaim.tsx'
       - 'mobile/src/directory-discovery.*'
+      - 'mobile/src/directory-correction.*'
+      - 'mobile/src/NativeDirectoryCorrection.tsx'
       - 'mobile/src/NativeServiceDirectory.tsx'
       - 'src/pages/api/admin/service-directory-intake.ts'
       - 'src/pages/api/admin/service-directory-claim.ts'
@@ -47,7 +49,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Directory-only offline tests
-        run: node --test tests/service-directory-candidates.test.mjs tests/service-directory-review.test.mjs tests/service-directory-api.test.mjs tests/service-directory-browser.test.mjs tests/service-directory-claims-api.test.mjs tests/service-directory-claim-workspace.test.mjs tests/service-directory-native-claim.test.mjs tests/service-directory-public-api.test.mjs tests/service-directory-discovery.test.mjs tests/service-directory-release-api.test.mjs tests/service-directory-corrections-api.test.mjs tests/service-directory-corrections-workspace.test.mjs
+        run: node --test tests/service-directory-candidates.test.mjs tests/service-directory-review.test.mjs tests/service-directory-api.test.mjs tests/service-directory-browser.test.mjs tests/service-directory-claims-api.test.mjs tests/service-directory-claim-workspace.test.mjs tests/service-directory-native-claim.test.mjs tests/service-directory-public-api.test.mjs tests/service-directory-discovery.test.mjs tests/service-directory-release-api.test.mjs tests/service-directory-corrections-api.test.mjs tests/service-directory-corrections-workspace.test.mjs tests/service-directory-native-correction.test.mjs
       - name: Isolated PostgreSQL access and intake rehearsal
         shell: bash
         run: |
