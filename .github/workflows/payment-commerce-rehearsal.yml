@@ -262,6 +262,8 @@ on:
       - 'tests/seller-business-route.test.mjs'
       - 'tests/native-seller-handoff.test.mjs'
       - 'tests/native-seller-catalogue.test.mjs'
+      - 'tests/seller-catalogue-work-queue.test.mjs'
+      - 'src/lib/seller/workspace.*'
       - 'src/lib/seller/operations*.js'
       - 'src/lib/seller/fulfilment-actions.js'
       - 'src/lib/seller/dispatch-address.*'
@@ -456,7 +458,7 @@ jobs:
       - name: Native Test API gateway and verified session integration
         run: node --test tests/native-api-boundary.test.mjs tests/api-auth-verification.test.mjs tests/provider-profile.test.mjs tests/service-marketplace-discovery.test.mjs tests/seller-dispatch-address.test.mjs tests/customer-cancellation.test.mjs
       - name: Native seller onboarding and catalogue regression
-        run: node --test tests/seller-onboarding-native.test.mjs tests/seller-business-route.test.mjs tests/seller-validation.test.mjs tests/native-seller-handoff.test.mjs tests/native-seller-catalogue.test.mjs
+        run: node --test tests/seller-onboarding-native.test.mjs tests/seller-business-route.test.mjs tests/seller-validation.test.mjs tests/native-seller-handoff.test.mjs tests/native-seller-catalogue.test.mjs tests/seller-catalogue-work-queue.test.mjs
       - name: Provider setup contract, API and native component regression
         run: node --test tests/native-service-directory.test.mjs tests/native-directory-privacy.test.mjs tests/native-directory-claim.test.mjs tests/native-provider-setup.test.mjs tests/native-provider-services.test.mjs tests/provider-service-photos.test.mjs tests/provider-activation.test.mjs tests/provider-availability.test.mjs tests/provider-batch-ui.test.mjs tests/native-provider-appointments.test.mjs tests/native-appointments.test.mjs
       - name: Seller verification and reviewer regression

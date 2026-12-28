@@ -11,7 +11,7 @@ export function filterSellerProducts(products, {status='',business='',query=''} 
   // without relying on the device's locale or requiring words in title order.
   const fold = value => String(value ?? '').normalize('NFKC').toLowerCase();
   const terms = fold(String(query).slice(0,160)).trim().split(/\s+/u).filter(Boolean);
-  return products.filter(product => (!status || product.moderation_status === status) && (!business || product.business_id === business) && terms.every(term => fold(`${product.title ?? ''} ${product.categoryName ?? ''}`).includes(term)));
+  return products.filter(product => (!status || (status==='needs-work' ? ['draft','rejected'].includes(product.moderation_status) : product.moderation_status === status)) && (!business || product.business_id === business) && terms.every(term => fold(`${product.title ?? ''} ${product.categoryName ?? ''}`).includes(term)));
 }
 
 // Dashboard presentation only: memberships have already been scoped to the verified

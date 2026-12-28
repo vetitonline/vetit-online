@@ -40,6 +40,9 @@ const draftBusinesses = (dashboard?.businesses ?? []).filter(business => canCata
 const query = Astro.url.searchParams;
 const filters = {status:query.get('status') ?? '',business:query.get('business') ?? '',query:query.get('q')?.slice(0,160) ?? ''};
 const visibleProducts = filterSellerProducts(dashboard?.products ?? [],filters);
+const workCount = filterSellerProducts(dashboard?.products ?? [],{...filters,status:'needs-work'}).length;
+const reviewCount = filterSellerProducts(dashboard?.products ?? [],{...filters,status:'submitted'}).length;
+const catalogueFilterLink=(status:string)=>'/seller?'+new URLSearchParams({...filters,status}).toString()+'#seller-catalogue';
 const initialStockActions=allowTestInitialStock(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_INITIAL_STOCK_ACTIONS);
 const operations = dashboard?.user ? await readSellerOperations(dashboard.supabase, dashboard.memberships,initialStockActions) : null;
 const inventoryActions = allowTestInventoryActions(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_INVENTORY_ACTIONS);
@@ -76,9 +79,10 @@ const businessNames = new Map((dashboard?.businesses ?? []).map(business => [bus
       </div>}
 
       {dashboard?.businesses.length ? <section id="seller-catalogue" class="seller-panel seller-products"><div class="seller-section-heading"><div><span class="section-label dark-label"><span></span>Your catalogue</span><h2>Products</h2></div></div>
+        <nav aria-label="Catalogue work queues"><a href={catalogueFilterLink('needs-work')} aria-current={filters.status==='needs-work'?'true':undefined}>Drafts and changes requested ({workCount}) / ड्राफ्ट और सुधार</a> · <a href={catalogueFilterLink('submitted')} aria-current={filters.status==='submitted'?'true':undefined}>Awaiting review ({reviewCount}) / समीक्षा में</a></nav><p class="seller-muted">Counts reflect loaded product records matching the selected business and search. They do not indicate launch approval or stock availability.</p>
         <form method="get" class="seller-business-form" aria-label="Filter your catalogue">
           <label>Search / खोजें<input name="q" value={filters.query} maxlength="160" type="search" /></label>
-          <label>Review status / समीक्षा स्थिति<select name="status"><option value="">All statuses</option>{['draft','submitted','published','rejected'].map(status => <option value={status} selected={filters.status===status}>{sellerListingState(status).label}</option>)}</select></label>
+          <label>Review status / समीक्षा स्थिति<select name="status"><option value="">All statuses</option><option value="needs-work" selected={filters.status==='needs-work'}>Drafts and changes requested / ड्राफ्ट और सुधार</option>{['draft','submitted','published','rejected'].map(status => <option value={status} selected={filters.status===status}>{sellerListingState(status).label}</option>)}</select></label>
           <label>Business / व्यवसाय<select name="business"><option value="">All my businesses</option>{dashboard.businesses.map(business => <option value={business.id} selected={filters.business===business.id}>{business.display_name}</option>)}</select></label>
           <button class="button button-secondary small-button" type="submit">Filter products / उत्पाद छाँटें</button><a href="/seller#seller-catalogue">Clear filters</a>
         </form><p role="status">{visibleProducts.length} of {dashboard.products.length} products shown.</p>

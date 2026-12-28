@@ -63,6 +63,8 @@ export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,webOrigi
  const variantKeys=['variant_sku','variant_name','variant_value','variant_amount_minor'] as const;
  const selectedCategory=view.categories.find(c=>c.id===fields.category_id);
  const visibleProducts=filterNativeSellerCatalogue(view.products,view.categories,state.filters);
+ const workCount=filterNativeSellerCatalogue(view.products,view.categories,{...state.filters,status:'needs-work'}).length;
+ const reviewCount=filterNativeSellerCatalogue(view.products,view.categories,{...state.filters,status:'submitted'}).length;
  const filtersLocked=busy||state.editing||view.phase!=='ready';
  const filterButton=(label:string,selected:boolean,run:()=>void)=><Pressable accessibilityRole="button" accessibilityState={{selected,disabled:filtersLocked}} disabled={filtersLocked} onPress={run}><Text>{selected?'✓ ':''}{label}</Text></Pressable>;
  const setFilter=(key:'query'|'status'|'business',value:string)=>{if(!filtersLocked)setSaved(s=>({...s,filters:{...s.filters,[key]:value}}));};
@@ -82,6 +84,9 @@ export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,webOrigi
  </>}
  </View>}
  {view.phase==='ready'&&view.businesses.length>0&&<View style={{gap:8}}>
+ <Text accessibilityRole="header">{hi?'कैटलॉग कार्य सूची':'Catalogue work queues'}</Text>
+ <View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>{filterButton((hi?'ड्राफ्ट और सुधार':'Drafts and changes requested')+' ('+workCount+')',state.filters.status==='needs-work',()=>setFilter('status','needs-work'))}{filterButton((hi?'समीक्षा में':'Awaiting review')+' ('+reviewCount+')',state.filters.status==='submitted',()=>setFilter('status','submitted'))}</View>
+ <Text>{hi?'गिनती लोड किए गए और खोज से मेल खाने वाले उत्पादों की है। यह लॉन्च की स्वीकृति नहीं है।':'Counts reflect loaded products matching your business and search filters, not approval to launch or stock availability.'}</Text>
  <Text accessibilityRole="header">{copy.search}</Text><TextInput accessibilityLabel={copy.search} value={state.filters.query} maxLength={160} editable={!filtersLocked} onChangeText={value=>setFilter('query',value)}/>
  <Text>{copy.filterHelp}</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>{filterButton(copy.allStatuses,!state.filters.status,()=>setFilter('status',''))}{(['draft','submitted','published','rejected'] as const).map(status=><View key={status}>{filterButton(copy.statusLabels[status],state.filters.status===status,()=>setFilter('status',status))}</View>)}</View>
  <View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>{filterButton(copy.allBusinesses,!state.filters.business,()=>setFilter('business',''))}{view.businesses.map(b=><View key={b.id}>{filterButton(b.name,state.filters.business===b.id,()=>setFilter('business',b.id))}</View>)}</View>
