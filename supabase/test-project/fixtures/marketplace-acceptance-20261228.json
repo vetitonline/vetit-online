@@ -1,0 +1,1213 @@
+{
+  "version": 1,
+  "environment": "isolated-test-only",
+  "market": "IN",
+  "currency": "INR",
+  "source": "Synthetic acceptance fixtures; no real businesses, contacts, credential claims or live activity.",
+  "taxonomyObserved": "2026-12-28",
+  "taxonomy": [
+    {
+      "slug": "adult-cat-food",
+      "name": "Adult Cat Food",
+      "kind": "product",
+      "species": [
+        "cats"
+      ]
+    },
+    {
+      "slug": "adult-dog-food",
+      "name": "Adult Dog Food",
+      "kind": "product",
+      "species": [
+        "dogs"
+      ]
+    },
+    {
+      "slug": "aquarium-pond",
+      "name": "Aquarium and Pond Supplies",
+      "kind": "product",
+      "species": [
+        "aquatic-invertebrates",
+        "fish",
+        "pond-fish"
+      ]
+    },
+    {
+      "slug": "aquatic-feed",
+      "name": "Fish and Invertebrate Food",
+      "kind": "product",
+      "species": [
+        "aquatic-invertebrates",
+        "fish",
+        "pond-fish"
+      ]
+    },
+    {
+      "slug": "aquatic-filtration",
+      "name": "Filtration and Aeration",
+      "kind": "product",
+      "species": [
+        "aquatic-invertebrates",
+        "fish",
+        "pond-fish"
+      ]
+    },
+    {
+      "slug": "aquatic-tanks",
+      "name": "Tanks and Pond Equipment",
+      "kind": "product",
+      "species": [
+        "aquatic-invertebrates",
+        "fish",
+        "pond-fish"
+      ]
+    },
+    {
+      "slug": "aquatic-water-care",
+      "name": "Water Care and Testing",
+      "kind": "product",
+      "species": [
+        "aquatic-invertebrates",
+        "fish",
+        "pond-fish"
+      ]
+    },
+    {
+      "slug": "bird-enrichment",
+      "name": "Bird Toys and Enrichment",
+      "kind": "product",
+      "species": [
+        "birds"
+      ]
+    },
+    {
+      "slug": "bird-food",
+      "name": "Bird Food and Treats",
+      "kind": "product",
+      "species": [
+        "birds"
+      ]
+    },
+    {
+      "slug": "bird-housing",
+      "name": "Cages, Perches and Bedding",
+      "kind": "product",
+      "species": [
+        "birds"
+      ]
+    },
+    {
+      "slug": "calf-feed",
+      "name": "Calf Feed and Rearing Supplies",
+      "kind": "product",
+      "species": [
+        "buffaloes",
+        "cattle"
+      ]
+    },
+    {
+      "slug": "cat-food",
+      "name": "Cat Food",
+      "kind": "product",
+      "species": [
+        "cats"
+      ]
+    },
+    {
+      "slug": "cat-litter",
+      "name": "Litter and Trays",
+      "kind": "product",
+      "species": [
+        "cats"
+      ]
+    },
+    {
+      "slug": "cattle-buffalo-feed",
+      "name": "Cattle and Buffalo Feed",
+      "kind": "product",
+      "species": [
+        "buffaloes",
+        "cattle"
+      ]
+    },
+    {
+      "slug": "dairy-supplies",
+      "name": "Dairy and Milking Supplies",
+      "kind": "product",
+      "species": [
+        "buffaloes",
+        "cattle",
+        "goats",
+        "sheep"
+      ]
+    },
+    {
+      "slug": "dog-food",
+      "name": "Dog Food",
+      "kind": "product",
+      "species": [
+        "dogs"
+      ]
+    },
+    {
+      "slug": "equine-care",
+      "name": "Grooming and Hoof Care",
+      "kind": "product",
+      "species": [
+        "donkeys-mules",
+        "horses"
+      ]
+    },
+    {
+      "slug": "equine-feed",
+      "name": "Equine Feed and Supplements",
+      "kind": "product",
+      "species": [
+        "donkeys-mules",
+        "horses"
+      ]
+    },
+    {
+      "slug": "equine-supplies",
+      "name": "Horse and Equine Supplies",
+      "kind": "product",
+      "species": [
+        "donkeys-mules",
+        "horses"
+      ]
+    },
+    {
+      "slug": "equine-tack",
+      "name": "Tack and Stable Supplies",
+      "kind": "product",
+      "species": [
+        "donkeys-mules",
+        "horses"
+      ]
+    },
+    {
+      "slug": "farm-equipment",
+      "name": "Farm Equipment and Housing",
+      "kind": "product",
+      "species": [
+        "buffaloes",
+        "camels",
+        "cattle",
+        "goats",
+        "other-livestock",
+        "pigs",
+        "sheep"
+      ]
+    },
+    {
+      "slug": "feeding-accessories",
+      "name": "Feeding Accessories",
+      "kind": "product",
+      "species": [
+        "cats",
+        "dogs"
+      ]
+    },
+    {
+      "slug": "herp-food",
+      "name": "Food and Supplements",
+      "kind": "product",
+      "species": [
+        "amphibians",
+        "reptiles"
+      ]
+    },
+    {
+      "slug": "herp-habitats",
+      "name": "Terrariums and Substrates",
+      "kind": "product",
+      "species": [
+        "amphibians",
+        "reptiles"
+      ]
+    },
+    {
+      "slug": "herp-lighting",
+      "name": "Heating, Lighting and Humidity",
+      "kind": "product",
+      "species": [
+        "amphibians",
+        "reptiles"
+      ]
+    },
+    {
+      "slug": "kitten-food",
+      "name": "Kitten Food",
+      "kind": "product",
+      "species": [
+        "cats"
+      ]
+    },
+    {
+      "slug": "livestock-care",
+      "name": "Handling, Hygiene and Animal Care",
+      "kind": "product",
+      "species": [
+        "buffaloes",
+        "camels",
+        "cattle",
+        "goats",
+        "other-livestock",
+        "pigs",
+        "sheep"
+      ]
+    },
+    {
+      "slug": "livestock-feed",
+      "name": "Livestock Feed and Forage",
+      "kind": "product",
+      "species": [
+        "buffaloes",
+        "camels",
+        "cattle",
+        "goats",
+        "other-livestock",
+        "pigs",
+        "sheep"
+      ]
+    },
+    {
+      "slug": "livestock-supplements",
+      "name": "Minerals and Supplements",
+      "kind": "product",
+      "species": [
+        "buffaloes",
+        "camels",
+        "cattle",
+        "goats",
+        "other-livestock",
+        "pigs",
+        "sheep"
+      ]
+    },
+    {
+      "slug": "livestock-supplies",
+      "name": "Livestock Supplies",
+      "kind": "product",
+      "species": [
+        "buffaloes",
+        "camels",
+        "cattle",
+        "goats",
+        "other-livestock",
+        "pigs",
+        "sheep"
+      ]
+    },
+    {
+      "slug": "pet-bedding",
+      "name": "Beds and Carriers",
+      "kind": "product",
+      "species": [
+        "cats",
+        "dogs"
+      ]
+    },
+    {
+      "slug": "pet-bird-supplies",
+      "name": "Pet Bird Supplies",
+      "kind": "product",
+      "species": [
+        "birds"
+      ]
+    },
+    {
+      "slug": "pet-grooming",
+      "name": "Grooming Supplies",
+      "kind": "product",
+      "species": [
+        "cats",
+        "dogs"
+      ]
+    },
+    {
+      "slug": "pet-health",
+      "name": "Health and Hygiene",
+      "kind": "product",
+      "species": [
+        "cats",
+        "dogs"
+      ]
+    },
+    {
+      "slug": "pet-supplies",
+      "name": "Pet Supplies",
+      "kind": "product",
+      "species": [
+        "cats",
+        "dogs"
+      ]
+    },
+    {
+      "slug": "pet-toys",
+      "name": "Toys and Enrichment",
+      "kind": "product",
+      "species": [
+        "cats",
+        "dogs"
+      ]
+    },
+    {
+      "slug": "pet-treats",
+      "name": "Treats",
+      "kind": "product",
+      "species": [
+        "cats",
+        "dogs"
+      ]
+    },
+    {
+      "slug": "pet-walking",
+      "name": "Collars, Leads and Harnesses",
+      "kind": "product",
+      "species": [
+        "dogs"
+      ]
+    },
+    {
+      "slug": "pig-feed",
+      "name": "Pig Feed",
+      "kind": "product",
+      "species": [
+        "pigs"
+      ]
+    },
+    {
+      "slug": "poultry-feed",
+      "name": "Poultry Feed and Supplements",
+      "kind": "product",
+      "species": [
+        "ducks-geese",
+        "poultry",
+        "turkeys-quail"
+      ]
+    },
+    {
+      "slug": "poultry-feeding-equipment",
+      "name": "Poultry Feeders and Drinkers",
+      "kind": "product",
+      "species": [
+        "ducks-geese",
+        "poultry",
+        "turkeys-quail"
+      ]
+    },
+    {
+      "slug": "poultry-housing",
+      "name": "Coops, Bedding and Brooders",
+      "kind": "product",
+      "species": [
+        "ducks-geese",
+        "poultry",
+        "turkeys-quail"
+      ]
+    },
+    {
+      "slug": "poultry-supplies",
+      "name": "Poultry Supplies",
+      "kind": "product",
+      "species": [
+        "ducks-geese",
+        "poultry",
+        "turkeys-quail"
+      ]
+    },
+    {
+      "slug": "puppy-food",
+      "name": "Puppy Food",
+      "kind": "product",
+      "species": [
+        "dogs"
+      ]
+    },
+    {
+      "slug": "reptile-amphibian-supplies",
+      "name": "Reptile and Amphibian Supplies",
+      "kind": "product",
+      "species": [
+        "amphibians",
+        "reptiles"
+      ]
+    },
+    {
+      "slug": "senior-cat-food",
+      "name": "Senior Cat Food",
+      "kind": "product",
+      "species": [
+        "cats"
+      ]
+    },
+    {
+      "slug": "senior-dog-food",
+      "name": "Senior Dog Food",
+      "kind": "product",
+      "species": [
+        "dogs"
+      ]
+    },
+    {
+      "slug": "sheep-goat-feed",
+      "name": "Sheep and Goat Feed",
+      "kind": "product",
+      "species": [
+        "goats",
+        "sheep"
+      ]
+    },
+    {
+      "slug": "small-animal-care",
+      "name": "Small Animal Care and Enrichment",
+      "kind": "product",
+      "species": [
+        "guinea-pigs",
+        "hamsters",
+        "pet-rodents",
+        "rabbits"
+      ]
+    },
+    {
+      "slug": "small-animal-food",
+      "name": "Hay, Food and Treats",
+      "kind": "product",
+      "species": [
+        "guinea-pigs",
+        "hamsters",
+        "pet-rodents",
+        "rabbits"
+      ]
+    },
+    {
+      "slug": "small-animal-housing",
+      "name": "Hutches, Habitats and Bedding",
+      "kind": "product",
+      "species": [
+        "guinea-pigs",
+        "hamsters",
+        "pet-rodents",
+        "rabbits"
+      ]
+    },
+    {
+      "slug": "small-animal-supplies",
+      "name": "Small Animal Supplies",
+      "kind": "product",
+      "species": [
+        "guinea-pigs",
+        "hamsters",
+        "pet-rodents",
+        "rabbits"
+      ]
+    },
+    {
+      "slug": "veterinary-care",
+      "name": "Veterinary Care",
+      "kind": "service",
+      "species": [
+        "cats",
+        "dogs"
+      ]
+    }
+  ],
+  "ownerSlots": [
+    {
+      "key": "pilot-seller",
+      "businessType": "company",
+      "name": "Vetit Test General Pet and Farm Supplies",
+      "phase": "initial"
+    },
+    {
+      "key": "aquatic-seller",
+      "businessType": "company",
+      "name": "Vetit Test Aquatics",
+      "phase": "expanded"
+    },
+    {
+      "key": "livestock-seller",
+      "businessType": "farm",
+      "name": "Vetit Test Livestock Supplies",
+      "phase": "expanded"
+    },
+    {
+      "key": "other-pets-seller",
+      "businessType": "individual",
+      "name": "Vetit Test Other Pets Supplies",
+      "phase": "expanded"
+    },
+    {
+      "key": "vet-provider",
+      "businessType": "company",
+      "name": "Vetit Test Veterinary Centre",
+      "phase": "initial",
+      "provider": {
+        "type": "veterinary_clinic",
+        "city": "Pune",
+        "state": "Maharashtra",
+        "pin": "411001"
+      }
+    },
+    {
+      "key": "groom-provider",
+      "businessType": "company",
+      "name": "Vetit Test Grooming Studio",
+      "phase": "expanded",
+      "provider": {
+        "type": "groomer",
+        "city": "Mumbai",
+        "state": "Maharashtra",
+        "pin": "400001"
+      }
+    },
+    {
+      "key": "daycare-provider",
+      "businessType": "company",
+      "name": "Vetit Test Daycare",
+      "phase": "expanded",
+      "provider": {
+        "type": "daycare",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "pin": "560001"
+      }
+    },
+    {
+      "key": "walking-provider",
+      "businessType": "individual",
+      "name": "Vetit Test Dog Walking",
+      "phase": "expanded",
+      "provider": {
+        "type": "walker",
+        "city": "Chennai",
+        "state": "Tamil Nadu",
+        "pin": "600001"
+      }
+    },
+    {
+      "key": "farm-provider",
+      "businessType": "farm",
+      "name": "Vetit Test Livestock Care",
+      "phase": "expanded",
+      "provider": {
+        "type": "livestock_provider",
+        "city": "Jaipur",
+        "state": "Rajasthan",
+        "pin": "302001"
+      }
+    },
+    {
+      "key": "boarding-provider",
+      "businessType": "company",
+      "name": "Vetit Test Boarding Centre",
+      "phase": "expanded",
+      "provider": {
+        "type": "boarding",
+        "city": "Hyderabad",
+        "state": "Telangana",
+        "pin": "500001"
+      }
+    }
+  ],
+  "products": [
+    {
+      "key": "bowl",
+      "owner": "pilot-seller",
+      "title": "Test Steel Feeding Bowl",
+      "description": "Synthetic Test listing for steel feeding bowl; not a real offer.",
+      "category": "feeding-accessories",
+      "species": [
+        "dogs"
+      ],
+      "basePriceRupees": 499,
+      "variants": [],
+      "stock": null,
+      "photo": {
+        "file": "bowl.png",
+        "alt": "Synthetic stainless steel pet feeding bowl on a light background",
+        "brief": "stainless steel pet feeding bowl on a light background"
+      }
+    },
+    {
+      "key": "litter-tray",
+      "owner": "pilot-seller",
+      "title": "Test High-sided Cat Litter Tray",
+      "description": "Synthetic Test listing for high-sided cat litter tray; not a real offer.",
+      "category": "cat-litter",
+      "species": [
+        "cats"
+      ],
+      "basePriceRupees": null,
+      "variants": [
+        {
+          "sku": "TEST-LITTER-TRAY-1",
+          "optionName": "Size",
+          "optionValue": "Medium",
+          "priceRupees": 849,
+          "stock": 8
+        },
+        {
+          "sku": "TEST-LITTER-TRAY-2",
+          "optionName": "Size",
+          "optionValue": "Large",
+          "priceRupees": 1099,
+          "stock": 0
+        }
+      ],
+      "stock": null,
+      "photo": {
+        "file": "litter-tray.png",
+        "alt": "Synthetic unbranded high-sided plastic litter tray",
+        "brief": "unbranded high-sided plastic litter tray"
+      }
+    },
+    {
+      "key": "sponge-filter",
+      "owner": "pilot-seller",
+      "title": "Test Aquarium Sponge Filter",
+      "description": "Synthetic Test listing for aquarium sponge filter; not a real offer.",
+      "category": "aquatic-filtration",
+      "species": [
+        "fish"
+      ],
+      "basePriceRupees": null,
+      "variants": [
+        {
+          "sku": "TEST-SPONGE-FILTER-1",
+          "optionName": "Size",
+          "optionValue": "Small",
+          "priceRupees": 399,
+          "stock": 15
+        },
+        {
+          "sku": "TEST-SPONGE-FILTER-2",
+          "optionName": "Size",
+          "optionValue": "Large",
+          "priceRupees": 599,
+          "stock": 7
+        }
+      ],
+      "stock": null,
+      "photo": {
+        "file": "sponge-filter.png",
+        "alt": "Synthetic black aquarium sponge filter with air tube",
+        "brief": "black aquarium sponge filter with air tube"
+      }
+    },
+    {
+      "key": "calf-bucket",
+      "owner": "pilot-seller",
+      "title": "Test Calf Feeder Bucket",
+      "description": "Synthetic Test listing for calf feeder bucket; not a real offer.",
+      "category": "livestock-care",
+      "species": [
+        "cattle",
+        "buffaloes"
+      ],
+      "basePriceRupees": null,
+      "variants": [
+        {
+          "sku": "TEST-CALF-BUCKET-1",
+          "optionName": "Capacity",
+          "optionValue": "5 L",
+          "priceRupees": 1290,
+          "stock": 6
+        },
+        {
+          "sku": "TEST-CALF-BUCKET-2",
+          "optionName": "Capacity",
+          "optionValue": "8 L",
+          "priceRupees": 1590,
+          "stock": 4
+        }
+      ],
+      "stock": null,
+      "photo": {
+        "file": "calf-bucket.png",
+        "alt": "Synthetic unbranded wall-mounted calf feeding bucket",
+        "brief": "unbranded wall-mounted calf feeding bucket"
+      }
+    },
+    {
+      "key": "willow-tunnel",
+      "owner": "pilot-seller",
+      "title": "Test Willow Enrichment Tunnel",
+      "description": "Synthetic Test listing for willow enrichment tunnel; not a real offer.",
+      "category": "small-animal-care",
+      "species": [
+        "rabbits"
+      ],
+      "basePriceRupees": null,
+      "variants": [
+        {
+          "sku": "TEST-WILLOW-TUNNEL-1",
+          "optionName": "Size",
+          "optionValue": "Small",
+          "priceRupees": 499,
+          "stock": 10
+        },
+        {
+          "sku": "TEST-WILLOW-TUNNEL-2",
+          "optionName": "Size",
+          "optionValue": "Large",
+          "priceRupees": 649,
+          "stock": 5
+        }
+      ],
+      "stock": null,
+      "photo": {
+        "file": "willow-tunnel.png",
+        "alt": "Synthetic woven untreated willow enrichment tunnel",
+        "brief": "woven untreated willow enrichment tunnel"
+      }
+    },
+    {
+      "key": "aquatic-food",
+      "owner": "aquatic-seller",
+      "title": "Test Aquarium Food Sample Pack",
+      "description": "Synthetic Test listing for aquarium food sample pack; not a real offer.",
+      "category": "aquatic-feed",
+      "species": [
+        "fish",
+        "aquatic-invertebrates",
+        "pond-fish"
+      ],
+      "basePriceRupees": null,
+      "variants": [
+        {
+          "sku": "TEST-AQUATIC-FOOD-1",
+          "optionName": "Weight",
+          "optionValue": "50 g",
+          "priceRupees": 199,
+          "stock": 12
+        },
+        {
+          "sku": "TEST-AQUATIC-FOOD-2",
+          "optionName": "Weight",
+          "optionValue": "100 g",
+          "priceRupees": 299,
+          "stock": 9
+        }
+      ],
+      "stock": null,
+      "photo": {
+        "file": "aquatic-food.png",
+        "alt": "Synthetic generic unbranded aquarium feed container",
+        "brief": "generic unbranded aquarium feed container"
+      }
+    },
+    {
+      "key": "bird-perch",
+      "owner": "other-pets-seller",
+      "title": "Test Natural Bird Perch",
+      "description": "Synthetic Test listing for natural bird perch; not a real offer.",
+      "category": "bird-housing",
+      "species": [
+        "birds"
+      ],
+      "basePriceRupees": 249,
+      "variants": [],
+      "stock": null,
+      "photo": {
+        "file": "bird-perch.png",
+        "alt": "Synthetic natural wooden bird perch",
+        "brief": "natural wooden bird perch"
+      }
+    },
+    {
+      "key": "small-animal-hide",
+      "owner": "other-pets-seller",
+      "title": "Test Small Animal Hide",
+      "description": "Synthetic Test listing for small animal hide; not a real offer.",
+      "category": "small-animal-housing",
+      "species": [
+        "guinea-pigs",
+        "hamsters",
+        "pet-rodents"
+      ],
+      "basePriceRupees": null,
+      "variants": [
+        {
+          "sku": "TEST-SMALL-ANIMAL-HIDE-1",
+          "optionName": "Size",
+          "optionValue": "Small",
+          "priceRupees": 349,
+          "stock": 6
+        },
+        {
+          "sku": "TEST-SMALL-ANIMAL-HIDE-2",
+          "optionName": "Size",
+          "optionValue": "Large",
+          "priceRupees": 499,
+          "stock": 4
+        }
+      ],
+      "stock": null,
+      "photo": {
+        "file": "small-animal-hide.png",
+        "alt": "Synthetic natural wooden small animal hide",
+        "brief": "natural wooden small animal hide"
+      }
+    },
+    {
+      "key": "terrarium",
+      "owner": "other-pets-seller",
+      "title": "Test Terrarium Hide",
+      "description": "Synthetic Test listing for terrarium hide; not a real offer.",
+      "category": "herp-habitats",
+      "species": [
+        "reptiles",
+        "amphibians"
+      ],
+      "basePriceRupees": 799,
+      "variants": [],
+      "stock": null,
+      "photo": {
+        "file": "terrarium.png",
+        "alt": "Synthetic unbranded terrarium rock-shaped hide",
+        "brief": "unbranded terrarium rock-shaped hide"
+      }
+    },
+    {
+      "key": "equine-brush",
+      "owner": "livestock-seller",
+      "title": "Test Equine Grooming Brush",
+      "description": "Synthetic Test listing for equine grooming brush; not a real offer.",
+      "category": "equine-care",
+      "species": [
+        "horses",
+        "donkeys-mules"
+      ],
+      "basePriceRupees": 399,
+      "variants": [],
+      "stock": null,
+      "photo": {
+        "file": "equine-brush.png",
+        "alt": "Synthetic plain equine grooming brush",
+        "brief": "plain equine grooming brush"
+      }
+    },
+    {
+      "key": "farm-pail",
+      "owner": "livestock-seller",
+      "title": "Test Farm Water Pail",
+      "description": "Synthetic Test listing for farm water pail; not a real offer.",
+      "category": "farm-equipment",
+      "species": [
+        "cattle",
+        "buffaloes",
+        "sheep",
+        "goats",
+        "pigs",
+        "camels",
+        "other-livestock"
+      ],
+      "basePriceRupees": null,
+      "variants": [
+        {
+          "sku": "TEST-FARM-PAIL-1",
+          "optionName": "Capacity",
+          "optionValue": "10 L",
+          "priceRupees": 699,
+          "stock": 12
+        },
+        {
+          "sku": "TEST-FARM-PAIL-2",
+          "optionName": "Capacity",
+          "optionValue": "20 L",
+          "priceRupees": 999,
+          "stock": 7
+        }
+      ],
+      "stock": null,
+      "photo": {
+        "file": "farm-pail.png",
+        "alt": "Synthetic unbranded farm utility pails",
+        "brief": "unbranded farm utility pails"
+      }
+    },
+    {
+      "key": "poultry-feeder",
+      "owner": "livestock-seller",
+      "title": "Test Poultry Feeder",
+      "description": "Synthetic Test listing for poultry feeder; not a real offer.",
+      "category": "poultry-feeding-equipment",
+      "species": [
+        "poultry",
+        "ducks-geese",
+        "turkeys-quail"
+      ],
+      "basePriceRupees": null,
+      "variants": [
+        {
+          "sku": "TEST-POULTRY-FEEDER-1",
+          "optionName": "Capacity",
+          "optionValue": "2 kg",
+          "priceRupees": 549,
+          "stock": 10
+        },
+        {
+          "sku": "TEST-POULTRY-FEEDER-2",
+          "optionName": "Capacity",
+          "optionValue": "4 kg",
+          "priceRupees": 899,
+          "stock": 5
+        }
+      ],
+      "stock": null,
+      "photo": {
+        "file": "poultry-feeder.png",
+        "alt": "Synthetic unbranded poultry feeding container",
+        "brief": "unbranded poultry feeding container"
+      }
+    },
+    {
+      "key": "dog-food",
+      "owner": "pilot-seller",
+      "title": "Test Adult Dog Food Sample Pack",
+      "description": "Synthetic Test listing for adult dog food sample pack; not a real offer.",
+      "category": "adult-dog-food",
+      "species": [
+        "dogs"
+      ],
+      "basePriceRupees": null,
+      "variants": [
+        {
+          "sku": "TEST-DOG-FOOD-1",
+          "optionName": "Weight",
+          "optionValue": "1 kg",
+          "priceRupees": 399,
+          "stock": 11
+        },
+        {
+          "sku": "TEST-DOG-FOOD-2",
+          "optionName": "Weight",
+          "optionValue": "3 kg",
+          "priceRupees": 999,
+          "stock": 6
+        }
+      ],
+      "stock": null,
+      "photo": {
+        "file": "dog-food.png",
+        "alt": "Synthetic unbranded sample dog food bag",
+        "brief": "unbranded sample dog food bag"
+      }
+    },
+    {
+      "key": "cat-food",
+      "owner": "pilot-seller",
+      "title": "Test Adult Cat Food Sample Pack",
+      "description": "Synthetic Test listing for adult cat food sample pack; not a real offer.",
+      "category": "adult-cat-food",
+      "species": [
+        "cats"
+      ],
+      "basePriceRupees": null,
+      "variants": [
+        {
+          "sku": "TEST-CAT-FOOD-1",
+          "optionName": "Weight",
+          "optionValue": "500 g",
+          "priceRupees": 299,
+          "stock": 12
+        },
+        {
+          "sku": "TEST-CAT-FOOD-2",
+          "optionName": "Weight",
+          "optionValue": "1 kg",
+          "priceRupees": 499,
+          "stock": 5
+        }
+      ],
+      "stock": null,
+      "photo": {
+        "file": "cat-food.png",
+        "alt": "Synthetic unbranded sample cat food bag",
+        "brief": "unbranded sample cat food bag"
+      }
+    }
+  ],
+  "services": [
+    {
+      "key": "vet",
+      "owner": "vet-provider",
+      "title": "Test Vet Consultation",
+      "description": "Synthetic appointment fixture; no actual service or credential claim.",
+      "category": "veterinary-care",
+      "species": [
+        "dogs",
+        "cats"
+      ],
+      "priceRupees": 600,
+      "durationMinutes": 30,
+      "deliveryMode": "at_provider",
+      "availability": {
+        "timezone": "Asia/Kolkata",
+        "dayOffsetFromApprovedTestDate": 2,
+        "localStart": "10:00",
+        "durationMinutes": 30,
+        "capacity": 1
+      }
+    },
+    {
+      "key": "groom",
+      "owner": "groom-provider",
+      "title": "Test Dog and Cat Grooming",
+      "description": "Synthetic appointment fixture; no actual service or credential claim.",
+      "category": "pet-grooming-service",
+      "species": [
+        "dogs",
+        "cats"
+      ],
+      "priceRupees": 850,
+      "durationMinutes": 60,
+      "deliveryMode": "at_provider",
+      "availability": {
+        "timezone": "Asia/Kolkata",
+        "dayOffsetFromApprovedTestDate": 2,
+        "localStart": "10:00",
+        "durationMinutes": 60,
+        "capacity": 1
+      }
+    },
+    {
+      "key": "daycare",
+      "owner": "daycare-provider",
+      "title": "Test Pet Daycare Half Day",
+      "description": "Synthetic appointment fixture; no actual service or credential claim.",
+      "category": "pet-daycare-service",
+      "species": [
+        "dogs",
+        "cats"
+      ],
+      "priceRupees": 700,
+      "durationMinutes": 240,
+      "deliveryMode": "at_provider",
+      "availability": {
+        "timezone": "Asia/Kolkata",
+        "dayOffsetFromApprovedTestDate": 2,
+        "localStart": "10:00",
+        "durationMinutes": 240,
+        "capacity": 1
+      }
+    },
+    {
+      "key": "walking",
+      "owner": "walking-provider",
+      "title": "Test Dog Walking Session",
+      "description": "Synthetic appointment fixture; no actual service or credential claim.",
+      "category": "dog-walking-service",
+      "species": [
+        "dogs"
+      ],
+      "priceRupees": 250,
+      "durationMinutes": 30,
+      "deliveryMode": "mobile",
+      "availability": {
+        "timezone": "Asia/Kolkata",
+        "dayOffsetFromApprovedTestDate": 2,
+        "localStart": "10:00",
+        "durationMinutes": 30,
+        "capacity": 1
+      }
+    },
+    {
+      "key": "livestock",
+      "owner": "farm-provider",
+      "title": "Test Livestock Care Visit",
+      "description": "Synthetic appointment fixture; no actual service or credential claim.",
+      "category": "livestock-care-service",
+      "species": [
+        "cattle",
+        "buffaloes",
+        "goats",
+        "sheep"
+      ],
+      "priceRupees": 1200,
+      "durationMinutes": 60,
+      "deliveryMode": "farm_visit",
+      "availability": {
+        "timezone": "Asia/Kolkata",
+        "dayOffsetFromApprovedTestDate": 2,
+        "localStart": "10:00",
+        "durationMinutes": 60,
+        "capacity": 1
+      }
+    },
+    {
+      "key": "boarding",
+      "owner": "boarding-provider",
+      "title": "Test Pet Boarding Day",
+      "description": "Synthetic appointment fixture; no actual service or credential claim.",
+      "category": "pet-boarding-service",
+      "species": [
+        "dogs",
+        "cats"
+      ],
+      "priceRupees": 1250,
+      "durationMinutes": 720,
+      "deliveryMode": "at_provider",
+      "availability": {
+        "timezone": "Asia/Kolkata",
+        "dayOffsetFromApprovedTestDate": 2,
+        "localStart": "10:00",
+        "durationMinutes": 720,
+        "capacity": 1
+      }
+    }
+  ],
+  "proposedServiceCategories": [
+    {
+      "slug": "pet-grooming-service",
+      "name": "Pet Grooming",
+      "species": [
+        "dogs",
+        "cats"
+      ]
+    },
+    {
+      "slug": "pet-daycare-service",
+      "name": "Pet Daycare",
+      "species": [
+        "dogs",
+        "cats"
+      ]
+    },
+    {
+      "slug": "dog-walking-service",
+      "name": "Dog Walking",
+      "species": [
+        "dogs"
+      ]
+    },
+    {
+      "slug": "livestock-care-service",
+      "name": "Livestock Care",
+      "species": [
+        "cattle",
+        "buffaloes",
+        "goats",
+        "sheep"
+      ]
+    },
+    {
+      "slug": "pet-boarding-service",
+      "name": "Pet Boarding",
+      "species": [
+        "dogs",
+        "cats"
+      ]
+    }
+  ],
+  "restrictions": {
+    "livePublication": false,
+    "productionData": false,
+    "realCredentials": false,
+    "realContactDetails": false,
+    "requiresApprovedTestRoles": true,
+    "requiresApprovedPhotoAssets": true
+  }
+}
