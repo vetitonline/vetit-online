@@ -1,0 +1,13 @@
+export type InterestClosureReason='not-interested'|'duplicate'|'unable-to-confirm'|'withdrawn'|'not-eligible';
+type Base={expectedActor:string};
+type Read=Base&{action:'read';requestId:string};
+export type ProviderInterestCommand=Read|Base&{action:'submit';requestId:string;directoryId:string;confirmed:true}|Base&{action:'withdraw';requestId:string;decisionId:string;confirmed:true};
+type ResolveBase=Base&{action:'resolve';requestId:string;decisionId:string;evidenceRef:string;reviewed:true;confirmed:true};
+export type AdminInterestCommand=Read|Base&{action:'queue';afterAt:string|null;afterId:string|null;limit:number}|ResolveBase&({outcome:'claim-linked';reason:'claim-coordinated';claimId:string}|{outcome:'closed';reason:InterestClosureReason;claimId:null});
+export type InterestReceipt={scope:'private-provider-interest';requestId:string;directoryId:string;status:'pending'|'claim-linked'|'closed';reason:InterestClosureReason|'claim-coordinated'|'requester-withdrew'|null;claimId:string|null;submittedAt:string;resolvedAt:string|null;ownershipVerified:false;providerVerified:false;bookingEnabled:false;feesActivated:false};
+export type InterestQueue={items:(InterestReceipt&{requesterId:string;intakeId:string})[];hasMore:boolean};
+export const interestClosureReasons:readonly InterestClosureReason[];
+export function normalizeDirectoryInterestCommand(mode:'provider',input:unknown):ProviderInterestCommand;
+export function normalizeDirectoryInterestCommand(mode:'admin',input:unknown):AdminInterestCommand;
+export function projectDirectoryInterestReceipt(value:unknown,command?:ProviderInterestCommand|AdminInterestCommand):InterestReceipt;
+export function projectDirectoryInterestQueue(value:unknown,command:Extract<AdminInterestCommand,{action:'queue'}>):InterestQueue;
