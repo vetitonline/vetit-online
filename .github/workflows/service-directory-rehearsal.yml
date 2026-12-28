@@ -60,3 +60,4 @@ jobs:
           "$pg_bin/psql" -X -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 53674 -U vetit_test -d vetit_directory_scratch -f tests/service-directory-intake.postgres.sql
           "$pg_bin/psql" -X -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 53674 -U vetit_test -d vetit_directory_scratch -f tests/service-directory-claims.postgres.sql
           "$pg_bin/psql" -X -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 53674 -U vetit_test -d vetit_directory_scratch -f tests/service-directory-publication.postgres.sql
+          "$pg_bin/psql" -X -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 53674 -U vetit_test -d vetit_directory_scratch -f tests/service-directory-corrections.postgres.sql
