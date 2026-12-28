@@ -1,0 +1,53 @@
+---
+import '../../../styles.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import {randomUUID} from 'node:crypto';
+import {authenticateApiRequest} from '../../lib/supabase/api-auth';
+import {directoryInterestEnabled} from '../../lib/services/directory-interest.server.js';
+import {directoryClaimsEnabled} from '../../lib/services/directory-claims.server.js';
+import {interestClosureReasons} from '../../lib/services/directory-interest.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=directoryInterestEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_INTEREST);
+const valid=!Astro.url.searchParams.size&&!Astro.request.headers.has('authorization');
+const auth=enabled&&valid?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+if(enabled&&valid&&auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
+const allowed=enabled&&valid&&auth.state==='authenticated'&&auth.user.app_metadata?.vetit_admin===true;
+if(!enabled)Astro.response.status=404;
+else if(!valid)Astro.response.status=403;
+else if(auth.state==='unavailable')Astro.response.status=503;
+else if(!allowed)Astro.response.status=403;
+const claimEnabled=directoryClaimsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_CLAIMS);
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Provider joining requests | Vetit Admin</title></head>
+<body><div class="page-shell"><SiteHeader adminMode/><main class="seller-page"><section class="seller-panel">
+<h1>Provider joining requests</h1><p><a href="/admin/service-directory-intake">Private directory intake</a> · <a href="/admin">Administration</a></p>
+{allowed&&auth.state==='authenticated'?<div data-interest-panel data-mode="admin" data-actor={auth.user.id}>
+<p>Review voluntary interest in joining Vetit Online. The pending queue contains internal requester and intake references for staff coordination, not private contact information. A request alone is not proof of ownership or a commercial agreement.</p>
+<h2>Pending joining requests</h2><p><button type="button" class="button button-primary" data-interest-load>Load pending requests</button> <button type="button" class="button button-secondary" data-interest-more hidden>Next requests</button></p>
+<ul data-interest-queue style="white-space:pre-line;overflow-wrap:anywhere"></ul>
+<h2>Coordinate or close a request</h2>
+<p>{claimEnabled?<a href="/admin/service-directory-claims" target="_blank" rel="noopener noreferrer">Open ownership claim workspace in a new tab</a>:'The claim workspace is currently unavailable.'} Once business onboarding and account eligibility are established, issue the independent claim for the exact requester and private intake references. Then link that claim here. Do not enter identity documents or evidence contents.</p>
+<fieldset class="seller-form" data-interest-fields><legend>Documented action</legend>
+<label>Joining request reference<input data-field="requestId" maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Decision reference<input data-field="decisionId" value={randomUUID()} maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Restricted evidence reference<input data-field="evidenceRef" maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label>Outcome<select data-field="outcome"><option value="">Select outcome</option><option value="claim-linked">Link existing independent claim</option><option value="closed">Close interest request</option></select></label>
+<label>Reason<select data-field="reason"><option value="">Choose reason</option><option value="claim-coordinated">Claim coordinated</option>{interestClosureReasons.map(reason=><option value={reason}>{reason.replaceAll('-',' ')}</option>)}</select></label>
+<label>Existing claim reference (required for link; blank for closure)<input data-field="claimId" maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label><input type="checkbox" data-field="reviewed"/> I independently checked the request and documented the handoff or closure.</label>
+<label><input type="checkbox" data-field="confirmed"/> I confirm the proposed action and retained the exact references.</label>
+</fieldset>
+<p><button type="button" class="button button-secondary" data-interest-read>Read joining request</button> <button type="button" class="button button-primary" data-interest-prepare>Review action</button></p>
+<pre data-interest-result style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<section data-interest-review hidden><h2>Confirm documented action</h2><pre data-interest-summary style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p>This does not accept a claim, verify a provider or activate appointments or charges.</p><button type="button" class="button button-primary" data-interest-confirm>Confirm private action</button> <button type="button" class="button button-secondary" data-interest-cancel>Cancel</button></section>
+<p role="status" aria-live="polite" data-interest-status></p><a href="/admin/service-directory-interest" data-interest-next hidden>Review another request</a><noscript><p>JavaScript is required for private queue access and action confirmation.</p></noscript>
+</div>:<p role="alert">Private provider joining review is unavailable or administrator access was not granted.</p>}
+</section></main></div><script>
+import {bindDirectoryInterestPanel} from '../../lib/services/directory-interest-browser.js';
+document.querySelectorAll<HTMLElement>('[data-interest-panel]').forEach(panel=>bindDirectoryInterestPanel(panel));
+window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
+</script></body></html>

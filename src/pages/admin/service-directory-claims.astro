@@ -1,5 +1,6 @@
 ---
 import '../../../styles.css';
+import {directoryInterestEnabled} from '../../lib/services/directory-interest.server.js';
 import SiteHeader from '../../components/SiteHeader.astro';
 import {randomUUID} from 'node:crypto';
 import {authenticateApiRequest} from '../../lib/supabase/api-auth';
@@ -21,6 +22,7 @@ else if(!allowed)Astro.response.status=403;
 <body><div class="page-shell"><SiteHeader adminMode/><main class="seller-page">
 <section class="seller-panel"><h1>Private directory ownership claims</h1><p><a href="/admin">Administration</a> · <a href="/admin/service-directory-intake">Private directory intake</a></p>
 {allowed&&auth.state==='authenticated'?<>
+{directoryInterestEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_INTEREST)&&<p><a href="/admin/service-directory-interest">Return to provider joining requests</a></p>}
 <p>Coordinate claims only for an existing private intake and an authenticated active seller business. No message is sent, and no listing, provider verification, booking or charge is activated. Keep restricted evidence outside this page; enter references only.</p>
 <section class="seller-panel" data-claim-panel data-mode="admin" data-action="offer" data-actor={auth.user.id}>
 <h2>Prepare a claim offer</h2>

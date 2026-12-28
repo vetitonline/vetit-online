@@ -25,6 +25,8 @@ on:
       - 'src/pages/api/services/directory.ts'
       - 'src/pages/service-directory.astro'
       - 'src/pages/service-directory-report.astro'
+      - 'src/pages/service-directory-join.astro'
+      - 'src/pages/admin/service-directory-interest.astro'
       - 'src/pages/admin/service-directory-corrections.astro'
       - 'src/pages/admin/service-directory-conversion.astro'
       - 'src/pages/admin/service-directory-intake.astro'
@@ -52,7 +54,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Directory-only offline tests
-        run: node --test tests/service-directory-candidates.test.mjs tests/service-directory-review.test.mjs tests/service-directory-api.test.mjs tests/service-directory-browser.test.mjs tests/service-directory-claims-api.test.mjs tests/service-directory-claim-workspace.test.mjs tests/service-directory-native-claim.test.mjs tests/service-directory-public-api.test.mjs tests/service-directory-discovery.test.mjs tests/service-directory-release-api.test.mjs tests/service-directory-corrections-api.test.mjs tests/service-directory-corrections-workspace.test.mjs tests/service-directory-native-correction.test.mjs tests/service-directory-conversion.test.mjs tests/service-directory-interest-api.test.mjs
+        run: node --test tests/service-directory-candidates.test.mjs tests/service-directory-review.test.mjs tests/service-directory-api.test.mjs tests/service-directory-browser.test.mjs tests/service-directory-claims-api.test.mjs tests/service-directory-claim-workspace.test.mjs tests/service-directory-native-claim.test.mjs tests/service-directory-public-api.test.mjs tests/service-directory-discovery.test.mjs tests/service-directory-release-api.test.mjs tests/service-directory-corrections-api.test.mjs tests/service-directory-corrections-workspace.test.mjs tests/service-directory-native-correction.test.mjs tests/service-directory-conversion.test.mjs tests/service-directory-interest-api.test.mjs tests/service-directory-interest-workspace.test.mjs
       - name: Isolated PostgreSQL access and intake rehearsal
         shell: bash
         run: |

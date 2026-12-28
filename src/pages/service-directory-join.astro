@@ -1,0 +1,53 @@
+---
+import '../../styles.css';
+import SiteHeader from '../components/SiteHeader.astro';
+import {randomUUID} from 'node:crypto';
+import {authenticateApiRequest} from '../lib/supabase/api-auth';
+import {directoryInterestEnabled} from '../lib/services/directory-interest.server.js';
+import {directoryClaimsEnabled} from '../lib/services/directory-claims.server.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+const enabled=directoryInterestEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_INTEREST);
+const claimEnabled=directoryClaimsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_CLAIMS);
+const params=Astro.url.searchParams,directoryId=params.get('directoryId');
+const valid=params.size===0||(params.size===1&&directoryId!==null&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(directoryId));
+const auth=enabled&&valid&&!Astro.request.headers.has('authorization')?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
+const returnPath='/service-directory-join'+(directoryId&&valid?'?directoryId='+directoryId:'');
+if(enabled&&valid&&auth.state==='unauthenticated')return Astro.redirect('/login?next='+encodeURIComponent(returnPath),302);
+const allowed=enabled&&valid&&auth.state==='authenticated'&&auth.user.app_metadata?.vetit_admin!==true;
+if(!enabled)Astro.response.status=404;
+else if(!valid)Astro.response.status=400;
+else if(Astro.request.headers.has('authorization'))Astro.response.status=403;
+else if(auth.state==='unavailable')Astro.response.status=503;
+else if(!allowed)Astro.response.status=403;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Join Vetit Online as a service provider</title></head>
+<body><div class="page-shell"><SiteHeader/><main class="seller-page"><section class="seller-panel">
+<h1>Join Vetit Online as a service provider</h1><p><a href="/service-directory">Back to local service contacts</a></p>
+{allowed&&auth.state==='authenticated'?<div data-interest-panel data-mode="provider" data-actor={auth.user.id} data-directory={directoryId??''}>
+<p>Express interest in offering appointments through Vetit Online. There is no fee for this request and it does not create a subscription, verify ownership or activate bookings.</p>
+<p>You can register your business separately and complete verification when ready. <a href="/seller/onboarding">Set up your seller business</a></p>
+<fieldset class="seller-form" data-interest-fields><legend>{directoryId?'Joining request':'Check your joining request'}</legend>
+{directoryId&&<p>Selected directory contact reference: <strong style="overflow-wrap:anywhere">{directoryId}</strong></p>}
+<label>Request reference<input data-field="requestId" value={directoryId?randomUUID():''} maxlength="36" autocomplete="off" spellcheck="false"/></label>
+{directoryId&&<label><input type="checkbox" data-field="confirmed"/> I voluntarily request onboarding help for this selected business and will keep the reference. I understand that staff may review this request.</label>}
+<p>Retain your request reference securely. Check status here, or withdraw interest while it is pending. Do not enter payment or personal contact details.</p>
+<details><summary>Withdraw a pending joining request</summary>
+<label>Withdrawal action reference<input data-field="decisionId" value={randomUUID()} maxlength="36" autocomplete="off" spellcheck="false"/></label>
+<label><input type="checkbox" data-field="withdrawConfirmed"/> I confirm I want to withdraw this pending interest. This does not revoke an already-linked ownership claim.</label>
+</details>
+</fieldset>
+<p><button type="button" class="button button-secondary" data-interest-read>Check request status</button> {directoryId&&<button type="button" class="button button-primary" data-interest-prepare>Review joining request</button>} <button type="button" class="button button-secondary" data-interest-withdraw disabled>Review withdrawal</button></p>
+<pre data-interest-result style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+{claimEnabled&&<p data-interest-claim-link hidden>Once you have set up the matching seller business, use the private claim reference above to <a href="/seller/directory-claim">check and accept the ownership claim</a>. Ownership review is independent of this request.</p>}
+<section data-interest-review hidden><h2>Confirm private action</h2><pre data-interest-summary style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p>Keep the exact references. Nothing is written until you confirm.</p><button type="button" class="button button-primary" data-interest-confirm>Confirm private action</button> <button type="button" class="button button-secondary" data-interest-cancel>Cancel</button></section>
+<p role="status" aria-live="polite" data-interest-status></p><a href="/service-directory-join" data-interest-next hidden>Check request status again</a><noscript><p>JavaScript is required for explicit private request confirmation.</p></noscript>
+</div>:<p role="alert">The joining request workspace is unavailable or access was not granted.</p>}
+</section></main></div><script>
+import {bindDirectoryInterestPanel} from '../lib/services/directory-interest-browser.js';
+document.querySelectorAll<HTMLElement>('[data-interest-panel]').forEach(panel=>bindDirectoryInterestPanel(panel));
+window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
+</script></body></html>

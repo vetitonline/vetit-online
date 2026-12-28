@@ -1,5 +1,6 @@
 ---
 import '../../../styles.css';
+import {directoryInterestEnabled} from '../../lib/services/directory-interest.server.js';
 import SiteHeader from '../../components/SiteHeader.astro';
 import {authenticateApiRequest} from '../../lib/supabase/api-auth';
 import {directoryConversionEnabled,loadDirectoryConversion} from '../../lib/services/directory-conversion.server.js';
@@ -32,7 +33,7 @@ const stageRows=c?[
 <!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Directory acquisition progress | Vetit Admin</title></head>
 <body><div class="page-shell"><SiteHeader adminMode/><main class="seller-page"><section class="seller-panel">
 <h1>Directory acquisition progress</h1><p><a href="/admin/service-directory-intake">Directory intake</a> · <a href="/admin">Administration</a></p>
-{summary&&c?<><p>Private staff summary of previously released contacts in India. Each contact counts once per milestone, even if multiple owners submitted claims. An ownership association is not provider verification or an activated service.</p>
+{summary&&c?<>{directoryInterestEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_INTEREST)&&<p><a href="/admin/service-directory-interest">Review provider joining requests</a></p>}<p>Private staff summary of previously released contacts in India. Each contact counts once per milestone, even if multiple owners submitted claims. An ownership association is not provider verification or an activated service.</p>
 <form action="/admin/service-directory-conversion" method="get" class="seller-form"><label>State or union territory<select name="state"><option value="">All India</option>{directoryStates.map(state=><option value={state} selected={summary.region===state}>{state}</option>)}</select></label>
 <label>City (optional; select state first)<input name="city" maxlength="100" value={summary.city??''}/></label><button class="button button-primary" type="submit">View progress</button></form>
 <h2>{summary.city?summary.city+', '+summary.region:summary.region??'All India'}</h2><p>Snapshot: <time datetime={summary.snapshotAt}>{new Date(summary.snapshotAt).toISOString().slice(0,10)} UTC</time></p>
