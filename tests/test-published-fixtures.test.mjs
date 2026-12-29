@@ -81,3 +81,49 @@ test('unrelated product, wrong price, wrong image project, wrong variant and unr
  for(const reason of ['exact_product_not_found','product_variant_mismatch','product_photo_reference_mismatch','product_price_mismatch','exact_service_not_found'])assert.ok(r.checks.some(x=>x.reason===reason),JSON.stringify(r));
  assert.doesNotMatch(JSON.stringify(r),/wrong.invalid|private/);
 });
+
+function withSlotReceipt(scope='initial',mode='match'){
+ const f=setup(scope,({key,row,body,response})=>{
+  if(mode==='service-mismatch'&&key==='vet'){row.pricePaise++;return response(body);}
+ });
+ const approvedTestDate=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+ const slots=Object.fromEntries(f.services.map((s,i)=>[s.key,id(i+300)]));
+ const receipt={...f.receipt,version:2,approvedTestDate,slots};
+ const fetchImpl=async(url,init)=>{
+  const u=new URL(url);
+  if(u.pathname!=='/api/services/slots')return f.fetchImpl(url,init);
+  f.calls.push(u.pathname);
+  assert.equal(u.origin,NATIVE_TEST_API_ORIGIN);assert.equal(init.method,'GET');
+  assert.equal(init.credentials,'omit');assert.equal(init.redirect,'error');assert.equal(init.headers.authorization,undefined);
+  const spec=f.services.find(s=>receipt.services[s.key]===u.searchParams.get('serviceListingId'));
+  assert.ok(spec);assert.equal(u.searchParams.get('slotId'),receipt.slots[spec.key]);assert.equal(u.searchParams.size,2);
+  const a=spec.availability,date=new Date(Date.parse(approvedTestDate+'T00:00:00Z')+a.dayOffsetFromApprovedTestDate*86400000).toISOString().slice(0,10);
+  const start=Date.parse(date+'T'+a.localStart+':00+05:30')+(mode==='wrong-time'?60000:0);
+  const row={id:receipt.slots[spec.key],service_listing_id:receipt.services[spec.key],starts_at:new Date(start).toISOString(),ends_at:new Date(start+a.durationMinutes*60000).toISOString()};
+  const body={apiVersion:1,state:mode==='empty'?'empty':'available',serviceListingId:row.service_listing_id,slotId:row.id,slots:mode==='empty'?[]:[row],truncated:false};
+  return Response.json(body,{headers:{[TEST_REVISION_HEADER]:mode==='revision-change'?'b'.repeat(40):revision}});
+ };
+ return{...f,receipt,fetchImpl};
+}
+
+test('slot receipts check exact future India times for both scopes without creating bookings',async()=>{
+ for(const scope of ['initial','expanded']){
+  const f=withSlotReceipt(scope),r=await probePublishedFixtures({expectedRevision:revision,receipt:f.receipt,fetchImpl:f.fetchImpl});
+  assert.equal(r.publicFixtureDetailsVerified,true);assert.equal(r.publicSlotDetailsVerified,true,JSON.stringify(r));assert.equal(r.selectedScopeVerified,true);
+  assert.equal(f.calls.length,1+f.products.length+f.services.length*2);
+  assert.equal(r.slotsVerified,false);assert.equal(r.authenticatedRoleVerified,false);assert.equal(r.physicalDeviceVerified,false);
+  assert.doesNotMatch(JSON.stringify(r),/00000000-0000|startsAt|endsAt/);
+ }
+});
+test('slot receipt malformed date, missing or duplicate slot and past window fail before requests',async()=>{
+ const f=withSlotReceipt(),receipts=[{...f.receipt,approvedTestDate:'2026-02-30'},{...f.receipt,approvedTestDate:'2000-01-01'},
+  {...f.receipt,slots:{}},{...f.receipt,slots:{vet:f.receipt.services.vet}},{...f.receipt,slots:{vet:'invalid'}}];
+ for(const receipt of receipts)await assert.rejects(()=>probePublishedFixtures({expectedRevision:revision,receipt,fetchImpl:()=>assert.fail()}));
+});
+test('wrong time, empty public slots, revision mismatch and unverified service never certify availability',async()=>{
+ for(const [mode,reason] of [['wrong-time','slot_time_mismatch'],['empty','exact_slot_unavailable'],['revision-change','response_revision_mismatch'],['service-mismatch','service_details_unverified']]){
+  const f=withSlotReceipt('initial',mode),r=await probePublishedFixtures({expectedRevision:revision,receipt:f.receipt,fetchImpl:f.fetchImpl});
+  assert.equal(r.selectedScopeVerified,false);assert.equal(r.publicSlotDetailsVerified,false);assert.equal(r.slotChecks[0].reason,reason,JSON.stringify(r));
+  if(mode==='service-mismatch')assert.ok(!f.calls.includes('/api/services/slots'));
+ }
+});

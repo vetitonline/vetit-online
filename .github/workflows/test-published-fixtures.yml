@@ -17,6 +17,8 @@ on:
       - 'src/lib/marketplace/category-navigation.js'
       - 'src/lib/services/service-client.js'
       - 'src/lib/services/service-search.js'
+      - 'src/lib/services/appointment-client.js'
+      - 'src/lib/services/appointment-slots.js'
       - 'src/lib/supabase/test-endpoints.js'
       - 'src/lib/supabase/local-test-readiness.js'
 

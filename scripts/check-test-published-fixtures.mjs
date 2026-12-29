@@ -8,6 +8,8 @@ import {NATIVE_TEST_API_ORIGIN,TEST_REVISION_HEADER,isBuildRevision} from '../sr
 import {TEST_SUPABASE_ORIGIN} from '../src/lib/supabase/test-endpoints.js';
 import {fetchCatalog} from '../src/lib/marketplace/catalog-client.js';
 import {requestServices} from '../src/lib/services/service-client.js';
+import {requestAppointmentSlots} from '../src/lib/services/appointment-client.js';
+import {parseAppointmentTimestamp,sameAppointmentInstant} from '../src/lib/services/appointment-slots.js';
 
 const manifest=JSON.parse(readFileSync(new URL('../supabase/test-project/fixtures/marketplace-acceptance-20261228.json',import.meta.url),'utf8'));
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -19,15 +21,33 @@ const owners=new Map(manifest.ownerSlots.map(x=>[x.key,x]));
 const minor=rupees=>Math.round(rupees*100);
 
 function validateReceipt(receipt,revision){
- if(!isBuildRevision(revision)||!exactKeys(receipt,['version','environment','projectRef','revision','scope','products','services'])
-  ||receipt.version!==1||receipt.environment!=='isolated-test-only'||receipt.projectRef!==new URL(TEST_SUPABASE_ORIGIN).hostname.split('.')[0]
+ const baseKeys=['version','environment','projectRef','revision','scope','products','services'];
+ const withSlots=receipt?.version===2;
+ if(!isBuildRevision(revision)||!exactKeys(receipt,withSlots?[...baseKeys,'approvedTestDate','slots']:baseKeys)
+  ||![1,2].includes(receipt.version)||receipt.environment!=='isolated-test-only'||receipt.projectRef!==new URL(TEST_SUPABASE_ORIGIN).hostname.split('.')[0]
   ||receipt.revision!==revision||!['initial','expanded'].includes(receipt.scope))fail('invalid_receipt');
  const included=x=>receipt.scope==='expanded'||owners.get(x.owner)?.phase==='initial';
  const products=manifest.products.filter(included),services=manifest.services.filter(included);
  if(!exactKeys(receipt.products,products.map(x=>x.key))||!exactKeys(receipt.services,services.map(x=>x.key)))fail('incomplete_receipt');
  const ids=[...Object.values(receipt.products),...Object.values(receipt.services)];
+ const slotWindows=new Map();
+ if(withSlots){
+  if(!exactKeys(receipt.slots,services.map(x=>x.key))||typeof receipt.approvedTestDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(receipt.approvedTestDate))fail('invalid_slot_receipt');
+  let date;
+  try{date=parseAppointmentTimestamp(receipt.approvedTestDate+'T00:00:00+05:30');}catch{fail('invalid_slot_receipt');}
+  const now=Date.now();
+  for(const spec of services){
+   const a=spec.availability;
+   if(a.timezone!=='Asia/Kolkata'||a.durationMinutes!==spec.durationMinutes)fail('invalid_slot_manifest');
+   const localDate=new Date(date+330*60000+a.dayOffsetFromApprovedTestDate*86400000).toISOString().slice(0,10);
+   const start=parseAppointmentTimestamp(localDate+'T'+a.localStart+':00+05:30');
+   if(start<=now||start>=now+31*86400000)fail('slot_window_unavailable');
+   slotWindows.set(spec.key,{start:new Date(start).toISOString(),end:new Date(start+a.durationMinutes*60000).toISOString()});
+  }
+  ids.push(...Object.values(receipt.slots));
+ }
  if(ids.some(x=>typeof x!=='string'||!uuid.test(x))||new Set(ids).size!==ids.length)fail('invalid_receipt_ids');
- return{products,services};
+ return{products,services,slotWindows};
 }
 
 function testPhoto(value){
@@ -67,14 +87,18 @@ function checkService(data,spec,id){
 
 export async function probePublishedFixtures({expectedRevision,receipt,fetchImpl=fetch,deadlineMs=6000}={}){
  if(!Number.isInteger(deadlineMs)||deadlineMs<10||deadlineMs>10000)fail('invalid_deadline');
- const {products,services}=validateReceipt(receipt,expectedRevision);
- const checks=[];
+ const {products,services,slotWindows}=validateReceipt(receipt,expectedRevision);
+ const checks=[],slotChecks=[];
  let metadataVerified=false,interrupted=false;
- const result=()=>({expectedRevision,scope:receipt.scope,plannedProducts:products.length,plannedServices:services.length,metadataVerified,
-  checks,publicFixtureDetailsVerified:metadataVerified&&!interrupted&&checks.length===products.length+services.length&&checks.every(x=>x.state==='passed'),
+ const result=()=>{
+  const publicFixtureDetailsVerified=metadataVerified&&checks.length===products.length+services.length&&checks.every(x=>x.state==='passed');
+  const publicSlotDetailsVerified=metadataVerified&&receipt.version===2&&!interrupted&&slotChecks.length===services.length&&slotChecks.every(x=>x.state==='passed');
+  return{expectedRevision,scope:receipt.scope,plannedProducts:products.length,plannedServices:services.length,metadataVerified,
+  checks,publicFixtureDetailsVerified,slotChecks,publicSlotDetailsVerified,selectedScopeVerified:publicFixtureDetailsVerified&&(receipt.version===1||publicSlotDetailsVerified),
   // A receipt maps independently published IDs; this command does not certify approval or deeper application behaviour.
   publicationApprovalVerified:false,photoBytesVerified:false,stockVerified:false,slotsVerified:false,
-  authenticatedRoleVerified:false,protectedBrowserVerified:false,nativeBundleVerified:false,physicalDeviceVerified:false});
+  authenticatedRoleVerified:false,protectedBrowserVerified:false,nativeBundleVerified:false,physicalDeviceVerified:false};
+ };
  const read=url=>checkedFetch(url,expectedRevision,fetchImpl,{deadlineMs});
  try{
   const response=await read(new URL('/api/test-readiness',NATIVE_TEST_API_ORIGIN).href);
@@ -85,17 +109,17 @@ export async function probePublishedFixtures({expectedRevision,receipt,fetchImpl
  }catch{
   return result();
  }
- async function guarded(kind,key,action){
+ async function guarded(kind,key,action,sink=checks){
   if(interrupted)return;
   let transportCode;
   const wrap=async url=>{try{return await read(url);}catch(error){transportCode=error.code;throw error;}};
-  try{await action(wrap);checks.push({kind,key,state:'passed'});}
+  try{await action(wrap);sink.push({kind,key,state:'passed'});}
   catch(error){
    const code=transportCode??error.code;
    const safeCodes=new Set(['catalogue_unavailable_or_limited','exact_product_not_found','product_details_mismatch','product_price_mismatch','product_variant_mismatch',
-    'product_photo_reference_mismatch','service_unavailable_or_limited','service_category_missing','exact_service_not_found','service_details_mismatch',
+    'product_photo_reference_mismatch','service_unavailable_or_limited','service_category_missing','exact_service_not_found','service_details_mismatch','exact_slot_unavailable','slot_time_mismatch',
     'response_revision_mismatch','redirect_or_wrong_origin','unexpected_origin','non_json_response','response_too_large','empty_response','invalid_response','timeout','connection_failed']);
-   checks.push({kind,key,state:'failed',reason:safeCodes.has(code)?code:'invalid_or_unavailable'});
+   sink.push({kind,key,state:'failed',reason:safeCodes.has(code)?code:'invalid_or_unavailable'});
    // Do not keep probing a changed deployment, a redirect, or a failing transport.
    if(transportCode)interrupted=true;
   }
@@ -109,6 +133,20 @@ export async function probePublishedFixtures({expectedRevision,receipt,fetchImpl
   const data=await requestServices({baseUrl:NATIVE_TEST_API_ORIGIN,filters:{category:s.category,city:location.city,postalCode:location.pin,countryCode:'IN',limit:100},fetchImpl:wrap});
   checkService(data,s,receipt.services[s.key]);
  });
+ if(receipt.version===2)for(const s of services){
+  if(interrupted)break;
+  if(!checks.some(c=>c.kind==='service'&&c.key===s.key&&c.state==='passed')){
+   slotChecks.push({kind:'slot',key:s.key,state:'blocked',reason:'service_details_unverified'});
+   continue;
+  }
+  await guarded('slot',s.key,async wrap=>{
+   const data=await requestAppointmentSlots({baseUrl:NATIVE_TEST_API_ORIGIN,serviceListingId:receipt.services[s.key],slotId:receipt.slots[s.key],fetchImpl:wrap});
+   if(data.state!=='available'||data.truncated||data.slots.length!==1||data.slots[0].id!==receipt.slots[s.key])fail('exact_slot_unavailable');
+   const expected=slotWindows.get(s.key);
+   if(!sameAppointmentInstant(data.slots[0].startsAt,expected.start)||!sameAppointmentInstant(data.slots[0].endsAt,expected.end)
+    ||parseAppointmentTimestamp(data.slots[0].startsAt)<=Date.now())fail('slot_time_mismatch');
+  },slotChecks);
+ }
  return result();
 }
 
@@ -117,7 +155,7 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   if(process.argv.length!==3||statSync(process.argv[2]).size>16384)fail('invalid_receipt_file');
   const receipt=JSON.parse(readFileSync(process.argv[2],'utf8'));
   const report=await probePublishedFixtures({expectedRevision:cleanCheckoutRevision(),receipt});
-  console.log(JSON.stringify(report,null,2));process.exitCode=report.publicFixtureDetailsVerified?0:2;
+  console.log(JSON.stringify(report,null,2));process.exitCode=report.selectedScopeVerified?0:2;
  }catch{
   console.error('Fixture check not started. Use a clean matching checkout and a complete private Test publication-ID receipt for the selected scope; no contents disclosed.');
   process.exitCode=1;
