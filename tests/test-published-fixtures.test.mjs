@@ -82,15 +82,32 @@ test('unrelated product, wrong price, wrong image project, wrong variant and unr
  assert.doesNotMatch(JSON.stringify(r),/wrong.invalid|private/);
 });
 
-function withSlotReceipt(scope='initial',mode='match'){
+function withSlotReceipt(scope='initial',mode='match',photoMode=null){
  const f=setup(scope,({key,row,body,response})=>{
   if(mode==='service-mismatch'&&key==='vet'){row.pricePaise++;return response(body);}
+  if(photoMode&&manifest.products.some(p=>p.key===key)){
+   const listingId=photoMode==='wrong-association'&&key==='bowl'?id(9998):row.id;
+   row.imageUrl=TEST_SUPABASE_ORIGIN+'/storage/v1/object/sign/listing-images/'+id(900)+'/'+listingId+'/'+id(901)+'.png?token=synthetic-private-reference';
+   if(photoMode==='wrong-origin'&&key==='bowl')row.imageUrl=row.imageUrl.replace(TEST_SUPABASE_ORIGIN,'https://wrong.invalid');
+   return response(body);
+  }
  });
  const approvedTestDate=new Date(Date.now()+330*60000).toISOString().slice(0,10);
  const slots=Object.fromEntries(f.services.map((s,i)=>[s.key,id(i+300)]));
- const receipt={...f.receipt,version:2,approvedTestDate,slots};
+ const receipt={...f.receipt,version:photoMode?3:2,approvedTestDate,slots};
  const fetchImpl=async(url,init)=>{
   const u=new URL(url);
+  if(u.origin===TEST_SUPABASE_ORIGIN){
+   f.calls.push('photo');
+   assert.ok(photoMode);assert.equal(init.method,'GET');assert.equal(init.credentials,'omit');assert.equal(init.redirect,'error');
+   assert.equal(init.cache,'no-store');assert.equal(init.referrerPolicy,'no-referrer');assert.equal(init.headers.authorization,undefined);
+   const listingId=u.pathname.split('/')[7];const spec=f.products.find(x=>receipt.products[x.key]===listingId);assert.ok(spec);
+   let bytes=readFileSync(new URL('../supabase/test-project/fixtures/images/'+spec.photo.file,import.meta.url));
+   if(spec.key==='bowl'&&photoMode==='redirect')return new Response(null,{status:302,headers:{location:'https://wrong.invalid/photo'}});
+   if(spec.key==='bowl'&&photoMode==='wrong-digest'){bytes=Buffer.from(bytes);bytes[bytes.length-10]^=1;}
+   if(spec.key==='bowl'&&photoMode==='short-body')bytes=bytes.subarray(0,-1);
+   return new Response(bytes,{headers:{'content-type':spec.key==='bowl'&&photoMode==='wrong-mime'?'text/html':'image/png'}});
+  }
   if(u.pathname!=='/api/services/slots')return f.fetchImpl(url,init);
   f.calls.push(u.pathname);
   assert.equal(u.origin,NATIVE_TEST_API_ORIGIN);assert.equal(init.method,'GET');
@@ -126,4 +143,34 @@ test('wrong time, empty public slots, revision mismatch and unverified service n
   assert.equal(r.selectedScopeVerified,false);assert.equal(r.publicSlotDetailsVerified,false);assert.equal(r.slotChecks[0].reason,reason,JSON.stringify(r));
   if(mode==='service-mismatch')assert.ok(!f.calls.includes('/api/services/slots'));
  }
+});
+
+test('photo bytes match every pinned fictional PNG in one complete acceptance scope, without exposing signed URLs',async()=>{
+ for(const scope of ['initial','expanded']){
+  const f=withSlotReceipt(scope,'match','match'),r=await probePublishedFixtures({expectedRevision:revision,receipt:f.receipt,fetchImpl:f.fetchImpl});
+  assert.equal(r.selectedScopeVerified,true,JSON.stringify(r));assert.equal(r.photoBytesVerified,true);assert.equal(r.photoRenderedVerified,false);
+  assert.equal(r.photoChecks.length,f.products.length);assert.equal(f.calls.length,1+2*f.products.length+2*f.services.length);
+  assert.doesNotMatch(JSON.stringify(r),/synthetic-private-reference|storage\/v1|00000000-0000/);
+ }
+});
+test('photo reference mismatch, cross-project link, redirect, wrong bytes or MIME cannot pass or disclose link',async()=>{
+ for(const [mode,reason] of [['wrong-association','photo_reference_not_exact_test_png'],['wrong-origin','product_details_unverified'],
+  ['redirect','photo_redirect_or_wrong_origin'],['wrong-digest','photo_digest_mismatch'],['short-body','photo_byte_count_mismatch'],['wrong-mime','photo_unavailable']]){
+  const f=withSlotReceipt('initial','match',mode),r=await probePublishedFixtures({expectedRevision:revision,receipt:f.receipt,fetchImpl:f.fetchImpl});
+  assert.equal(r.photoBytesVerified,false);assert.equal(r.selectedScopeVerified,false);assert.equal(r.photoChecks[0].reason,reason,JSON.stringify(r));
+  if(['wrong-association','wrong-origin'].includes(mode))assert.equal(f.calls.filter(x=>x==='photo').length,f.products.length-1);
+  assert.doesNotMatch(JSON.stringify(r),/synthetic-private-reference|wrong.invalid|storage\/v1/);
+ }
+});
+
+test('photo verifier bounds attempted reads and hangs without exposing transport errors',async()=>{
+ const {verifyTestFixturePhoto}=await import('../scripts/test-fixture-photo.mjs');
+ const expected=JSON.parse(readFileSync(new URL('../supabase/test-project/fixtures/images/manifest.json',import.meta.url),'utf8'))[0];
+ const listingId=id(1),imageUrl=TEST_SUPABASE_ORIGIN+'/storage/v1/object/sign/listing-images/'+id(8)+'/'+listingId+'/'+id(9)+'.png?token=private';
+ for(const [fetchImpl,code] of [
+  [()=>new Response(new Uint8Array(expected.bytes+1),{headers:{'content-type':'image/png'}}),'photo_byte_count_mismatch'],
+  [()=>new Response(new Uint8Array(expected.bytes),{headers:{'content-type':'image/png'}}),'photo_png_metadata_mismatch'],
+  [()=>new Promise(()=>{}),'photo_timeout'],
+  [()=>{throw Error('private transport detail');},'photo_connection_failed']
+ ])await assert.rejects(()=>verifyTestFixturePhoto({imageUrl,listingId,expected,fetchImpl,deadlineMs:25}),error=>error.message===code&&error.code===code);
 });

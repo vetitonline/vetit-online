@@ -7,10 +7,12 @@ on:
     paths:
       - '.github/workflows/test-published-fixtures.yml'
       - 'scripts/check-test-published-fixtures.mjs'
+      - 'scripts/test-fixture-photo.mjs'
       - 'scripts/check-test-runtime.mjs'
       - 'scripts/test-build-revision.mjs'
       - 'tests/test-published-fixtures.test.mjs'
       - 'supabase/test-project/fixtures/marketplace-acceptance-20261228.json'
+      - 'supabase/test-project/fixtures/images/**'
       - 'src/lib/api/test-runtime-status.js'
       - 'src/lib/marketplace/catalog-client.js'
       - 'src/lib/marketplace/catalog-contract.js'
