@@ -1,30 +1,71 @@
 ---
 import logo from '../../Vetit-online-transparent.png';
+import { languageOptions } from '../lib/i18n/language-preference.js';
+import { webText } from '../lib/i18n/web-language.js';
 
-interface Props { adminMode?: boolean; sellerMode?: boolean }
-const { adminMode = false, sellerMode = false } = Astro.props;
+interface Props { adminMode?: boolean; sellerMode?: boolean; contentLanguage?: 'en'|'hi'; hindiAvailable?: boolean }
+const { adminMode = false, sellerMode = false, contentLanguage = 'en', hindiAvailable = false } = Astro.props;
+const t=(en:string,hi:string)=>webText(contentLanguage,en,hi);
+const additional=languageOptions.filter(option=>!['en','hi'].includes(option.code));
 ---
 <header class="site-header">
-  <a class="site-logo-link" href="/" aria-label="Vetit Online home"><img src={logo.src} alt="Vetit Online"></a>
-  <nav class="main-nav" aria-label="Main navigation">
-    <a href="/products">Marketplace</a><a href="/shop">Pets &amp; Livestock</a><a href="/services">Pet &amp; Vet Services</a><a href="/seller" aria-current={sellerMode ? 'page' : undefined}>Sell on Vetit</a>
-    <a href="/account" aria-current={Astro.url.pathname === '/account' ? 'page' : undefined}>Account</a>
-    {adminMode && <a href="/admin" aria-current="page">Admin panel</a>}
-    {!adminMode && <a href="/#how-it-works">How it works</a>}
+  <a class="site-logo-link" href="/" aria-label={t("Vetit Online home","वेटिट ऑनलाइन होम")}><img src={logo.src} alt="Vetit Online"></a>
+  <nav class="main-nav" aria-label={t("Main navigation","मुख्य नेविगेशन")}>
+    <a href="/products">{t('Marketplace','मार्केटप्लेस')}</a><a href="/shop">{t('Pets & Livestock','पालतू पशु और पशुधन')}</a><a href="/services">{t('Pet & Vet Services','पालतू पशु और पशु चिकित्सा सेवाएँ')}</a><a href="/seller" aria-current={sellerMode ? 'page' : undefined}>{t('Sell on Vetit','वेटिट पर बेचें')}</a>
+    <a href="/account" aria-current={Astro.url.pathname === '/account' ? 'page' : undefined}>{t('Account','खाता')}</a>
+    {adminMode && <a href="/admin" aria-current="page">{t('Admin panel','प्रशासन पैनल')}</a>}
+    {!adminMode && <a href="/#how-it-works">{t('How it works','यह कैसे काम करता है')}</a>}
   </nav>
   <div class="header-actions">
-    <a class="cart-link" href="/cart" aria-label="View your cart" title="View your cart"><span class="cart-icon">🛒</span><span class="cart-count">0</span></a>
-    {adminMode ? <a class="login-link" href="/">Customer site</a> : <><a class="login-link" data-session-anonymous href="/login">Log in</a><a class="button button-primary small-button" data-session-anonymous href="/login?mode=join">Join free</a></>}
-    <button class="login-link" type="button" data-session-logout hidden>Log out</button>
+    <label class="header-language">
+      <span class="header-language-label">{t("Language","भाषा")}</span>
+      <select data-language-select data-content-language={contentLanguage} data-hindi-available={hindiAvailable?'yes':'no'} aria-label={t("Preferred language","पसंदीदा भाषा")} title={t("Changing language reloads the page","भाषा बदलने पर पृष्ठ फिर से लोड होगा")}>
+        <option value="en" selected={contentLanguage==='en'}>English</option><option value="hi" selected={contentLanguage==='hi'}>हिन्दी</option>
+        <optgroup label={t("More languages (translations pending)","अन्य भाषाएँ (अनुवाद बाकी हैं)")}>{additional.map(option=><option value={option.code}>{option.label}</option>)}</optgroup>
+      </select>
+      <span class="language-status" data-language-status role="status" aria-live="polite"></span>
+    </label>
+    <a class="cart-link" href="/cart" aria-label={t("View your cart","अपनी कार्ट देखें")} title={t("View your cart","अपनी कार्ट देखें")}><span class="cart-icon">🛒</span><span class="cart-count">0</span></a>
+    {adminMode ? <a class="login-link" href="/">{t('Customer site','ग्राहक वेबसाइट')}</a> : <><a class="login-link" data-session-anonymous href="/login">{t('Log in','साइन इन करें')}</a><a class="button button-primary small-button" data-session-anonymous href="/login?mode=join">{t('Join free','मुफ़्त जुड़ें')}</a></>}
+    <button class="login-link" type="button" data-session-logout hidden>{t('Log out','साइन आउट करें')}</button>
     <span role="status" aria-live="polite" data-session-status></span>
   </div>
 </header>
 <style>
   .header-actions [hidden] { display: none !important; }
+  .header-language{display:flex;gap:.35rem;align-items:center;flex-wrap:wrap;font-size:.8rem}
+  .header-language select{max-width:9rem;min-height:36px;width:auto;padding:.3rem .45rem;border:1px solid #d8d0e7;border-radius:.5rem;background:white;color:inherit}
+  .language-status{width:100%;font-size:.75rem;color:inherit}
+  .language-status:empty{display:none}
 </style>
 <script>
   import { createSupabaseBrowserClient } from '../lib/supabase/browser';
   import { createSessionController } from '../lib/auth/session-controller.js';
+  import { readLanguageCookie,readWebLanguage,saveWebLanguage,setWebLanguageOption,webText } from '../lib/i18n/web-language.js';
+  const languageSelect=document.querySelector<HTMLSelectElement>('[data-language-select]');
+  const languageStatus=document.querySelector<HTMLElement>('[data-language-status]');
+  if(languageSelect&&languageStatus){
+    const current=readWebLanguage();
+    const content=languageSelect.dataset.contentLanguage;
+    const hiAvailable=languageSelect.dataset.hindiAvailable==='yes';
+    const describe=()=>{languageStatus.textContent=(current.fallback||current.contentLanguage!==content)?webText(content,'English until translation is available.','अनुवाद उपलब्ध होने तक अंग्रेज़ी।'):'';};
+    setWebLanguageOption(languageSelect,current.requestedLanguage);
+    // Migrate a previously saved local-only selection, once, on supported pages.
+    let cookie=null;
+    try{cookie=readLanguageCookie(document.cookie);}catch{}
+    if(!cookie&&current.requestedLanguage!=='en'){
+      const saved=saveWebLanguage(current.requestedLanguage);
+      if(saved.cookieSaved&&hiAvailable&&current.contentLanguage!==content)window.location.reload();
+    }
+    describe();
+    languageSelect.addEventListener('change',()=>{
+      const saved=saveWebLanguage(languageSelect.value);
+      if(saved.cookieSaved||saved.storageSaved){
+        if(saved.cookieSaved)window.location.reload();
+        else languageStatus.textContent=webText(content,'Preference saved locally; this screen needs cookies to switch.','पसंद स्थानीय रूप से सहेजी गई; इस पृष्ठ की भाषा बदलने के लिए कुकी आवश्यक हैं।');
+      }else languageStatus.textContent=webText(content,'Language preference could not be saved.','भाषा की पसंद सहेजी नहीं जा सकी।');
+    });
+  }
   const button = document.querySelector<HTMLButtonElement>('[data-session-logout]');
   const status = document.querySelector<HTMLElement>('[data-session-status]');
   if (button && status) {
@@ -44,7 +85,7 @@ const { adminMode = false, sellerMode = false } = Astro.props;
         button.disabled = true;
         status.textContent = '';
         try { await controller.logout(); }
-        catch { status.textContent = 'Could not sign out. Please try again.'; }
+        catch { status.textContent = webText(languageSelect?.dataset.contentLanguage,'Could not sign out. Please try again.','साइन आउट नहीं हो सका। फिर से प्रयास करें।'); }
         finally { button.disabled = false; }
       });
       window.addEventListener('pagehide', () => {
@@ -52,6 +93,6 @@ const { adminMode = false, sellerMode = false } = Astro.props;
         window.removeEventListener('focus', onFocus);
       }, { once: true });
       window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
-    } catch { status.textContent = 'Account access is unavailable.'; }
+    } catch { status.textContent = webText(languageSelect?.dataset.contentLanguage,'Account access is unavailable.','खाता उपलब्ध नहीं है।'); }
   }
 </script>

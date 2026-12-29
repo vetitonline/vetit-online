@@ -1,0 +1,7 @@
+# Vetit web interface language rollout
+
+English is the default. On web, the named header/account selector saves a device preference to local storage and a non-sensitive, host-only cookie for server-rendered pages; a header change reloads the current page. It changes neither the account nor market, currency, authorization, seller status, or publication rules.
+
+Seller onboarding, seller moderation status, reviewer queue and reviewer decision render English or Hindi using a single locale. Other seller/provider/admin pages touched in this change use English until their full Hindi translation is ready, rather than combined labels. Audit operation identifiers, reason codes and submitted user data are intentionally not translated. The broader Indian and international registry available in the selector represents language preferences, not completed translations. Untranslated screens fall back to English/LTR.
+
+Native apps retain their existing device preference and reviewed translations. No production configuration or database change is involved. Before launch, check web and both native platforms for remaining hard-coded bilingual copy, selected-language consistency, translated screen coverage and responsive header navigation. Validate the protected preview in English and Hindi; offline tests do not establish hosted acceptance. Review translations before expanding advertised language coverage.

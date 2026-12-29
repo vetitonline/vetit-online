@@ -15,7 +15,7 @@ let data:OwnerActivation|null=null;
 if(auth.state==='authenticated'){try{data=await loadOwnerActivation(auth.supabase,auth.user.id);}catch{Astro.response.status=503;}}else Astro.response.status=503;
 ---
 <!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Provider verification | Vetit Online</title></head><body><div class="page-shell"><SiteHeader sellerMode/><main class="seller-page"><section class="seller-panel">
-<h1>Provider verification and publication / प्रदाता सत्यापन</h1><nav aria-label="Provider workspace"><a href="/seller/provider">Provider setup</a> · <a href="/seller">Business verification</a> · <a href="/seller/services">Service listings</a></nav>
+<h1>Provider verification and publication</h1><nav aria-label="Provider workspace"><a href="/seller/provider">Provider setup</a> · <a href="/seller">Business verification</a> · <a href="/seller/services">Service listings</a></nav>
 {!data?<p role="alert">Provider review is temporarily unavailable. Refresh to try again.</p>:data.state==='setup_required'?<p>Complete <a href="/seller/provider">private provider setup</a> first.</p>:data.state==='manual_review'?<p role="alert">Your existing provider account needs manual review.</p>:<>
 <h2>{data.details.businessName}</h2>
 <p>Profile: <strong>{data.profileStatus}</strong> · Credentials: <strong>{data.credentialStatus}</strong> · {data.locationPublic&&data.profileStatus==='published'&&data.credentialStatus==='verified'?'Public location':'Location not confirmed public'}</p>

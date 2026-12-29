@@ -13,10 +13,10 @@ class Element{
  addEventListener(name,fn){(this.listeners[name]??=[]).push(fn);}
  async click(){if(!this.disabled)await Promise.all((this.listeners.click??[]).map(fn=>fn()));}
 }
-function mount(fetchImpl,confirm=()=>true){
+function mount(fetchImpl,confirm=()=>true,language="en",reasonValue="FIX_REQUIRED"){
  const actions=['approve','reject','corrections','screen','escalate','open'].map(action=>Object.assign(new Element(),{dataset:{moderationAction:action}}));
- const feedback=new Element(),reason=new Element(),note=new Element(),correction=new Element();reason.value='FIX_REQUIRED';correction.value='Synthetic correction';
- const panel={dataset:{kind:'product',subject:id,caseId:id,version:'1'},querySelectorAll:()=>actions,querySelector:selector=>({'.moderation-feedback':feedback,'.moderation-reason':reason,'.moderation-note':note,'.moderation-correction':correction})[selector]};
+ const feedback=new Element(),reason=new Element(),note=new Element(),correction=new Element();reason.value=reasonValue;correction.value='Synthetic correction';
+ const panel={dataset:{kind:'product',subject:id,caseId:id,version:'1',language},querySelectorAll:()=>actions,querySelector:selector=>({'.moderation-feedback':feedback,'.moderation-reason':reason,'.moderation-note':note,'.moderation-correction':correction})[selector]};
  let reloads=0;const location={origin:'http://localhost:4321',pathname:'/admin/moderation',search:`?kind=product&subject=${id}`,reload:()=>{reloads++;}};
  const document={querySelectorAll:()=>[panel],createElement:()=>new Element()};
  const source=fs.readFileSync(new URL('../src/components/seller/ModerationPanel.astro',import.meta.url),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
@@ -54,4 +54,20 @@ test('cancelling approval sends nothing and leaves the reviewer controls usable'
  assert.equal(writes,0);
  assert.equal(ui.reloads(),0);
  assert.ok(ui.actions.every(button=>!button.disabled));
+});
+
+test('lowercase reviewer reason is normalized without changing the audited decision contract',async()=>{
+ const calls=[];const ui=mount(async(_,options)=>{calls.push(JSON.parse(options.body));return new Response(JSON.stringify({apiVersion:1,state:'accepted',data:{caseId:id,state:'corrections',version:2}}));},()=>true,'en',' correction required ');
+ await ui.actions[2].click();
+ assert.deepEqual(calls[0].reasons,['CORRECTION_REQUIRED']);
+ assert.equal(calls[0].action,'corrections');
+ assert.equal(calls[0].version,1);
+ assert.equal(calls[0].correction,'Synthetic correction');
+});
+test('Hindi is shown alone for localized feedback; denial still locks actions',async()=>{
+ const ui=mount(async()=>new Response('{}',{status:403}),()=>true,'hi');
+ await ui.actions[4].click();
+ assert.match(ui.feedback.textContent,/अनुमति नहीं है/);
+ assert.doesNotMatch(ui.feedback.textContent,/Access denied/);
+ assert.ok(ui.actions.every(a=>a.disabled));
 });

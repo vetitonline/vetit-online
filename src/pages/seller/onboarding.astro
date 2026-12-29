@@ -1,9 +1,12 @@
 ---
 import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
+import {webInterfaceLocale} from '../../lib/i18n/web-language.js';
 import { authenticateApiRequest } from '../../lib/supabase/api-auth';
 import { loadSellerOnboarding } from '../../lib/seller/onboarding.server.js';
 import type { SellerOnboardingStatus } from '../../lib/seller/onboarding.js';
+const language=webInterfaceLocale(Astro.request.headers.get('cookie'),true).contentLanguage;
+const t=(en:string,hi:string)=>language==='hi'?hi:en;
 
 let actorId: string | null = null;
 let status: SellerOnboardingStatus | null = null;
@@ -20,29 +23,29 @@ try {
 }
 ---
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Seller onboarding | Vetit Online</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin></head>
-<body><div class="page-shell"><SiteHeader sellerMode /><main class="seller-page seller-onboarding">
-  {!status ? <section class="seller-panel"><h1>Seller onboarding is unavailable</h1><p>Vetit could not connect to the seller workspace. Please try again shortly.</p><a href="/seller/onboarding">Refresh seller profile</a></section> : status.state === 'review_required' ? <section class="seller-panel">
-    <h1>Business ownership needs review</h1><p>Your existing seller ownership needs Vetit administrator review. A replacement seller profile cannot be created here.</p><a href="/seller">Return to seller workspace</a>
+<html lang={language}><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{t('Seller onboarding | Vetit Online','विक्रेता पंजीकरण | Vetit Online')}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin></head>
+<body><div class="page-shell"><SiteHeader sellerMode contentLanguage={language} hindiAvailable /><main class="seller-page seller-onboarding">
+  {!status ? <section class="seller-panel"><h1>{t('Seller onboarding is unavailable','विक्रेता पंजीकरण उपलब्ध नहीं है')}</h1><p>{t('Vetit could not connect to the seller workspace. Please try again shortly.','विक्रेता कार्यक्षेत्र से संपर्क नहीं हो सका। थोड़ी देर बाद फिर प्रयास करें।')}</p><a href="/seller/onboarding">{t('Refresh seller profile','विक्रेता प्रोफ़ाइल फिर खोलें')}</a></section> : status.state === 'review_required' ? <section class="seller-panel">
+    <h1>{t('Business ownership needs review','व्यवसाय के स्वामित्व की समीक्षा आवश्यक है')}</h1><p>{t('Your existing seller ownership needs Vetit administrator review. A replacement seller profile cannot be created here.','मौजूदा व्यवसाय के स्वामित्व की वेटिट प्रशासक द्वारा समीक्षा आवश्यक है। यहाँ नई प्रोफ़ाइल नहीं बनाई जा सकती।')}</p><a href="/seller">{t('Return to seller workspace','विक्रेता कार्यक्षेत्र पर लौटें')}</a>
   </section> : status.state === 'existing' ? <section class="seller-panel">
-    <h1>Your seller profile</h1>{Astro.url.searchParams.get('recovered') === 'business' && <p role="status">Existing profile recovered. No details were replaced.</p>}<h2>{status.business.displayName}</h2><p>Verification: {status.business.verificationStatus}</p>
-    <p>Use your existing business to manage products and review the verification application. Creating a new profile is unnecessary.</p>
-    <a class="button button-primary" href="/seller">Open seller workspace</a> · <a href={`/seller/review?kind=seller&subject=${status.business.id}`}>View business verification</a>
+    <h1>{t('Your seller profile','आपकी विक्रेता प्रोफ़ाइल')}</h1>{Astro.url.searchParams.get('recovered') === 'business' && <p role="status">{t('Existing profile recovered. No details were replaced.','मौजूदा प्रोफ़ाइल मिल गई। कोई विवरण नहीं बदला गया।')}</p>}<h2>{status.business.displayName}</h2><p>{t('Verification:','सत्यापन:')} {({pending:t("Pending","लंबित"),verified:t("Verified","सत्यापित"),rejected:t("Rejected","अस्वीकृत")})[status.business.verificationStatus]}</p>
+    <p>{t('Use your existing business to manage products and review the verification application. Creating a new profile is unnecessary.','उत्पादों और सत्यापन आवेदन के लिए अपने मौजूदा व्यवसाय का उपयोग करें। नई प्रोफ़ाइल की आवश्यकता नहीं है।')}</p>
+    <a class="button button-primary" href="/seller">{t('Open seller workspace','विक्रेता कार्यक्षेत्र खोलें')}</a> · <a href={`/seller/review?kind=seller&subject=${status.business.id}`}>{t('View business verification','व्यवसाय सत्यापन देखें')}</a>
   </section> : <section class="seller-panel seller-form-panel">
-    <span class="section-label dark-label"><span></span>Seller onboarding</span><h1>Create your seller profile</h1><p>Use your existing Vetit account. Your business begins as pending verification, and all products start as drafts.</p>
-    {Astro.url.searchParams.has('error') && <p class="seller-feedback is-error" role="alert">We could not create that seller profile. Creation was not confirmed. Your existing profile has been checked; review the details before trying again.</p>}
+    <span class="section-label dark-label"><span></span>{t('Seller onboarding','विक्रेता पंजीकरण')}</span><h1>{t('Create your seller profile','अपनी विक्रेता प्रोफ़ाइल बनाएँ')}</h1><p>{t('Use your existing Vetit account. Your business begins as pending verification, and all products start as drafts.','अपने मौजूदा वेटिट खाते का उपयोग करें। व्यवसाय का सत्यापन लंबित रहेगा और सभी उत्पाद ड्राफ्ट के रूप में शुरू होंगे।')}</p>
+    {Astro.url.searchParams.has('error') && <p class="seller-feedback is-error" role="alert">{t('We could not create that seller profile. Creation was not confirmed. Your existing profile has been checked; review the details before trying again.','विक्रेता प्रोफ़ाइल बनाने की पुष्टि नहीं हुई। मौजूदा प्रोफ़ाइल की जाँच की गई है; फिर प्रयास करने से पहले विवरण देखें।')}</p>}
     <form class="seller-form" method="post" action="/api/seller/business">
       <input type="hidden" name="expected_user" value={actorId}>
-      <label>Business display name / व्यवसाय का नाम<input name="display_name" minlength="2" maxlength="120" required autocomplete="organization" placeholder="Your shop or farm name"></label>
-      <label>Legal name (optional)<input name="legal_name" maxlength="180" autocomplete="organization-title"></label>
-      <label>Business type<select name="business_type" required><option value="individual">Individual seller</option><option value="company">Company</option><option value="farm">Farm or livestock business</option><option value="other">Other seller</option></select></label>
-      <p class="seller-form-hint">Email, phone and website are optional public contact details. Do not enter private identity documents here.</p>
-      <label>Public email (optional)<input name="public_email" type="email" maxlength="254" autocomplete="email"></label>
-      <label>Public phone (optional) / सार्वजनिक फ़ोन (वैकल्पिक)<input name="public_phone" type="tel" maxlength="32" autocomplete="tel" placeholder="+91 98765 43210"></label>
-      <p class="seller-form-hint">Use 7–15 digits; spaces, brackets and dashes are allowed. / 7–15 अंक लिखें; स्पेस, कोष्ठक और डैश स्वीकार हैं।</p>
-      <label>Website (optional)<input name="website_url" type="url" maxlength="2048" placeholder="https://example.in" autocomplete="url"></label>
-      <button class="button button-primary" type="submit">Create seller profile</button>
+      <label>{t('Business display name','व्यवसाय का नाम')}<input name="display_name" minlength="2" maxlength="120" required autocomplete="organization" placeholder={t("Your shop or farm name","आपकी दुकान या खेत का नाम")}></label>
+      <label>{t('Legal name (optional)','कानूनी नाम (वैकल्पिक)')}<input name="legal_name" maxlength="180" autocomplete="organization-title"></label>
+      <label>{t('Business type','व्यवसाय का प्रकार')}<select name="business_type" required><option value="individual">{t('Individual seller','व्यक्तिगत विक्रेता')}</option><option value="company">{t('Company','कंपनी')}</option><option value="farm">{t('Farm or livestock business','खेत या पशुधन व्यवसाय')}</option><option value="other">{t('Other seller','अन्य विक्रेता')}</option></select></label>
+      <p class="seller-form-hint">{t('Email, phone and website are optional public contact details. Do not enter private identity documents here.','ईमेल, फ़ोन और वेबसाइट वैकल्पिक सार्वजनिक संपर्क विवरण हैं। यहाँ निजी पहचान दस्तावेज़ न दें।')}</p>
+      <label>{t('Public email (optional)','सार्वजनिक ईमेल (वैकल्पिक)')}<input name="public_email" type="email" maxlength="254" autocomplete="email"></label>
+      <label>{t('Public phone (optional)','सार्वजनिक फ़ोन (वैकल्पिक)')}<input name="public_phone" type="tel" maxlength="32" autocomplete="tel" placeholder="+91 98765 43210"></label>
+      <p class="seller-form-hint">{t('Use 7–15 digits; spaces, brackets and dashes are allowed.','7–15 अंक लिखें; स्पेस, कोष्ठक और डैश स्वीकार हैं।')}</p>
+      <label>{t('Website (optional)','वेबसाइट (वैकल्पिक)')}<input name="website_url" type="url" maxlength="2048" placeholder="https://example.in" autocomplete="url"></label>
+      <button class="button button-primary" type="submit">{t('Create seller profile','विक्रेता प्रोफ़ाइल बनाएँ')}</button>
     </form>
-    <p class="seller-security-note">Creating a profile does not verify your business or publish any listing. Vetit administrators manage verification and marketplace moderation.</p>
+    <p class="seller-security-note">{t('Creating a profile does not verify your business or publish any listing. Vetit administrators manage verification and marketplace moderation.','प्रोफ़ाइल बनाने से व्यवसाय सत्यापित नहीं होता और न ही कोई लिस्टिंग प्रकाशित होती है। वेटिट प्रशासक सत्यापन और मार्केटप्लेस समीक्षा करते हैं।')}</p>
   </section>}
 </main></div></body></html>

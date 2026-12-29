@@ -17,7 +17,7 @@ if(auth.state==='authenticated'&&isActivationReviewer(auth.user)){
 }else Astro.response.status=auth.state==='authenticated'?403:503;
 ---
 <!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Provider publication review | Vetit Online</title></head><body><div class="page-shell"><SiteHeader adminMode/><main class="seller-page"><section class="seller-panel">
-<h1>Provider publication review / प्रदाता प्रकाशन समीक्षा</h1><nav aria-label="Review queues"><a href="/admin/cases">Moderation cases</a> · <a href="/admin/provider-activation">Refresh queue</a></nav>
+<h1>Provider publication review</h1><nav aria-label="Review queues"><a href="/admin/cases">Moderation cases</a> · <a href="/admin/provider-activation">Refresh queue</a></nav>
 {data&&auth.state==='authenticated'?<>
 <p>{data.items.length} pending requests. All three trusted checks must pass before approval. No service is published by provider approval.</p>
 {data.hasMore&&<p>Showing the oldest 50 requests. Refresh after decisions to see more.</p>}

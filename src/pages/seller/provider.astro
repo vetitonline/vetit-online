@@ -17,13 +17,13 @@ if(auth.state==='authenticated'){
 }else Astro.response.status=503;
 ---
 <!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Service provider setup | Vetit Online</title></head><body><div class="page-shell"><SiteHeader sellerMode/><main class="seller-page seller-onboarding">
-<section class="seller-panel seller-form-panel"><h1>Service provider setup / सेवा प्रदाता पंजीकरण</h1><p><a href="/seller">Seller workspace</a> · <a href="/seller/provider-activation">Provider verification and publication</a> · <a href="/seller/services">Service listings</a> · <a href="/appointments#appointment-provider">Provider schedule</a></p>
+<section class="seller-panel seller-form-panel"><h1>Service provider setup</h1><p><a href="/seller">Seller workspace</a> · <a href="/seller/provider-activation">Provider verification and publication</a> · <a href="/seller/services">Service listings</a> · <a href="/appointments#appointment-provider">Provider schedule</a></p>
 {auth.state==='authenticated'&&auth.user.app_metadata?.vetit_admin!==true&&data?.business&&directoryClaimsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DIRECTORY_CLAIMS)&&<p><a href="/seller/directory-claim">Check a private service directory ownership claim</a></p>}
 {!data?<p role="alert">Provider setup is temporarily unavailable. Please refresh.</p>:data.state==='needs_business'?<><p>Create your business first, then return to set up services before submitting it for verification.</p><a href="/seller/onboarding">Create seller business</a></>:data.state==='review_required'?<p role="alert">Existing ownership, locations or a verification application require review before setup. No replacement profile can be created here.</p>:data.state==='existing'?<>
 <h2>{data.business.displayName} · {providerTypeLabels[data.profile.providerType]}</h2><p>Profile: {data.profile.publishedStatus} · Credentials: {data.profile.credentialStatus}</p>
 {data.locations.map(location=><article><p>{[location.locality,location.city,location.stateRegion,location.postalCode].filter(Boolean).join(', ')||'Location details unavailable'}</p><p>{location.isActive?(location.isPublic?'Public location':'Private location'):'Inactive location'}</p></article>)}
 {providerSetupCorrectionsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_PROVIDER_SETUP_CORRECTIONS)&&data.profile.publishedStatus==='draft'&&data.profile.credentialStatus==='pending'&&['pending','rejected'].includes(data.business.verificationStatus)&&data.locations.length===1&&data.locations[0].isActive&&!data.locations[0].isPublic&&<p><a href={'/seller/provider-correction?'+new URLSearchParams({businessId:data.business.id,locationId:data.locations[0].id})}>Check eligibility to correct private setup</a></p>}
-<a href={`/seller/review?kind=seller&subject=${data.business.id}`}>Business verification / सत्यापन</a>
+<a href={`/seller/review?kind=seller&subject=${data.business.id}`}>Business verification</a>
 </>:data.state==='can_create'&&auth.state==='authenticated'?<>
 <h2>{data.business.displayName}</h2><p>Create a private India provider profile and first location before submitting your business for verification. No services or locations will be published by this action.</p>
 <form class="seller-form" id="provider-setup" data-business={data.business.id} data-actor={auth.user.id}>
@@ -32,9 +32,9 @@ if(auth.state==='authenticated'){
 <label>Description (optional)<textarea name="biography" maxlength="1200" rows="3"></textarea></label>
 <label>Business street address (optional)<input name="addressLine1" maxlength="180" autocomplete="street-address"></label>
 <label>Area (optional)<input name="locality" maxlength="100"></label>
-<label>City / शहर<input name="city" required minlength="2" maxlength="100" autocomplete="address-level2"></label>
-<label>State or union territory / राज्य<input name="stateRegion" required minlength="2" maxlength="100" autocomplete="address-level1"></label>
-<label>Six-digit PIN code / पिन कोड<input name="postalCode" inputmode="numeric" pattern="[1-9][0-9]{5}" required maxlength="6" autocomplete="postal-code"></label>
+<label>City<input name="city" required minlength="2" maxlength="100" autocomplete="address-level2"></label>
+<label>State or union territory<input name="stateRegion" required minlength="2" maxlength="100" autocomplete="address-level1"></label>
+<label>Six-digit PIN code<input name="postalCode" inputmode="numeric" pattern="[1-9][0-9]{5}" required maxlength="6" autocomplete="postal-code"></label>
 <p>Optional map coordinates for your business. Enter both or leave both blank. Do not enter private identity documents.</p>
 <label>Latitude (optional)<input name="latitude" inputmode="decimal" maxlength="14"></label>
 <label>Longitude (optional)<input name="longitude" inputmode="decimal" maxlength="14"></label>
