@@ -17,7 +17,7 @@
     "test:test-runtime": "node --test --test-isolation=none tests/test-runtime-readiness.test.mjs tests/catalog-client.test.mjs tests/service-client.test.mjs tests/native-account.test.mjs",
     "test:moderation-enforcement": "node --test --test-isolation=none tests/durable-moderation.test.mjs",
     "test:moderation-automatic": "node --test --test-isolation=none tests/automatic-moderation.test.mjs tests/moderation-api.test.mjs tests/moderation-mobile.test.mjs tests/moderation-panel.test.mjs",
-    "test:moderation-session": "node --test --test-isolation=none tests/moderation-session-workspace.test.mjs tests/moderation-screening-boundaries.test.mjs tests/seller-submission-boundaries.test.mjs",
+    "test:moderation-session": "node --test --test-isolation=none tests/moderation-session-workspace.test.mjs tests/moderation-screening-boundaries.test.mjs tests/test-screening-provider.test.mjs tests/seller-submission-boundaries.test.mjs",
     "test:moderation-review": "node --test --test-isolation=none tests/moderation-text-screening.test.mjs tests/moderation-candidate.test.mjs",
     "test:moderation-native": "node --test --test-isolation=none tests/native-moderation-session.test.mjs tests/native-moderation-queue.test.mjs",
     "check:moderation-api": "node scripts/check-moderation-api.mjs",

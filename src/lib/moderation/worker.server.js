@@ -26,7 +26,9 @@ export async function screenModerationCase(client,caseId,{providers={},issuer='c
    }
    return response;
   }}:undefined;
-  const input={check,revision:context.revision,kind:context.kind,subjectId:context.subjectId,businessId:context.businessId,market:context.market,policyVersion:context.policyVersion,
+  // Correlate the trusted provider receipt with the existing immutable audit request.
+  const requestId=crypto.randomUUID();
+  const input={check,requestId,caseId:context.caseId,policyId:context.policyId,revision:context.revision,kind:context.kind,subjectId:context.subjectId,businessId:context.businessId,market:context.market,policyVersion:context.policyVersion,
    ...(check==='content'?{text:context.text}:{}),...(check==='images'?{images:context.images}:{})};
   let preliminary;
   if(check==='content'&&textRules!==undefined){
@@ -34,7 +36,7 @@ export async function screenModerationCase(client,caseId,{providers={},issuer='c
    if(assessed.status!=='passed')preliminary={status:assessed.status==='unavailable'?'unavailable':assessed.reasons.includes('TEXT_PROHIBITED')?'failed':'uncertain'};
   }
   const evidence=preliminary??(check==='images'&&(!context.images.length||context.images.some(i=>typeof i.path!=='string'||!/^[0-9a-f]{64}$/.test(i.storageVersion??'')))?{status:'unavailable'}:await screenContent(input,{provider,timeoutMs}));
-  const result=await client.rpc('moderation_attest',{p_case:caseId,p_revision:context.revision,p_policy:context.policyId,p_check:check,p_status:evidence.status,p_issuer:issuer,p_expires:new Date(Math.min(Date.now()+60*60*1000,validUntil??Infinity)).toISOString(),p_request:crypto.randomUUID()});
+  const result=await client.rpc('moderation_attest',{p_case:caseId,p_revision:context.revision,p_policy:context.policyId,p_check:check,p_status:evidence.status,p_issuer:issuer,p_expires:new Date(Math.min(Date.now()+60*60*1000,validUntil??Infinity)).toISOString(),p_request:requestId});
   if(result.error)throw new ModerationError('Evidence changed or could not be recorded. Refresh before retrying.',moderationRpcStatus(result.error.code));
   if(attemptAutomaticApproval){if(!Number.isSafeInteger(result.data?.version)||result.data.version<=version)throw new ModerationError('Evidence version unavailable.',503);version=result.data.version;}
   recorded.push({check,status:evidence.status});
