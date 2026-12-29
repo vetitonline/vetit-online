@@ -68,3 +68,45 @@ Source checkpoint before this documentation-only update: `518cb11c9ccf5d11d60506
 - After the buyer was confirmed, a distinct existing-account, no-new-user OTP request returned HTTP 200; Gmail independently received **Your sign-in link** from the same sender at 18:44:06 GMT. This template also contained a labelled verification-code alternative. No code or links are recorded. The typed one-time code itself was unavailable for authorized remote verification; actual typed-code submission, native role/session restoration and sign-out have not been validated. Do not send further pilot emails merely to reproduce delivery.
 
 **Result:** delivery is verified for both signup confirmation and existing-account sign-in messages; the dedicated buyer's email verification and direct isolated Auth session are verified. Hosted protected browser confirmation, native typed-code session, independently verified application role/API session, physical iPhone/Android and populated fixtures remain pending. Do not classify this as complete end-to-end browser or device acceptance. No SMTP/template configuration, database schema, release migrations, production deployment or main merge was performed. The fresh private Test backup/isolated restore, reviewed activation plan and matching protected Test build remain mandatory gates before further hosted data mutations or physical acceptance.
+
+## Recovered local activation evidence
+
+The following historical notes preserve the local rehearsal and migration custody evidence. The newer shared checkpoint and the completion receipt below supersede their pending status.
+
+The private execution receipt confirms that step 14, seller onboarding r2 and the catalogue revision guard committed on 28 December 2026 at 17:56 UTC. The final hosted Test ledger contained 23 entries.
+
+### Release candidate and owner approval
+
+Candidate revision `518cb11c9ccf5d11d60506acbeb1ab9de392b381`. Test project `apfyfmokcynqiaxqvvxx`. The fresh 28 December 14:42 UTC export was verified in an offline PostgreSQL restore with Vault. The private receipt records matching migration history, 44 public RLS policies, and equivalent ownership, RLS flags and effective privileges across 73 relations. The restored baseline and original archive were preserved. The hosted read-only preflight matched all seven migration payload digests, found no release executor receipts, and counted four Auth users and zero businesses, listings or listing image rows.
+
+| Order | Package | Exact release input |
+| --- | --- | --- |
+| 1–14 | `vetit-test-20261021-r1` | Manifest SHA-256 `1c23b6b330360e5374dc0ad958ba446bc84327181fb9290026481c741a0d8655` pins all fourteen ordered migrations, `20261021133609` through `20261021133642`. |
+| 15 | Seller onboarding r2, apply | `20261022091620`, SHA-256 `f8beeecd7e02690d6178dedffe2c9319394df1ee6ed86a9ca55bd56a8179a8db` |
+| 16 | Catalogue revision guard, apply | `20261022134631`, SHA-256 `2a0aa8a92bbdb722ec3f5d17a82126faf33e5ad0543f6431355d6f6990b253ab` |
+
+Use the existing transaction wrappers and an explicitly verified Test PostgreSQL session as `postgres` only after the operator execution path is verified. Each wrapper must retain its ledger, receipt, freshness, privilege and schema checks. The seven existing migration entries are preserved; pause payloads are outside this batch.
+
+The first eight wrapped migrations passed as `postgres` on a fresh offline clone. Step 9 failed with `must be owner of table objects`; the clone was stopped and retained. Steps 10–16 did not run. Hosted Test `storage.objects` is owned by `supabase_storage_admin`. The hosted `postgres` role has no membership or superuser access, but Supabase's managed `supautils.policy_grants` explicitly lists `storage.objects` for `postgres`. This explains why ownership alone is insufficient to conclude hosted incompatibility. It does not prove that the exact step 9 and 11 policy DDL executes. The broad raw schema checksums of the restore and hosted project also differ; the narrower normalized recovery evidence is not a substitute for a fresh hosted guard.
+
+**Proposed single Test-only approval.** Permit a rollback-only compatibility check of the exact Storage policy operations using the managed `postgres` grant, followed by the 16 payloads above and the fictional fixture pilot only once a like-for-like rehearsal and the existing fresh recovery/hosted checkpoint gates pass. Confirm the release executor and matching Test web/API revision before application writes. Stop on any failed guard and retain completed receipts. No ownership transfer, grant expansion, RLS bypass, manual ledger repair, pause SQL, direct fixture seeding, real payments, main merge or Production deployment is in scope.
+
+After those gates, use the existing dedicated pilot seller and independent reviewer flows for the prepared pet and livestock product listings, with genuine Test image uploads from the fixture PNGs and publication readback. Use the prepared veterinary fixture only if a dedicated provider identity, approved provider workflow and availability setup are already verified. The five additional service categories and unreviewed provider proposals are outside the frozen release. Further owner slots and listings depend on validated role access and onboarding. Verify private draft visibility, public catalogue/image readback and role isolation before expanding.
+
+### Approved compatibility check
+
+The owner approved the conditional package. On the exact hosted Test project, `postgres` successfully created and altered a restrictive probe policy on `storage.objects` inside an explicit rollback transaction. An independent read-only check confirmed that the policy was absent afterward and the ledger remained at seven entries. This confirms managed policy delegation for these commands; the probe did not execute the full step 9 or step 11 policies. The offline recovery runtime preloads Vault but has no active `supautils.policy_grants` setting. The remaining release rehearsal therefore still needs a managed-compatible runtime. Seventeen focused offline tests passed for the frozen migration, onboarding, catalogue and fixture packages. No migration or fixture publication has been committed to hosted Test.
+
+### Managed-runtime rehearsal completed
+
+The cached, digest-pinned Supabase PostgreSQL 17.11 image contains the `supautils` library in its Nix store. A separate, network-disabled copy of the stopped recovery cluster preloaded it and delegated only `storage.objects` policy operations to the non-superuser `postgres` role. The local Vault runtime files stayed on this laptop. The original archive and recovery container were preserved. A rolled-back probe confirmed delegated CREATE and ALTER POLICY.
+
+The existing eight-step local checkpoint advanced through frozen steps 9–14, onboarding r2 and the catalogue revision guard. The catalogue wrapper correctly refused the first invocation without the connection attestation. Retrying only that wrapper on the independently identified offline Test clone with the required session setting passed. Final ledger count: 23 (seven preserved entries and sixteen applied locally). The rehearsal container was stopped and retained.
+
+A fresh hosted read-only check returned the same pre-release schema fingerprint and seven ledger rows, with no executor schema. Hosted execution still needs a verified, TLS-authenticated Test `psql` session and review of the wrapper-aware execution path. The Windows per-user PostgreSQL password file was absent. Confirm recovery freshness at execution time and verify matching web/API revisions before fixture work. Existing conditional approval remains recorded. No hosted release has been started.
+
+### Hosted checkpoint after step 13
+
+The masked Test runner committed through frozen step 13. Its private receipt recorded a stop during the post-commit reconciliation. Hosted read-only evidence confirmed 20 ledger entries and 13 atomic receipts. Step 13 (`20261021133640`) had exactly one SQL statement; its SHA-256 matched the frozen SQL converted to LF, and restoring CRLF produced the exact frozen SHA-256. The package and payload receipt hashes matched, and the receipt schema fingerprint matched the current hosted schema.
+
+The continuation starts at step 14 and preserves the immutable ledger and release files. The private runner binds only the known step 13 LF byte sequence as a hex-encoded SQL comparison in the three remaining transaction wrappers. Every other comparison remains exact. It verifies the atomic receipt and hosted schema fingerprint before any mutation, and checks the ledger after step 14, onboarding and catalogue activation. The guarded continuation passed local preparation and awaits masked Test database authentication.
