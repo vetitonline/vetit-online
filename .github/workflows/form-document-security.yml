@@ -1,0 +1,34 @@
+name: Browser form security regression
+on:
+  push:
+    branches:
+      - codex/development-readiness-2026-10-21
+    paths:
+      - '.github/workflows/form-document-security.yml'
+      - 'src/middleware.ts'
+      - 'src/lib/api/form-document-security.js'
+      - 'src/lib/api/request-security.js'
+      - 'tests/form-document-security.test.mjs'
+      - 'tests/form-document-browser.test.mjs'
+permissions:
+  contents: read
+jobs:
+  browser-form-security:
+    if: github.ref == 'refs/heads/codex/development-readiness-2026-10-21'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Run exact application policy and real browser form probes
+        shell: bash
+        run: |
+          set -euo pipefail
+          export VETIT_FORM_TEST_CHROMIUM="$(command -v google-chrome || command -v chromium)"
+          test -x "$VETIT_FORM_TEST_CHROMIUM"
+          node --test tests/form-document-security.test.mjs tests/form-document-browser.test.mjs
