@@ -1,11 +1,11 @@
 ---
-import {languageOptions} from '../lib/i18n/language-preference.js';
+import {languageChoiceGroups} from '../lib/i18n/language-preference.js';
 ---
 <section class="seller-panel" id="language-preferences">
  <h2>Preferred language</h2>
  <p>Saved on this device only. Your marketplace and currency remain India and INR. English and Hindi are available on supported screens; other translations are not yet available.</p>
  <form id="language-preference-form">
-  <label>Language <select id="language-preference-input" required><option value="en">English</option><option value="hi">हिन्दी</option><optgroup label="More languages (translations pending)">{languageOptions.filter(option=>!['en','hi'].includes(option.code)).map(option=><option value={option.code}>{option.label}</option>)}</optgroup></select></label>
+  <label>Language <select id="language-preference-input" required><option value="en">English</option><option value="hi">Hindi</option><optgroup label="Indian languages (translations pending)">{languageChoiceGroups.india.map(option=><option value={option.code}>{option.label}</option>)}</optgroup><optgroup label="International languages (translations pending)">{languageChoiceGroups.international.map(option=><option value={option.code}>{option.label}</option>)}</optgroup></select></label>
   <button type="submit" class="button button-secondary">Save language preference</button>
  </form>
  <p id="language-preference-status" role="status" aria-live="polite"></p>

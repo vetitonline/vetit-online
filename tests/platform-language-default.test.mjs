@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import {readdirSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
-import {languagePreference,createLanguagePreference} from '../src/lib/i18n/language-preference.js';
+import {languagePreference,createLanguagePreference,languageOptions,languageChoiceGroups,languageDisplayName,findLanguageOptions} from '../src/lib/i18n/language-preference.js';
+import {INDIAN_LANGUAGE_CODES} from '../src/lib/i18n/locales.js';
+import {GLOBAL_LANGUAGE_CODES} from '../src/lib/i18n/global-locales.js';
+import {nativeInterfaceLocale,nativeShellCopy} from '../src/lib/i18n/native-shell.js';
 import {webInterfaceLocale,WEB_LANGUAGE_COOKIE} from '../src/lib/i18n/web-language.js';
 import {workspaceCopy} from '../src/lib/marketplace/workspace-copy.js';
 
@@ -25,7 +28,7 @@ test('fresh native and web preferences default to English independent of platfor
  assert.equal(webInterfaceLocale(null,false).contentLanguage,'en');
  assert.equal(workspaceCopy(states.at(-1).contentLanguage).orders,'Your orders');
  assert.match(read('mobile/src/use-device-language.ts'),/languagePreference\('en'\)/);
- const app=read('mobile/App.tsx');assert.match(app,/const language=preference\.state\.contentLanguage/);
+ const app=read('mobile/App.tsx');assert.match(app,/const language=locale\.language/);
  await host.choose('hi');assert.equal(states.at(-1).contentLanguage,'hi');
  await host.choose('ta');assert.equal(states.at(-1).requestedLanguage,'ta');assert.equal(states.at(-1).contentLanguage,'en');
  host.dispose();
@@ -61,4 +64,34 @@ test('order history uses only the shared saved website selector and preserves or
  assert.equal(webInterfaceLocale(WEB_LANGUAGE_COOKIE+'=hi',true).contentLanguage,'hi');
  assert.equal(webInterfaceLocale(WEB_LANGUAGE_COOKIE+'=hi',false).contentLanguage,'en');
  assert.match(read('mobile/src/NativeAccount.tsx'),/'View orders online', '\/orders'/);
+});
+
+test('shared language names are readable, unique and grouped without Intl.DisplayNames',()=>{
+ assert.deepEqual(languageChoiceGroups.supported.map(o=>o.code),['en','hi']);
+ assert.equal(languageChoiceGroups.india.length,21);
+ assert.equal(languageOptions.length,GLOBAL_LANGUAGE_CODES.length);
+ assert.deepEqual(new Set([...languageChoiceGroups.supported,...languageChoiceGroups.india].map(o=>o.code)),new Set(INDIAN_LANGUAGE_CODES));
+ assert.deepEqual(new Set(Object.values(languageChoiceGroups).flat().map(o=>o.code)),new Set(GLOBAL_LANGUAGE_CODES));
+ assert.equal(new Set(languageOptions.map(o=>o.label)).size,languageOptions.length);
+ assert.ok(languageOptions.every(o=>o.label!==o.code));
+ assert.equal(languageDisplayName('zh-Hant-TW'),'Chinese (zh-hant-tw)');
+ assert.deepEqual(findLanguageOptions('தமிழ்').map(o=>o.code),['ta']);
+ assert.ok(findLanguageOptions('Bangla').some(o=>o.code==='bn'));
+});
+test('native surfaces retain language preference and select English for untranslated screens',()=>{
+ const supported=['account','cart','directory'],pending=['home','shop','services','product','provider'];
+ for(const surface of [...supported,...pending]){
+  assert.deepEqual(nativeInterfaceLocale(undefined,surface),{language:'en',requestedLanguage:'en',fallback:false});
+  assert.deepEqual(nativeInterfaceLocale('ta-IN',surface),{language:'en',requestedLanguage:'ta-in',fallback:true});
+  assert.deepEqual(nativeInterfaceLocale('ur',surface),{language:'en',requestedLanguage:'ur',fallback:true});
+  assert.deepEqual(nativeInterfaceLocale('hi',surface),{language:supported.includes(surface)?'hi':'en',requestedLanguage:'hi',fallback:pending.includes(surface)});
+ }
+ assert.equal(nativeShellCopy('en').tabs.account,'Account');
+ assert.equal(nativeShellCopy('hi').tabs.account,'खाता');
+ assert.notEqual(nativeShellCopy('hi').cartMessages.added,nativeShellCopy('en').cartMessages.added);
+ const app=read('mobile/App.tsx');
+ assert.match(app,/nativeInterfaceLocale\(preference.state.requestedLanguage,surface\)/);
+ assert.match(app,/shell.tabs\[item.id\]/);
+ assert.match(app,/shell.cartMessages\[cartMessage\]/);
+ assert.match(app,/locale.fallback/);
 });

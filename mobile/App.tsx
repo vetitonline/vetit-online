@@ -9,6 +9,7 @@ import type {ModerationWorkspaceProps} from './src/ModerationWorkspace';
 import type {NativeModerationProps} from './src/NativeModeration';
 import {NativeLanguagePreference} from './src/NativeLanguagePreference';
 import {useDeviceLanguage} from './src/use-device-language';
+import {nativeInterfaceLocale,nativeShellCopy,type NativeCartMessage} from '../src/lib/i18n/native-shell.js';
 import {nativeReturnSafetyEnabled,returnCategorySignal,returnSafetyCopy} from '../src/lib/commerce/return-policy-screening.js';
 import {nativeStockHealthEnabled} from '../src/lib/seller/stock-health.js';
 import {mergeNativeRepeatBasket,mergeNativeSavedBasket} from '../src/lib/buyer/order-repeat-basket.js';
@@ -148,10 +149,8 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const nativeTestAuth = useNativeTestAuth(API_BASE_URL, Boolean(moderation || injectedNativeSession));
   const nativeModeration = injectedNativeSession ?? nativeTestAuth;
   const preference=useDeviceLanguage();
-  const language=preference.state.contentLanguage;
   const [showLanguageSettings,setShowLanguageSettings]=useState(false);
-  const copy = workspaceCopy(language);
-  const [cartMessage, setCartMessage] = useState('');
+  const [cartMessage, setCartMessage] = useState<NativeCartMessage|''>('');
   const [tab, setTab] = useState<Tab>('home');
   const [favouriteTarget,setFavouriteTarget]=useState<FavouriteTarget|null>(null);
   const [accountScreen, setAccountScreen] = useState<AccountScreen | null>(null);
@@ -159,6 +158,11 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const [showDirectory,setShowDirectory]=useState(false);
   useEffect(()=>{if(tab!=='services')setShowDirectory(false);},[tab]);
   const [detailKey, setRawDetailKey] = useState<string | null>(null);
+  const surface=detailKey?'product':tab==='services'&&DIRECTORY_PUBLIC&&showDirectory?'directory':tab==='services'&&providerDetail?'provider':tab;
+  const locale=nativeInterfaceLocale(preference.state.requestedLanguage,surface);
+  const language=locale.language;
+  const shell=nativeShellCopy(language);
+  const copy=workspaceCopy(language);
   const [buyAgain,setBuyAgain]=useState<RepeatTarget|null>(null);
   const setDetailKey=(key:string|null)=>{setBuyAgain(null);setRawDetailKey(key);};
   useEffect(() => {
@@ -345,9 +349,9 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   const addToCart = (product: FeaturedProduct, variantId?:string) => {
     if (!canAddPreviewProduct(product,variantId)) return;
     const matchingLine = cart.find(line => line.product.id === product.id && line.variant?.id === variantId);
-    if (cart.length >= 50 && !matchingLine) { setCartMessage(language === 'hi' ? 'कार्ट में अधिकतम 50 उत्पाद रख सकते हैं।' : 'The preview cart supports up to 50 selections.'); return; }
-    if (matchingLine && matchingLine.quantity >= 99) { setCartMessage(language === 'hi' ? 'अधिकतम मात्रा 99 है।' : 'Maximum quantity is 99.'); return; }
-    setCartMessage(language === 'hi' ? 'उत्पाद स्थानीय कार्ट में जोड़ा गया।' : 'Product added to the local preview cart.');
+    if (cart.length >= 50 && !matchingLine) { setCartMessage('limit'); return; }
+    if (matchingLine && matchingLine.quantity >= 99) { setCartMessage('maximum'); return; }
+    setCartMessage('added');
     setCart((current) => {
       try { return changePreviewCart(current,{action:'add',product,variantId}); }
       catch { return current; }
@@ -450,8 +454,8 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
 
   const renderCart = () => <>
     <Text style={styles.pageTitle}>{copy.cart}</Text>
-    <Text style={styles.muted}>{copy.preview} {language === 'hi' ? 'यह कार्ट केवल ऐप खुला रहने तक रहती है।' : 'This basket stays in memory while the app is open.'}</Text>
-    {cart.length === 0 ? <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Your cart is empty</Text><Pressable onPress={() => setTab('shop')}><Text style={styles.inlineLink}>Browse products</Text></Pressable></View> : <>
+    <Text style={styles.muted}>{copy.preview} {shell.cartMemory}</Text>
+    {cart.length === 0 ? <View style={styles.emptyBox}><Text style={styles.emptyTitle}>{shell.emptyCart}</Text><Pressable onPress={() => setTab('shop')}><Text style={styles.inlineLink}>{copy.shop}</Text></Pressable></View> : <>
       {cart.map((line) => {
         const lineTotal = previewCartSubtotal([line]);
         const lineTitle = line.variant ? `${line.product.title} · ${line.variant.label}` : line.product.title;
@@ -472,7 +476,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     {nativeModeration&&<NativeCheckoutReview session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} lines={cart.map(line=>({listingId:line.product.id,variantId:line.variant?.id,quantity:line.quantity}))} language={language} onManageAddresses={()=>{setDetailKey(null);setAccountScreen('addresses');setTab('account');}}/>}
     {!!cart.length&&<>
       <Pressable disabled style={[styles.primaryButton,styles.buttonDisabled]} accessibilityRole="button" accessibilityState={{disabled:true}}><Text style={styles.primaryButtonText}>{copy.checkout}</Text></Pressable>
-      <Pressable onPress={() => setCart([])} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Clear preview cart</Text></Pressable>
+      <Pressable onPress={() => setCart([])} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>{shell.clearCart}</Text></Pressable>
     </>}
     {nativeModeration&&<NativeSavedCart onRestore={restoreSavedBasket} session={nativeModeration.session} apiBaseUrl={API_BASE_URL} testApiOrigin={API_BASE_URL} preview={cart.map(line=>({listingId:line.product.id,variantId:line.variant?.id,quantity:line.quantity,title:line.variant?line.product.title+' · '+line.variant.label:line.product.title}))} language={language} onSignIn={()=>{setDetailKey(null);setAccountScreen('profile');setTab('account');}}/>}
   </>;
@@ -542,11 +546,12 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
   return <SafeAreaProvider initialMetrics={initialWindowMetrics}>
   <SafeAreaView edges={['top','left','right']} style={styles.app}>
     <StatusBar barStyle="dark-content" />
-    <View style={styles.topBar}><View style={styles.topLogoSlot}><Image source={require('../Vetit-online-transparent.png')} style={styles.topLogo} resizeMode="contain" /></View><Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Choose language preference" onPress={() => setShowLanguageSettings(current=>!current)}><Text style={styles.inlineLink}>Language</Text></Pressable><Pressable style={styles.headerAction} accessibilityRole="button" onPress={() => { setDetailKey(null); setTab('cart'); }}><Text style={styles.cartBadge}>{copy.cart} · {cartCount}</Text></Pressable></View>
+    <View style={styles.topBar}><View style={styles.topLogoSlot}><Image source={require('../Vetit-online-transparent.png')} style={styles.topLogo} resizeMode="contain" /></View><Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel={shell.chooseLanguage} onPress={() => setShowLanguageSettings(current=>!current)}><Text style={styles.inlineLink}>{shell.language}</Text></Pressable><Pressable style={styles.headerAction} accessibilityRole="button" onPress={() => { setDetailKey(null); setTab('cart'); }}><Text style={styles.cartBadge}>{copy.cart} · {cartCount}</Text></Pressable></View>
     <ScrollView contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
-      {webHandoff&&<View style={styles.emptyBox} accessibilityLiveRegion="polite"><Text style={styles.emptyTitle}>{webHandoff.failed?'Website could not be opened':'Opening Vetit Online…'}</Text><Text style={styles.muted}>{webHandoff.secureRequired?'Account pages require a secure HTTPS Test website.':webHandoff.failed?'Check that a browser is available, then retry. Your catalogue filters and local preview cart are unchanged. Browser sign-in is separate from the app.':'Your browser may ask you to sign in separately.'}</Text>{webHandoff.failed&&<>{!webHandoff.secureRequired&&<Pressable accessibilityRole="button" onPress={()=>void openWeb(webHandoff.path)}><Text style={styles.inlineLink}>Retry opening website</Text></Pressable>}<Pressable accessibilityRole="button" onPress={()=>setWebHandoff(null)}><Text style={styles.inlineLink}>Stay in app</Text></Pressable></>}</View>}
-      {showLanguageSettings&&<NativeLanguagePreference state={preference.state} onChoose={preference.choose} onClose={()=>setShowLanguageSettings(false)}/>}
-      {!!cartMessage && <Text style={styles.note} accessibilityLiveRegion="polite">{cartMessage}</Text>}
+      {webHandoff&&<View style={styles.emptyBox} accessibilityLiveRegion="polite"><Text style={styles.emptyTitle}>{webHandoff.failed?shell.websiteFailed:shell.openingWebsite}</Text><Text style={styles.muted}>{webHandoff.secureRequired?shell.secureWebsite:webHandoff.failed?shell.websiteRetryHint:shell.websiteHandoff}</Text>{webHandoff.failed&&<>{!webHandoff.secureRequired&&<Pressable accessibilityRole="button" onPress={()=>void openWeb(webHandoff.path)}><Text style={styles.inlineLink}>{shell.retryWebsite}</Text></Pressable>}<Pressable accessibilityRole="button" onPress={()=>setWebHandoff(null)}><Text style={styles.inlineLink}>{shell.stay}</Text></Pressable></>}</View>}
+      {showLanguageSettings&&<NativeLanguagePreference state={preference.state} language={language} onChoose={preference.choose} onClose={()=>setShowLanguageSettings(false)}/>}
+      {locale.fallback&&!showLanguageSettings&&<Text style={styles.note} accessibilityLiveRegion="polite">{shell.fallback}</Text>}
+      {!!cartMessage && <Text style={styles.note} accessibilityLiveRegion="polite">{shell.cartMessages[cartMessage]}</Text>}
       {detailKey ? detail.key!==detailKey||detail.loading ? <LoadingState /> : detail.error ? <ErrorState message={detail.error} onRetry={() => setDetailReload((current) => current + 1)} /> : selectedProduct ? <ProductDetail product={selectedProduct} buyAgain={buyAgain} language={language} onBack={() => setDetailKey(null)} onAdd={variantId => addToCart(selectedProduct,variantId)} onCategory={() => browseProductCategory(selectedProduct)} onFavourite={FAVOURITES?()=>{setFavouriteTarget({kind:'product',targetId:selectedProduct.id});setDetailKey(null);setAccountScreen('favourites');setTab('account');}:undefined} /> : <View style={styles.emptyBox}><Text style={styles.emptyTitle}>Product is no longer available</Text><Pressable onPress={() => setDetailKey(null)}><Text style={styles.inlineLink}>Back to browsing</Text></Pressable></View>
         : tab === 'home' ? renderHome() : tab === 'shop' ? renderShop() : tab === 'cart' ? renderCart() : tab === 'services' ? renderServices()
         : <NativeAccount screen={accountScreen} onNavigate={next => { setWebHandoff(null); setFavouriteTarget(null); setAccountScreen(next); }}
@@ -554,7 +559,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
           language={language} openWeb={path => void openWeb(path)} />}
     </ScrollView>
     <SafeAreaView edges={['bottom']} style={styles.tabBar}>{tabs.map((item) => <Pressable key={item.id} testID={`tab-${item.id}`} onPress={() => { setDetailKey(null); if(item.id==='account'){setAccountScreen(null);setFavouriteTarget(null);} setTab(item.id); }} style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: tab === item.id }}>
-      <Text style={[styles.tabLabel, tab === item.id && styles.tabLabelActive]}>{item.label}{item.id === 'cart' && cartCount > 0 ? ` (${cartCount})` : ''}</Text>
+      <Text style={[styles.tabLabel, tab === item.id && styles.tabLabelActive]}>{shell.tabs[item.id]}{item.id === 'cart' && cartCount > 0 ? ` (${cartCount})` : ''}</Text>
     </Pressable>)}</SafeAreaView>
   </SafeAreaView>
   </SafeAreaProvider>;

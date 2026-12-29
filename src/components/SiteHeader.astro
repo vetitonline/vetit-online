@@ -1,12 +1,11 @@
 ---
 import logo from '../../Vetit-online-transparent.png';
-import { languageOptions } from '../lib/i18n/language-preference.js';
+import { languageChoiceGroups } from '../lib/i18n/language-preference.js';
 import { webText } from '../lib/i18n/web-language.js';
 
 interface Props { adminMode?: boolean; sellerMode?: boolean; contentLanguage?: 'en'|'hi'; hindiAvailable?: boolean }
 const { adminMode = false, sellerMode = false, contentLanguage = 'en', hindiAvailable = false } = Astro.props;
 const t=(en:string,hi:string)=>webText(contentLanguage,en,hi);
-const additional=languageOptions.filter(option=>!['en','hi'].includes(option.code));
 ---
 <header class="site-header">
   <a class="site-logo-link" href="/" aria-label={t("Vetit Online home","वेटिट ऑनलाइन होम")}><img src={logo.src} alt="Vetit Online"></a>
@@ -20,8 +19,9 @@ const additional=languageOptions.filter(option=>!['en','hi'].includes(option.cod
     <label class="header-language">
       <span class="header-language-label">{t("Language","भाषा")}</span>
       <select data-language-select data-content-language={contentLanguage} data-hindi-available={hindiAvailable?'yes':'no'} aria-label={t("Preferred language","पसंदीदा भाषा")} title={t("Changing language reloads the page","भाषा बदलने पर पृष्ठ फिर से लोड होगा")}>
-        <option value="en" selected={contentLanguage==='en'}>English</option><option value="hi" selected={contentLanguage==='hi'}>हिन्दी</option>
-        <optgroup label={t("More languages (translations pending)","अन्य भाषाएँ (अनुवाद बाकी हैं)")}>{additional.map(option=><option value={option.code}>{option.label}</option>)}</optgroup>
+        <option value="en" selected={contentLanguage==='en'}>English</option><option value="hi" selected={contentLanguage==='hi'}>Hindi</option>
+        <optgroup label={t("Indian languages (translations pending)","भारतीय भाषाएँ (अनुवाद बाकी हैं)")}>{languageChoiceGroups.india.map(option=><option value={option.code}>{option.label}</option>)}</optgroup>
+        <optgroup label={t("International languages (translations pending)","अंतरराष्ट्रीय भाषाएँ (अनुवाद बाकी हैं)")}>{languageChoiceGroups.international.map(option=><option value={option.code}>{option.label}</option>)}</optgroup>
       </select>
       <span class="language-status" data-language-status role="status" aria-live="polite"></span>
     </label>

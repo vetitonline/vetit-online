@@ -1,7 +1,7 @@
 // Browser preference is device-local, independent from account, permissions,
 // market and currency. The non-sensitive cookie enables SSR without bilingual
 // flash. Existing browser storage remains the source for older clients.
-import {languagePreference,readBrowserLanguage,saveBrowserLanguage,languageOptions} from './language-preference.js';
+import {languagePreference,readBrowserLanguage,saveBrowserLanguage,languageDisplayName} from './language-preference.js';
 import {normalizeGlobalLanguageTag} from './global-locales.js';
 
 export const WEB_LANGUAGE_COOKIE='vetit-interface-language-v1';
@@ -42,8 +42,7 @@ export function setWebLanguageOption(select,tag){
   const valid=normalizeGlobalLanguageTag(tag)??'en';
   if(!Array.from(select.options).some(option=>option.value===valid)){
     const option=select.ownerDocument.createElement('option');
-    const base=languageOptions.find(x=>x.code===valid.split('-')[0]);
-    option.value=valid;option.textContent=base?base.label+' ('+valid+')':valid;
+    option.value=valid;option.textContent=languageDisplayName(valid);
     select.add(option);
   }
   select.value=valid;

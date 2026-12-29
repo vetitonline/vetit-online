@@ -1,5 +1,9 @@
 export const LANGUAGE_PREFERENCE_KEY:string;
-export const languageOptions:readonly {code:string;label:string}[];
+export type LanguageOption={readonly code:string;readonly label:string};
+export const languageOptions:readonly LanguageOption[];
+export const languageChoiceGroups:Readonly<{supported:readonly LanguageOption[];india:readonly LanguageOption[];international:readonly LanguageOption[]}>;
+export function languageDisplayName(value:unknown):string;
+export function findLanguageOptions(value:unknown):LanguageOption[];
 export type LanguagePreference={requestedLanguage:string;contentLanguage:'en'|'hi';fallback:boolean;requestedDirection:'ltr'|'rtl'};
 export type LanguagePreferenceState=LanguagePreference&{persistence:'loading'|'saving'|'saved'|'session_only'};
 export function languagePreference(value:unknown):LanguagePreference;
