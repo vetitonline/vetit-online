@@ -1,0 +1,42 @@
+name: Isolated published fixture checker
+
+on:
+  push:
+    branches:
+      - codex/development-readiness-2026-10-21
+    paths:
+      - '.github/workflows/test-published-fixtures.yml'
+      - 'scripts/check-test-published-fixtures.mjs'
+      - 'scripts/check-test-runtime.mjs'
+      - 'scripts/test-build-revision.mjs'
+      - 'tests/test-published-fixtures.test.mjs'
+      - 'supabase/test-project/fixtures/marketplace-acceptance-20261228.json'
+      - 'src/lib/api/test-runtime-status.js'
+      - 'src/lib/marketplace/catalog-client.js'
+      - 'src/lib/marketplace/catalog-contract.js'
+      - 'src/lib/marketplace/category-navigation.js'
+      - 'src/lib/services/service-client.js'
+      - 'src/lib/services/service-search.js'
+      - 'src/lib/supabase/test-endpoints.js'
+      - 'src/lib/supabase/local-test-readiness.js'
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    if: github.ref == 'refs/heads/codex/development-readiness-2026-10-21'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Check out exact branch commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify exact fixture checks against synthetic HTTP only
+        run: node --test tests/test-published-fixtures.test.mjs

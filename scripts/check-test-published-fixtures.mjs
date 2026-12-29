@@ -1,0 +1,125 @@
+// Run only after independently reviewed Test publication receipts exist.
+// No writes, credentials, redirects, image downloads or arbitrary endpoints.
+import {readFileSync,statSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+import {checkedFetch} from './check-test-runtime.mjs';
+import {cleanCheckoutRevision} from './test-build-revision.mjs';
+import {NATIVE_TEST_API_ORIGIN,TEST_REVISION_HEADER,isBuildRevision} from '../src/lib/api/test-runtime-status.js';
+import {TEST_SUPABASE_ORIGIN} from '../src/lib/supabase/test-endpoints.js';
+import {fetchCatalog} from '../src/lib/marketplace/catalog-client.js';
+import {requestServices} from '../src/lib/services/service-client.js';
+
+const manifest=JSON.parse(readFileSync(new URL('../supabase/test-project/fixtures/marketplace-acceptance-20261228.json',import.meta.url),'utf8'));
+const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+const exactKeys=(value,keys)=>record(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
+const sameSet=(a,b)=>Array.isArray(a)&&a.length===b.length&&new Set(a).size===a.length&&b.every(x=>a.includes(x));
+const fail=code=>{throw Object.assign(new Error(code),{code});};
+const owners=new Map(manifest.ownerSlots.map(x=>[x.key,x]));
+const minor=rupees=>Math.round(rupees*100);
+
+function validateReceipt(receipt,revision){
+ if(!isBuildRevision(revision)||!exactKeys(receipt,['version','environment','projectRef','revision','scope','products','services'])
+  ||receipt.version!==1||receipt.environment!=='isolated-test-only'||receipt.projectRef!==new URL(TEST_SUPABASE_ORIGIN).hostname.split('.')[0]
+  ||receipt.revision!==revision||!['initial','expanded'].includes(receipt.scope))fail('invalid_receipt');
+ const included=x=>receipt.scope==='expanded'||owners.get(x.owner)?.phase==='initial';
+ const products=manifest.products.filter(included),services=manifest.services.filter(included);
+ if(!exactKeys(receipt.products,products.map(x=>x.key))||!exactKeys(receipt.services,services.map(x=>x.key)))fail('incomplete_receipt');
+ const ids=[...Object.values(receipt.products),...Object.values(receipt.services)];
+ if(ids.some(x=>typeof x!=='string'||!uuid.test(x))||new Set(ids).size!==ids.length)fail('invalid_receipt_ids');
+ return{products,services};
+}
+
+function testPhoto(value){
+ try{
+  const u=new URL(value);
+  return u.origin===TEST_SUPABASE_ORIGIN&&!u.username&&!u.password&&!u.hash
+   &&u.pathname.startsWith('/storage/v1/object/sign/listing-images/')
+   &&u.pathname.length>'/storage/v1/object/sign/listing-images/'.length
+   &&Boolean(u.searchParams.get('token'));
+ }catch{return false;}
+}
+
+function checkProduct(data,spec,id){
+ if(data.state!=='available'||data.marketCode!=='IN'||data.pagination.truncated)fail('catalogue_unavailable_or_limited');
+ if(data.products.length!==1||data.products[0].id!==id)fail('exact_product_not_found');
+ const p=data.products[0];
+ if(p.title!==spec.title||p.description!==spec.description||p.categorySlug!==spec.category
+  ||p.sellerName!==owners.get(spec.owner)?.name||!sameSet(p.species,spec.species)||p.currencyCode!=='INR')fail('product_details_mismatch');
+ const variantPrices=spec.variants.map(v=>minor(v.priceRupees));
+ const expected=spec.basePriceRupees===null?Math.min(...variantPrices):minor(spec.basePriceRupees);
+ if(p.priceMinor!==expected||p.priceIsFrom!==(spec.basePriceRupees===null))fail('product_price_mismatch');
+ const variants=p.variants??[];
+ const variantKeys=spec.variants.map(v=>JSON.stringify([v.optionName+': '+v.optionValue,minor(v.priceRupees)]));
+ if(!sameSet(variants.map(v=>JSON.stringify([v.label,v.priceMinor])),variantKeys))fail('product_variant_mismatch');
+ if(p.imageAlt!==spec.photo.alt||!testPhoto(p.imageUrl))fail('product_photo_reference_mismatch');
+}
+function checkService(data,spec,id){
+ if(data.state!=='available'||data.truncated)fail('service_unavailable_or_limited');
+ if(!data.categories.some(c=>c.slug===spec.category))fail('service_category_missing');
+ const matches=data.services.filter(s=>s.id===id);
+ if(matches.length!==1)fail('exact_service_not_found');
+ const s=matches[0],owner=owners.get(spec.owner);
+ if(s.title!==spec.title||s.description!==spec.description||s.categorySlug!==spec.category||s.providerName!==owner.name
+  ||s.city!==owner.provider.city||s.mode!==spec.deliveryMode||s.currencyCode!=='INR'||s.pricePaise!==minor(spec.priceRupees)
+  ||s.durationMinutes!==spec.durationMinutes||s.appointmentRequired!==true)fail('service_details_mismatch');
+}
+
+export async function probePublishedFixtures({expectedRevision,receipt,fetchImpl=fetch,deadlineMs=6000}={}){
+ if(!Number.isInteger(deadlineMs)||deadlineMs<10||deadlineMs>10000)fail('invalid_deadline');
+ const {products,services}=validateReceipt(receipt,expectedRevision);
+ const checks=[];
+ let metadataVerified=false,interrupted=false;
+ const result=()=>({expectedRevision,scope:receipt.scope,plannedProducts:products.length,plannedServices:services.length,metadataVerified,
+  checks,publicFixtureDetailsVerified:metadataVerified&&!interrupted&&checks.length===products.length+services.length&&checks.every(x=>x.state==='passed'),
+  // A receipt maps independently published IDs; this command does not certify approval or deeper application behaviour.
+  publicationApprovalVerified:false,photoBytesVerified:false,stockVerified:false,slotsVerified:false,
+  authenticatedRoleVerified:false,protectedBrowserVerified:false,nativeBundleVerified:false,physicalDeviceVerified:false});
+ const read=url=>checkedFetch(url,expectedRevision,fetchImpl,{deadlineMs});
+ try{
+  const response=await read(new URL('/api/test-readiness',NATIVE_TEST_API_ORIGIN).href);
+  const b=await response.json();
+  if(response.status!==200||b?.apiVersion!==1||b.environment!=='isolated-test'||b.state!=='configured'
+   ||b.revision!==expectedRevision||response.headers.get(TEST_REVISION_HEADER)!==expectedRevision)fail('test_metadata_unavailable');
+  metadataVerified=true;
+ }catch{
+  return result();
+ }
+ async function guarded(kind,key,action){
+  if(interrupted)return;
+  let transportCode;
+  const wrap=async url=>{try{return await read(url);}catch(error){transportCode=error.code;throw error;}};
+  try{await action(wrap);checks.push({kind,key,state:'passed'});}
+  catch(error){
+   const code=transportCode??error.code;
+   const safeCodes=new Set(['catalogue_unavailable_or_limited','exact_product_not_found','product_details_mismatch','product_price_mismatch','product_variant_mismatch',
+    'product_photo_reference_mismatch','service_unavailable_or_limited','service_category_missing','exact_service_not_found','service_details_mismatch',
+    'response_revision_mismatch','redirect_or_wrong_origin','unexpected_origin','non_json_response','response_too_large','empty_response','invalid_response','timeout','connection_failed']);
+   checks.push({kind,key,state:'failed',reason:safeCodes.has(code)?code:'invalid_or_unavailable'});
+   // Do not keep probing a changed deployment, a redirect, or a failing transport.
+   if(transportCode)interrupted=true;
+  }
+ }
+ for(const p of products)await guarded('product',p.key,async wrap=>{
+  const data=await fetchCatalog({product:receipt.products[p.key],pageSize:1},{baseUrl:NATIVE_TEST_API_ORIGIN,fetchImpl:wrap});
+  checkProduct(data,p,receipt.products[p.key]);
+ });
+ for(const s of services)await guarded('service',s.key,async wrap=>{
+  const location=owners.get(s.owner).provider;
+  const data=await requestServices({baseUrl:NATIVE_TEST_API_ORIGIN,filters:{category:s.category,city:location.city,postalCode:location.pin,countryCode:'IN',limit:100},fetchImpl:wrap});
+  checkService(data,s,receipt.services[s.key]);
+ });
+ return result();
+}
+
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+ try{
+  if(process.argv.length!==3||statSync(process.argv[2]).size>16384)fail('invalid_receipt_file');
+  const receipt=JSON.parse(readFileSync(process.argv[2],'utf8'));
+  const report=await probePublishedFixtures({expectedRevision:cleanCheckoutRevision(),receipt});
+  console.log(JSON.stringify(report,null,2));process.exitCode=report.publicFixtureDetailsVerified?0:2;
+ }catch{
+  console.error('Fixture check not started. Use a clean matching checkout and a complete private Test publication-ID receipt for the selected scope; no contents disclosed.');
+  process.exitCode=1;
+ }
+}

@@ -14,3 +14,25 @@
 - Run a single populated browser acceptance pass followed by the consolidated physical iPhone and Android review. Never send real payments, messages, fulfilment or service bookings to actual businesses from these fixtures.
 
 Run the focused offline validation with `node --test tests/marketplace-acceptance-fixtures.test.mjs` from the repository root. It validates fixture shapes and pricing against existing application normalizers; it does not test a live browser, database, authorization, storage, or booking workflow.
+
+
+## Exact published fixture API check (after activation)
+
+Do not run this before actual independent reviewer publication and a matching, approved Test API deployment. The earlier `check:test-runtime` checks service reachability/sample presence, not identity. Use the targeted command below once the selected fixture scope is populated; do not rerun prior successful runtime checks solely to prove sample identity.
+
+Prepare a private JSON receipt outside the repository from the actual approved listing IDs; do not guess IDs, copy unit-test IDs, or put account IDs, credentials or signed links in it. The only top-level fields are:
+
+- `version`: 1; `environment`: "isolated-test-only"; `projectRef`: "apfyfmokcynqiaxqvvxx"; `revision`: exact 40-character clean deployed commit.
+- `scope`: "initial" (seven initial seller products and veterinary service) or "expanded" (all fourteen products and all six services).
+- `products`: object mapping every selected manifest product key to its actual published listing UUID; `services`: the equivalent complete service key-to-listing-UUID object. Keys are the manifest keys; for the initial scope the product keys are bowl, litter-tray, sponge-filter, calf-bucket, willow-tunnel, dog-food and cat-food; the service key is vet.
+- Review receipts and approvals separately. This file identifies published listings to check; it does not approve or publish them.
+
+```sh
+node scripts/check-test-published-fixtures.mjs /path/to/private-receipt.json
+```
+
+The command validates the receipt and clean revision before any request. It checks Test metadata and revision headers, then executes at most 9 requests for the initial scope or 21 for expanded: one exact public catalogue detail per product and one city/postcode/category-filtered service discovery query per service. It validates exact returned IDs, title, description, seller/provider, category, public product species and price/variant labels, INR, Test signed photo reference and alt text, service city, delivery mode, price, duration and appointment-required flag. It refuses redirects and stops on transport/revision failure. Results expose fixture keys and bounded status reasons, never signed links, IDs or response bodies.
+
+Exit 0 means only the selected public fixture **details** matched; 2 is incomplete/mismatched or blocked; 1 means no check started because input or checkout was invalid. Independent publication/review, photo bytes and rendered image, stock/zero-stock behavior, service slots, protected browser, authenticated role and matching native/device evidence remain separate required checks. No email, payment or hosted data write is performed.
+
+The four focused offline scenario tests use synthetic HTTP responses: `node --test tests/test-published-fixtures.test.mjs`. They do not establish hosted availability.

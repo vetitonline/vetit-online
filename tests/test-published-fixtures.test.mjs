@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {probePublishedFixtures} from '../scripts/check-test-published-fixtures.mjs';
+import {NATIVE_TEST_API_ORIGIN,TEST_REVISION_HEADER} from '../src/lib/api/test-runtime-status.js';
+import {TEST_SUPABASE_ORIGIN} from '../src/lib/supabase/test-endpoints.js';
+const manifest=JSON.parse(readFileSync(new URL('../supabase/test-project/fixtures/marketplace-acceptance-20261228.json',import.meta.url),'utf8'));
+const revision='a'.repeat(40);
+const owners=new Map(manifest.ownerSlots.map(o=>[o.key,o]));
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const minor=n=>Math.round(n*100);
+function setup(scope='initial',override=()=>null){
+ const include=x=>scope==='expanded'||owners.get(x.owner).phase==='initial';
+ const products=manifest.products.filter(include),services=manifest.services.filter(include);
+ const receipt={version:1,environment:'isolated-test-only',projectRef:new URL(TEST_SUPABASE_ORIGIN).hostname.split('.')[0],revision,scope,
+  products:Object.fromEntries(products.map((x,i)=>[x.key,id(i+1)])),services:Object.fromEntries(services.map((x,i)=>[x.key,id(i+101)]))};
+ const calls=[];
+ const response=(body,rev=revision)=>Response.json(body,{headers:{[TEST_REVISION_HEADER]:rev}});
+ const fetchImpl=async(url,init)=>{
+  const u=new URL(url);calls.push(u.pathname);
+  assert.equal(u.origin,NATIVE_TEST_API_ORIGIN);assert.equal(init.method,'GET');
+  assert.equal(init.credentials,'omit');assert.equal(init.redirect,'error');assert.equal(init.cache,'no-store');
+  assert.equal(init.headers.authorization,undefined);
+  if(u.pathname==='/api/test-readiness')return override({path:u.pathname,response})??response({apiVersion:1,environment:'isolated-test',state:'configured',revision});
+  if(u.pathname==='/api/catalog'){
+   const p=products.find(x=>receipt.products[x.key]===u.searchParams.get('product'));
+   assert.ok(p);assert.equal(u.searchParams.get('pageSize'),'1');
+   const price=p.basePriceRupees===null?Math.min(...p.variants.map(v=>minor(v.priceRupees))):minor(p.basePriceRupees);
+   const variants=p.variants.map((v,i)=>({id:id(1000+i),active:true,label:v.optionName+': '+v.optionValue,priceMinor:minor(v.priceRupees),currencyCode:'INR'}));
+   const row={id:receipt.products[p.key],slug:'synthetic-'+p.key,title:p.title,description:p.description,category:'Synthetic category',categorySlug:p.category,categoryId:id(500),
+    sellerName:owners.get(p.owner).name,species:p.species,priceMinor:price,priceIsFrom:p.basePriceRupees===null,currencyCode:'INR',variants,
+    imageUrl:TEST_SUPABASE_ORIGIN+'/storage/v1/object/sign/listing-images/synthetic.png?token=synthetic-private-reference',imageAlt:p.photo.alt};
+   const body={apiVersion:1,state:'available',marketCode:'IN',products:[row],taxonomy:{animals:[],categories:[]},
+    pagination:{page:1,pageSize:1,total:1,pageCount:1,hasPrevious:false,hasNext:false,truncated:false}};
+   return override({path:u.pathname,key:p.key,body,row,response})??response(body);
+  }
+  assert.equal(u.pathname,'/api/services');
+  const s=services.find(x=>x.category===u.searchParams.get('category'));
+  assert.ok(s);const owner=owners.get(s.owner);
+  assert.equal(u.searchParams.get('city'),owner.provider.city);assert.equal(u.searchParams.get('postalCode'),owner.provider.pin);assert.equal(u.searchParams.get('countryCode'),'IN');
+  const row={id:receipt.services[s.key],businessId:id(200),title:s.title,description:s.description,categorySlug:s.category,categoryName:'Synthetic category',
+   providerName:owner.name,providerSlug:null,mode:s.deliveryMode,city:owner.provider.city,locality:null,distanceKm:null,pricePaise:minor(s.priceRupees),currencyCode:'INR',durationMinutes:s.durationMinutes,appointmentRequired:true};
+  const body={apiVersion:1,state:'available',services:[row],categories:[{slug:s.category,name:'Synthetic category',parentSlug:null,requiresProfessionalVerification:false,requiresLegalReview:false}],truncated:false};
+  return override({path:u.pathname,key:s.key,body,row,response})??response(body);
+ };
+ return {receipt,calls,fetchImpl,products,services};
+}
+test('initial and expanded exact published fixture checks are bounded and do not claim role, stock or device acceptance',async()=>{
+ for(const scope of ['initial','expanded']){
+  const f=setup(scope),r=await probePublishedFixtures({expectedRevision:revision,receipt:f.receipt,fetchImpl:f.fetchImpl});
+  assert.equal(r.publicFixtureDetailsVerified,true,JSON.stringify(r));
+  assert.equal(f.calls.length,1+f.products.length+f.services.length);
+  assert.equal(r.checks.length,f.products.length+f.services.length);
+  for(const field of ['publicationApprovalVerified','photoBytesVerified','stockVerified','slotsVerified','authenticatedRoleVerified','protectedBrowserVerified','nativeBundleVerified','physicalDeviceVerified'])assert.equal(r[field],false);
+  assert.doesNotMatch(JSON.stringify(r),/synthetic-private-reference|synthetic.png|00000000-0000/);
+ }
+});
+test('incomplete, wrong project/revision, duplicate or malformed publication IDs fail before any request',async()=>{
+ const f=setup(),variants=[{...f.receipt,projectRef:'production'}, {...f.receipt,revision:'b'.repeat(40)}, {...f.receipt,products:{bowl:id(1)}},
+  {...f.receipt,products:{...f.receipt.products,bowl:f.receipt.services.vet}}, {...f.receipt,products:{...f.receipt.products,bowl:'synthetic-slug'}},{...f.receipt,credential:'must-not-be-read'}];
+ for(const receipt of variants)await assert.rejects(()=>probePublishedFixtures({expectedRevision:revision,receipt,fetchImpl:()=>assert.fail()}));
+});
+test('metadata mismatch prevents all fixture requests and later revision mismatch stops the pass',async()=>{
+ const a=setup('initial',({path,response})=>path==='/api/test-readiness'?response({apiVersion:1,environment:'isolated-test',state:'configured',revision},'b'.repeat(40)):null);
+ const r=await probePublishedFixtures({expectedRevision:revision,receipt:a.receipt,fetchImpl:a.fetchImpl});
+ assert.equal(r.metadataVerified,false);assert.equal(r.publicFixtureDetailsVerified,false);assert.equal(a.calls.length,1);
+ const b=setup('initial',({key,body,response})=>key==='bowl'?response(body,'b'.repeat(40)):null);
+ const x=await probePublishedFixtures({expectedRevision:revision,receipt:b.receipt,fetchImpl:b.fetchImpl});
+ assert.equal(x.publicFixtureDetailsVerified,false);assert.equal(x.checks[0].reason,'response_revision_mismatch');assert.equal(b.calls.length,2);
+});
+test('unrelated product, wrong price, wrong image project, wrong variant and unrelated service cannot pass',async()=>{
+ const f=setup('initial',({key,row,body,response})=>{
+  if(key==='bowl'){row.id=id(800);return response(body);}
+  if(key==='litter-tray'){row.variants[0].priceMinor++;return response(body);}
+  if(key==='sponge-filter'){row.imageUrl='https://wrong.invalid/image?token=private';return response(body);}
+  if(key==='calf-bucket'){row.priceMinor++;return response(body);}
+  if(key==='vet'){row.id=id(900);return response(body);}
+ });
+ const r=await probePublishedFixtures({expectedRevision:revision,receipt:f.receipt,fetchImpl:f.fetchImpl});
+ assert.equal(r.publicFixtureDetailsVerified,false);
+ for(const reason of ['exact_product_not_found','product_variant_mismatch','product_photo_reference_mismatch','product_price_mismatch','exact_service_not_found'])assert.ok(r.checks.some(x=>x.reason===reason),JSON.stringify(r));
+ assert.doesNotMatch(JSON.stringify(r),/wrong.invalid|private/);
+});

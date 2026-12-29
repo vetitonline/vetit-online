@@ -9,7 +9,7 @@ const families=['dogs','cats','fish','cattle','rabbits'];
 const maxBytes=512*1024;
 class ProbeFailure extends Error{constructor(code){super(code);this.code=code;}}
 const fail=code=>{throw new ProbeFailure(code);};
-async function checkedFetch(url,revision,fetchImpl,{deadlineMs=6000,requireRevision=true}={}){
+export async function checkedFetch(url,revision,fetchImpl,{deadlineMs=6000,requireRevision=true}={}){
  const target=new URL(url);
  if(target.origin!==NATIVE_TEST_API_ORIGIN)fail('unexpected_origin');
  const abort=new AbortController();
