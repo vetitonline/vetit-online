@@ -27,8 +27,8 @@ const remainingImageSlots = Math.max(0, 5 - existingImageCount);
       {businesses.map((business) => <option value={business.id} selected={business.id === selectedBusinessId}>{business.display_name}</option>)}
     </select>
   </label>
-  <label>Product name / उत्पाद का नाम<input name="title" required minlength="3" maxlength="160" value={product?.title ?? ''} autocomplete="off" /></label>
-  <p class="seller-form-hint">Product names can use Indian regional scripts. Interface translations and moderation language coverage are enabled progressively. / उत्पाद के नाम भारतीय क्षेत्रीय लिपियों में लिख सकते हैं।</p>
+  <label>Product name<input name="title" required minlength="3" maxlength="160" value={product?.title ?? ''} autocomplete="off" /></label>
+  <p class="seller-form-hint">Product names can use Indian regional scripts. Interface translations and moderation language coverage are enabled progressively.</p>
   <label>Product details<textarea name="description" rows="5" maxlength="5000">{product?.description ?? ''}</textarea></label>
   <label>Vetit product category
     <select name="category_id" data-seller-category required>
@@ -92,7 +92,7 @@ const remainingImageSlots = Math.max(0, 5 - existingImageCount);
     clearPreviews();
     const files = [...(imageInput.files ?? [])];
     const error = validateSellerImageSelection(files,maxImages);
-    if (imageStatus) { imageStatus.hidden = !files.length; imageStatus.classList.toggle('is-error',Boolean(error)); imageStatus.textContent = error ?? `${files.length} photo(s) selected locally. Upload starts only when you save the draft. / तस्वीरें केवल ड्राफ्ट सहेजने पर अपलोड होंगी।`; }
+    if (imageStatus) { imageStatus.hidden = !files.length; imageStatus.classList.toggle('is-error',Boolean(error)); imageStatus.textContent = error ?? `${files.length} photo(s) selected locally. Upload starts only when you save the draft.`; }
     if (error) return;
     files.forEach(file => { const url = URL.createObjectURL(file); previewUrls.push(url); const row = document.createElement('li'); const image = document.createElement('img'); image.src = url; image.alt = file.name; image.width = 120; image.height = 100; const name = document.createElement('span'); name.textContent = file.name; row.append(image,name); previews?.append(row); });
   });

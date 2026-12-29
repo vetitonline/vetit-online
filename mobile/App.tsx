@@ -433,7 +433,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
     {!!priceError&&<Text accessibilityRole="alert" style={styles.note}>{priceError} Your filters have been kept; correct the range and apply again.</Text>}
     {(minPrice.trim()!==appliedPrice.min||maxPrice.trim()!==appliedPrice.max)&&<Text style={styles.note}>Price changes have not been applied. Results still use the previous range.</Text>}
     <View style={styles.filterRow}><Pressable accessibilityRole="button" onPress={applyPrices} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Apply price range</Text></Pressable><Pressable accessibilityRole="button" onPress={resetFilters}><Text style={styles.inlineLink}>Clear filters</Text></Pressable></View>
-    {catalog.loading && catalog.data && <Text style={styles.note} accessibilityLiveRegion="polite">Updating results… / परिणाम अपडेट हो रहे हैं…</Text>}
+    {catalog.loading && catalog.data && <Text style={styles.note} accessibilityLiveRegion="polite">{language==='hi'?'परिणाम अपडेट हो रहे हैं…':'Updating results…'}</Text>}
     {numbered?.truncated&&<Text style={styles.note}>Results are limited to the first 1,000 published listings.</Text>}
     {catalog.loading && !catalog.data ? <LoadingState /> : catalog.error ? <ErrorState message={catalog.error} onRetry={() => setBrowseReload((current) => current + 1)} /> : productList(products)}
     {numbered && !windowMode && !catalog.error && <View style={styles.pagination}>
@@ -505,7 +505,7 @@ export default function App({moderation,nativeModeration: injectedNativeSession}
       <Chip label="All services" selected={!serviceCategory} onPress={() => setServiceCategory('')} />
       {serviceCategoryOptions(serviceCategories).map((category) => <Chip key={category.slug} label={category.label} selected={serviceCategory === category.slug} onPress={() => setServiceCategory(category.slug)} />)}
     </ScrollView>
-    {serviceResults.loading && serviceResults.data && <Text style={styles.note} accessibilityLiveRegion="polite">Updating services… / सेवाएँ अपडेट हो रही हैं…</Text>}
+    {serviceResults.loading && serviceResults.data && <Text style={styles.note} accessibilityLiveRegion="polite">{language==='hi'?'सेवाएँ अपडेट हो रही हैं…':'Updating services…'}</Text>}
     {(serviceResults.loading || serviceResults.stage==='idle') && !serviceResults.data ? <LoadingState /> : serviceResults.error ? <ErrorState message={serviceResults.error} onRetry={() => {if(serviceResults.nearby)void serviceDiscovery.current?.nearby(serviceCategory,serviceRadius);else setServiceReload(current=>current+1);}} /> : (serviceResults.data?.services.length ?? 0) === 0 ?
       <View style={styles.emptyBox} accessibilityLiveRegion="polite"><Text style={styles.emptyTitle}>{serviceEmpty.title}</Text><Text style={styles.muted}>{serviceEmpty.message}</Text></View> :
       <View style={styles.serviceList}>{serviceResults.data?.services.map((service) => {

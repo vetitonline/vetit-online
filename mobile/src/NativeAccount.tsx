@@ -162,7 +162,7 @@ export function NativeAccount({screen, onNavigate, native, moderation, apiOrigin
     {visibleScreen === 'addresses' && (nativeProps ? <NativeAddressBook key={identity?.userId} {...nativeProps} />
       : native ? signInRow() : openRow(hi ? 'पते ऑनलाइन देखें' : 'View addresses online', '/addresses'))}
     {visibleScreen === 'orders' && (nativeProps ? <NativeBuyerOrders key={identity?.userId} {...nativeProps} onBuyAgain={onBuyAgain} onAddWholeOrder={onAddWholeOrder} onParcelSupport={supportIntake&&identity?.userId?target=>{setParcelSupport({owner:identity.userId,target});onNavigate('support');}:undefined} onReview={reviews?id=>{setReviewEvidence({kind:'product',evidenceId:id});onNavigate('my-reviews');}:undefined} />
-      : native ? signInRow() : openRow(hi ? 'ऑर्डर ऑनलाइन देखें' : 'View orders online', `/orders?lang=${language}`))}
+      : native ? signInRow() : openRow(hi ? 'ऑर्डर ऑनलाइन देखें' : 'View orders online', '/orders'))}
     {visibleScreen==='order-notifications'&&(nativeProps?<NativeOrderNotifications key={identity?.userId} {...nativeProps}/>:native?signInRow():openRow(hi?'ऑर्डर सूचनाएँ ऑनलाइन':'View order notifications online','/orders/notifications'))}
     {visibleScreen==='payment-notifications'&&(nativeProps?<NativePaymentNotifications key={identity?.userId} {...nativeProps}/>:native?signInRow():openRow(hi?'भुगतान और रिफंड सूचनाएँ ऑनलाइन':'View payment and refund notifications online','/orders/payment-notifications'))}
     {visibleScreen === 'appointments' && <>

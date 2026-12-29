@@ -32,7 +32,7 @@ else {
 const d=snapshot?.details;
 ---
 <!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Correct private provider setup | Vetit Online</title></head><body><div class="page-shell"><SiteHeader sellerMode/><main class="seller-page seller-onboarding"><section class="seller-panel seller-form-panel">
-<h1>Correct private provider setup / निजी सेवा प्रोफ़ाइल सुधारें</h1>
+<h1>Correct private provider setup</h1>
 <p><a href="/seller/provider">Return to provider setup</a></p>
 {snapshot&&d&&actor?<><p>Correct your initial private profile before creating services or completing verification. This cannot publish a location, verify credentials or activate bookings.</p>
 <noscript><p>Enable JavaScript to review and confirm private corrections.</p></noscript>
@@ -42,9 +42,9 @@ const d=snapshot?.details;
 <label>Description (optional)<textarea name="biography" maxlength="1200" rows="3">{d.biography}</textarea></label>
 <label>Business street address (optional)<input name="addressLine1" maxlength="180" value={d.addressLine1}/></label>
 <label>Area (optional)<input name="locality" maxlength="100" value={d.locality}/></label>
-<label>City / शहर<input name="city" required minlength="2" maxlength="100" value={d.city}/></label>
-<label>State or union territory / राज्य<input name="stateRegion" required minlength="2" maxlength="100" value={d.stateRegion}/></label>
-<label>Six-digit PIN code / पिन कोड<input name="postalCode" required inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" value={d.postalCode}/></label>
+<label>City<input name="city" required minlength="2" maxlength="100" value={d.city}/></label>
+<label>State or union territory<input name="stateRegion" required minlength="2" maxlength="100" value={d.stateRegion}/></label>
+<label>Six-digit PIN code<input name="postalCode" required inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" value={d.postalCode}/></label>
 <p>Enter both optional business coordinates or leave both blank. Do not enter identity documents.</p>
 <label>Latitude (optional)<input name="latitude" inputmode="decimal" maxlength="14" value={d.latitude??''}/></label>
 <label>Longitude (optional)<input name="longitude" inputmode="decimal" maxlength="14" value={d.longitude??''}/></label>

@@ -6,6 +6,7 @@ import * as workspace from '../src/lib/commerce/checkout-hold-workspace.js';
 import * as contract from '../src/lib/commerce/checkout-hold.js';
 import {requestCheckoutQuote} from '../src/lib/commerce/quote-client.js';
 import * as stock from '../src/lib/commerce/stock-review.js';
+import * as returnPolicyPreview from '../src/lib/commerce/return-policy-preview.js';
 import * as quoteContract from '../src/lib/commerce/checkout-quote.js';
 import * as selections from '../src/lib/commerce/selection-quote.js';
 import {TEST_SUPABASE_ORIGIN} from '../src/lib/supabase/test-endpoints.js';
@@ -66,7 +67,7 @@ test('actual quote handler binds optional hold review owner only under the exact
  const code=source('src/pages/api/checkout/quote.ts').replaceAll('import.meta.env','env');
  const output=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const env={PUBLIC_SUPABASE_URL:TEST_SUPABASE_ORIGIN,VETIT_TEST_CHECKOUT_HOLD:'true',VETIT_TEST_CHECKOUT_STOCK_REVIEW:'true'},exports={};
- const modules={'../../../lib/api/read-bounded-body':{readBoundedBody:r=>r.text()},'../../../lib/commerce/checkout-quote.js':quoteContract,'../../../lib/commerce/selection-quote.js':selections,'../../../lib/commerce/stock-review.js':stock,'../../../lib/commerce/checkout-hold.js':contract,'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>({state:'authenticated',user:{id:owner},supabase:{}})},'../../../lib/marketplace/featured-products':{getMarketplaceProducts:async()=>({state:'available',products:[{id:listing,title:line.title,category:'Food',sellerName:'Shop',priceMinor:500,priceIsFrom:true,currencyCode:'INR',variants:[{id:variant,label:'Small',priceMinor:500,currencyCode:'INR',active:true}]}]})},'../../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async()=>({data:[{listingId:listing,variantId:variant,quantity:2,state:'available'}],error:null})}};
+ const modules={'../../../lib/api/read-bounded-body':{readBoundedBody:r=>r.text()},'../../../lib/commerce/checkout-quote.js':quoteContract,'../../../lib/commerce/selection-quote.js':selections,'../../../lib/commerce/stock-review.js':stock,'../../../lib/commerce/return-policy-preview.js':returnPolicyPreview,'../../../lib/commerce/checkout-hold.js':contract,'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>({state:'authenticated',user:{id:owner},supabase:{}})},'../../../lib/marketplace/featured-products':{getMarketplaceProducts:async()=>({state:'available',products:[{id:listing,title:line.title,category:'Food',sellerName:'Shop',priceMinor:500,priceIsFrom:true,currencyCode:'INR',variants:[{id:variant,label:'Small',priceMinor:500,currencyCode:'INR',active:true}]}]})},'../../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async()=>({data:[{listingId:listing,variantId:variant,quantity:2,state:'available'}],error:null})}};
  new Function('require','exports','env',output)(n=>modules[n],exports,env);
  const fetchImpl=(url,init)=>exports.POST({request:new Request(url,init),cookies:{}});
  const lines=[{listingId:listing,variantId:variant,quantity:2}];
