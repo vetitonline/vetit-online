@@ -24,7 +24,7 @@ export const stages=Object.freeze([
   rpc('read_provider_service_reviews_v1(uuid)'),rpc('change_provider_service_review_v1(uuid,uuid,text,text)')]),
  stage('provider-activation',proposal+'provider-activation-scoped-v2.proposal.sql','a9203e48d23815ed277ddfea11c1e03a30d457e6a1355b43484e8d0e51539b48',['provider-service-review'],[
   rpc('read_provider_activation_v1(uuid)'),rpc('request_provider_activation_v1(uuid,uuid,text,boolean)'),rpc('read_provider_activation_queue_v1()'),rpc('read_provider_activation_case_v1(uuid)'),rpc('decide_provider_activation_v1(uuid,text,text,text)'),rpc('attest_provider_activation_v1(uuid,text,text,text,text,timestamptz)',worker)]),
- stage('provider-availability',proposal+'provider-availability-v1.proposal.sql','1b89036f6e4d1c3ab88842a047f9babf7d4e04761da7fe9fdb35224f0ee80816',['appointment-lifecycle','provider-activation'],[
+ stage('provider-availability',proposal+'provider-availability-scoped-v2.proposal.sql','ba1169988ea542e1a0d1fcef066d75addc28c45586c8e0e2f838b7dc937e735e',['appointment-lifecycle','provider-activation'],[
   rpc('appointment_provider_availability(uuid)'),rpc('appointment_provider_batch_probe(uuid,jsonb)'),rpc('appointment_provider_calendar(uuid,date,timestamptz,uuid,uuid)')]),
  stage('provider-setup-corrections',proposal+'provider-setup-corrections-v1.proposal.sql','eb05236bbd4ac1360ca9518ce41cf4904dc6f1476381c30ec5269968a83defd5',['provider-setup'],[
   rpc('read_provider_setup_correction_v1(uuid,uuid)'),rpc('edit_provider_setup_correction_v1(uuid,uuid,text,jsonb)')],'disposable_loopback_only'),

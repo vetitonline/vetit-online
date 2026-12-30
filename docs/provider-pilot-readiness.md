@@ -153,3 +153,35 @@ no client service byte deletion or replacement, and ordinary product and
 unrelated-bucket continuity. This does not test the managed Storage HTTP
 service, actual images, live role sessions or full composed hosted release.
 No hosted DDL, data, object, feature flag or deployment was changed.
+
+## Provider availability and waitlist compatibility — 30 December 2026
+
+Read-only inspection of the hosted Test project found all eight appointment
+lifecycle predecessor bodies, execution grants and security modes matched
+the frozen source. The provider-activation prerequisite is pinned to the
+scoped-v2 source; it has not been applied in hosted Test.
+
+The earlier availability proposal introduces an India-only eligibility gate,
+but the frozen FIFO offer helper could select an older, otherwise eligible
+non-IN waitlist entry, reject it at that gate, and never offer the slot to an
+eligible Indian customer. This is a release-composition edge case, not a
+reported live incident. The separate, unapproved
+`provider-availability-scoped-v2.proposal.sql` adds an India filter before
+FIFO selection, without changing the existing lock order, deterministic
+order, policy/price snapshot, expiry and notification semantics. Other-market
+entries remain intact, and existing cancellation, expiry reconciliation,
+booking histories, public API signatures and scheduling functions are not
+modified by this correction. Prerequisite body digests, security modes,
+empty search paths and client/worker execution grants are checked before DDL.
+The readiness checker pins the new candidate rather than rewriting v1.
+
+Three new source-contract tests and seven readiness tests passed locally.
+A third isolated loopback database in the fixture workflow rehearses the
+actual old/new offer helper and eligibility/window filter with synthetic
+catalogue, provider-lock and notification fixtures. It exercises old
+head-of-line blocking, India FIFO and tied timestamps, duplicate call
+prevention, suspended provider and schedule exception rejection,
+preserved held/booked slots, price, hold and notification consistency, and
+refusal of body/security/grant drift. This is not full composed release,
+real mobile or hosted booking acceptance. No hosted writes, activation,
+deployment, or real notifications are authorized.

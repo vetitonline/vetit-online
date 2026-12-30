@@ -10,6 +10,7 @@ on:
       - 'tests/provider-pilot-readiness.test.mjs'
       - 'tests/provider-scoped-compatibility*'
       - 'tests/provider-photo-storage-compatibility*'
+      - 'tests/provider-availability-compatibility*'
       - 'supabase/migrations/20261008210707_vetit_seller_security_hardening.sql'
       - 'supabase/test-project/releases/vetit-test-20261021-r1/supabase/migrations/20261021133630_vetit_test_09_vetit_durable_moderation.sql'
       - 'supabase/test-project/releases/vetit-test-20261021-r1/supabase/migrations/20261021133635_vetit_test_11_vetit_service_storage_boundaries.sql'
@@ -48,7 +49,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Draft preparation regression against offline snapshots
-        run: node --test tests/prepare-test-fixture-drafts.test.mjs tests/provider-pilot-readiness.test.mjs tests/provider-scoped-compatibility.test.mjs tests/provider-photo-storage-compatibility.test.mjs
+        run: node --test tests/prepare-test-fixture-drafts.test.mjs tests/provider-pilot-readiness.test.mjs tests/provider-scoped-compatibility.test.mjs tests/provider-photo-storage-compatibility.test.mjs tests/provider-availability-compatibility.test.mjs
 
       - name: Isolated scoped provider authorization rehearsal
         shell: bash
@@ -70,3 +71,6 @@ jobs:
           "$pg_bin/createdb" -h 127.0.0.1 -p 53678 -U vetit_test vetit_disposable_provider_photos_ci
           export VETIT_PROVIDER_PHOTO_STORAGE_TEST_DATABASE_URL="postgresql://vetit_test@127.0.0.1:53678/vetit_disposable_provider_photos_ci"
           node tests/provider-photo-storage-compatibility.postgres.mjs
+          "$pg_bin/createdb" -h 127.0.0.1 -p 53678 -U vetit_test vetit_disposable_provider_availability_ci
+          export VETIT_PROVIDER_AVAILABILITY_TEST_DATABASE_URL="postgresql://vetit_test@127.0.0.1:53678/vetit_disposable_provider_availability_ci"
+          node tests/provider-availability-compatibility.postgres.mjs
