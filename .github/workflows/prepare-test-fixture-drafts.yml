@@ -12,6 +12,14 @@ on:
       - 'tests/provider-photo-storage-compatibility*'
       - 'tests/provider-availability-compatibility*'
       - 'tests/provider-composed-release.postgres.mjs'
+      - 'tests/provider-disposable-atomic.mjs'
+      - 'tests/provider-disposable-atomic.test.mjs'
+      - 'scripts/fourteen-step-executor.mjs'
+      - 'supabase/test-project/releases/provider-pilot-baseline-20261230.json'
+      - 'supabase/test-project/releases/vetit-onboarding-20261022-r2/supabase/migrations/20261022091620_vetit_onboarding_security.sql'
+      - 'supabase/test-project/releases/vetit-catalogue-20261022-r1/supabase/migrations/20261022134631_catalogue_revision_guard.sql'
+      - 'supabase/migrations/20261024134913_public_catalogue_page.sql'
+      - 'supabase/migrations/20261024151034_catalogue_indexed_search_cursor.sql'
       - 'src/lib/seller/provider-activation*'
       - 'tests/synthetic-supabase-schema.mjs'
       - 'tests/appointment-postgres-runner.mjs'
@@ -59,7 +67,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Draft preparation regression against offline snapshots
-        run: node --test tests/prepare-test-fixture-drafts.test.mjs tests/provider-pilot-readiness.test.mjs tests/provider-scoped-compatibility.test.mjs tests/provider-photo-storage-compatibility.test.mjs tests/provider-availability-compatibility.test.mjs
+        run: node --test tests/prepare-test-fixture-drafts.test.mjs tests/provider-pilot-readiness.test.mjs tests/provider-scoped-compatibility.test.mjs tests/provider-photo-storage-compatibility.test.mjs tests/provider-availability-compatibility.test.mjs tests/provider-disposable-atomic.test.mjs
 
       - name: Isolated scoped provider authorization rehearsal
         shell: bash

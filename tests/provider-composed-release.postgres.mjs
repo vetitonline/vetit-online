@@ -1,21 +1,25 @@
 // Compose exact reviewed source in a new empty loopback PostgreSQL database.
 // The synthetic Auth and Storage schemas mimic roles/metadata, not hosted APIs.
-// No network, real credentials, payments, actual notifications or migration ledger.
+// No real credentials, payments, actual notifications or hosted migration ledger.
+// A synthetic local ledger and receipts exercise atomic releases, not authorization.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {executePostgresSql} from './appointment-postgres-runner.mjs';
 import {syntheticSupabaseSchema} from './synthetic-supabase-schema.mjs';
 import {stages,verifyProviderSources} from '../scripts/provider-pilot-readiness.mjs';
+import {buildDisposableProviderStep,providerRehearsalFingerprintSql,rehearsalBaselineSql,rehearsalLedgerRow} from './provider-disposable-atomic.mjs';
 import {loadActivationView,changeActivation} from '../src/lib/seller/provider-activation.server.js';
 import {projectOwnerActivation,isActivationApprovalPermissionLimited} from '../src/lib/seller/provider-activation.js';
 const db=new URL(process.env.VETIT_PROVIDER_COMPOSED_TEST_DATABASE_URL||'');
-assert.ok(['postgres:','postgresql:'].includes(db.protocol)&&db.hostname==='127.0.0.1'&&/^\/vetit_disposable_provider_composed_[a-z0-9_]+$/.test(db.pathname)&&!db.password&&!db.search&&!db.hash,'New empty loopback database required');
+assert.ok(['postgres:','postgresql:'].includes(db.protocol)&&db.hostname==='127.0.0.1'&&db.username==='vetit_test'&&/^\/vetit_disposable_provider_composed_[a-z0-9_]+$/.test(db.pathname)&&!db.password&&!db.search&&!db.hash,'New empty loopback database required');
 const sql=source=>executePostgresSql(source,{connection:db.toString(),executable:process.env.VETIT_TEST_PSQL||'psql'});
 const read=p=>readFile(new URL('../'+p,import.meta.url),'utf8');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const base='supabase/test-project/releases/vetit-test-20261021-r1/';
-const manifest=JSON.parse(await read(base+'release-manifest.json'));
+const manifestSource=await read(base+'release-manifest.json');
+assert.equal(hash(manifestSource),'1c23b6b330360e5374dc0ad958ba446bc84327181fb9290026481c741a0d8655');
+const manifest=JSON.parse(manifestSource);
 assert.equal(manifest.foundationPreserve.length,4);
 assert.equal(manifest.entries.length,14);
 assert.deepEqual(manifest.entries.map(x=>x.order),Array.from({length:14},(_,i)=>i+1));
@@ -57,13 +61,81 @@ insert into public.animal_species(id,display_name,slug) values('${dog}','Synthet
 insert into public.category_species values('${cat}','${dog}');`);
 for(const s of foundation.slice(1))await sql(s);
 for(let i=0;i<frozen.length;i++){await sql(frozen[i]);console.log('COMPOSED FOUNDATION STEP '+(i+1));}
-// This reviewed additive Test prerequisite keeps anonymous membership rows
-// invisible while allowing the public RLS subqueries to resolve their columns.
-const anonDependency=await read('supabase/test-project/development/20261205104935_test_catalogue_anon_membership_policy_dependencies.sql');
-assert.equal(hash(anonDependency),'f66e1cf5fc9c4940b8e593537a1caf1ac6a210841c17362c536a529178030026','Anonymous policy dependency drift');
-await sql(anonDependency);
-for(const s of dependencies){await sql(await read(s.path));console.log('COMPOSED PROVIDER STAGE '+s.id);}
-complete('four foundation files, fourteen frozen steps, anonymous policy dependency and all seven current provider stages applied');
+// Compose the full local source counterpart of today's 23-row hosted ledger.
+// Four historical foundation files and step 13 use their exact frozen local
+// bytes; the three reader entries use the observed wrapper transformations
+// only for comparing the independent hosted digests. Never claim that the
+// synthetic schema or its local ledger equals the managed hosted database.
+const pinnedSource=await read('supabase/test-project/releases/provider-pilot-baseline-20261230.json');
+assert.equal(hash(pinnedSource),'e38d4701eaf0ca9eddc1693ac32c07285ed742b0bb3ae869a0572380adb4bb0a');
+const baseline=JSON.parse(pinnedSource).rows;
+const baselineName=version=>baseline.find(r=>r.version===version).name;
+const additions=[
+ ['20261022091620','supabase/test-project/releases/vetit-onboarding-20261022-r2/supabase/migrations/20261022091620_vetit_onboarding_security.sql','f8beeecd7e02690d6178dedffe2c9319394df1ee6ed86a9ca55bd56a8179a8db',s=>s],
+ ['20261022134631','supabase/test-project/releases/vetit-catalogue-20261022-r1/supabase/migrations/20261022134631_catalogue_revision_guard.sql','2a0aa8a92bbdb722ec3f5d17a82126faf33e5ad0543f6431355d6f6990b253ab',s=>s],
+ ['20261205104248','supabase/migrations/20261024134913_public_catalogue_page.sql','dc2d8f598ee1fb5caac31eebf782f2182c964680c4cdbd8bbf46295ad59d0bd8',s=>s.replace(/^begin;$/m,'').replace(/^commit;\n?$/m,'')],
+ ['20261205104431','supabase/migrations/20261024151034_catalogue_indexed_search_cursor.sql','a8586462388521b1c64eec5b1cefa592bf6cec65a82c370cb6ad3b68bccf93be',s=>s.replace(/^\s*(?:begin|commit);\s*$/gmi,'')],
+ ['20261205105137','supabase/test-project/development/20261205104935_test_catalogue_anon_membership_policy_dependencies.sql','f66e1cf5fc9c4940b8e593537a1caf1ac6a210841c17362c536a529178030026',s=>s.replace(/^\s*(?:begin|commit);\s*$/gmi,'')],
+];
+const additionalSources=[];
+for(const [version,path,rawHash,hostedForm] of additions){
+ const source=await read(path);
+ assert.equal(hash(source),rawHash,path);
+ assert.equal(hash(hostedForm(source)),baseline.find(r=>r.version===version).payload_sha256,'Historical reader statement mismatch: '+version);
+ await sql(source);
+ additionalSources.push({version,name:baselineName(version),source});
+ console.log('COMPOSED LATER PREREQUISITE '+version);
+}
+const baselineEntries=[
+ ...manifest.foundationPreserve.map((e,i)=>({version:e.version,name:e.name,source:foundation[i]})),
+ ...manifest.entries.map((e,i)=>({version:e.version,name:baselineName(e.version),source:frozen[i]})),
+ ...additionalSources,
+];
+assert.equal(baselineEntries.length,23);
+assert.deepEqual(baselineEntries.map(r=>r.version).sort(),baseline.map(r=>r.version).sort());
+assert.equal(await sql("select count(*) from pg_proc where oid in (to_regprocedure('public.onboard_seller_business_v2(text,text,text,text,text,text)'),to_regprocedure('public.submit_seller_product_v2(uuid,uuid,text)'),to_regprocedure('public.read_public_catalogue_page(text,uuid[],uuid,bigint,bigint,text,integer,integer,text)'),to_regprocedure('public.read_public_catalogue_window(text,uuid[],uuid,bigint,bigint,integer,timestamptz,uuid,text)'));"),'4');
+await anon("select public.read_public_catalogue_page();");
+await anon("select public.read_public_catalogue_window();");
+complete('all 23 local lifecycle, onboarding, seller and reader sources applied; both anonymous catalogue readers execute');
+
+await sql(rehearsalBaselineSql(baselineEntries));
+const baseLedger=baselineEntries.map(e=>rehearsalLedgerRow(e.version,e.name,e.source));
+const fingerprint=()=>sql("begin;set local search_path=pg_catalog,public;"+providerRehearsalFingerprintSql+";rollback;");
+const ledgerCount=()=>sql('select count(*) from supabase_migrations.schema_migrations;');
+const receiptCount=()=>sql('select count(*) from vetit_provider_rehearsal.steps;');
+const proposal=await Promise.all(dependencies.map(s=>read(s.path)));
+const step=async(index,injectFault=false)=>buildDisposableProviderStep({index,source:proposal[index],baseLedger,schemaBefore:await fingerprint(),injectFault});
+assert.equal(await ledgerCount(),'23');assert.equal(await receiptCount(),'0');
+await assert.rejects(sql(await step(1)),/Synthetic predecessor ledger drift or out-of-order step/);
+await assert.rejects(anon('select * from vetit_provider_rehearsal.steps;'),/permission denied/);
+complete('attempting an out-of-order stage and client receipt access are rejected before changes');
+for(const [i,s] of dependencies.entries()){
+ const before=await fingerprint();
+ // Inject failure after actual DDL on setup and the policy-changing photo
+ // stage: a prior committed prefix must survive and all new DDL roll back.
+ if(i===0||i===3){
+  await assert.rejects(sql(await step(i,true)),/Injected rehearsal failure after DDL/);
+  assert.equal(await fingerprint(),before,'DDL must roll back');
+  assert.equal(await ledgerCount(),String(23+i));
+  assert.equal(await receiptCount(),String(i));
+  assert.equal(await sql('select to_regprocedure('+q(s.rpcs[0].signature)+') is null;'),'t');
+  complete('forced post-DDL rollback and preserved prefix at '+s.id);
+ }
+ // A stale schema fingerprint must not be accepted, even with correct ledger.
+ if(i===1){
+  const stale=buildDisposableProviderStep({index:i,source:proposal[i],baseLedger,schemaBefore:'0'.repeat(32)});
+  await assert.rejects(sql(stale),/Synthetic schema changed after preflight/);
+ }
+ const command=await step(i);
+ await sql(command);
+ assert.equal(await ledgerCount(),String(24+i));
+ assert.equal(await receiptCount(),String(i+1));
+ assert.equal(await sql('select schema_hash from vetit_provider_rehearsal.steps where step='+String(i+1)+';'),await fingerprint());
+ await assert.rejects(sql(command),/Synthetic predecessor ledger drift or out-of-order step/);
+ assert.equal(await ledgerCount(),String(24+i));
+ console.log('COMPOSED ATOMIC PROVIDER STAGE '+s.id);
+}
+complete('seven atomic provider stages, rollback, resume, exact synthetic ledger/receipt prefix and replay refusal');
 await sql(`insert into vetit_moderation.reviewers(profile_id,enabled) values ('${reviewer}',true),('${reader}',true),('${outside}',true),('${unscoped}',true);
 insert into vetit_moderation.reviewer_scopes(profile_id,business_id,can_read,can_review,can_publish,enabled,expires_at) values
 ('${reviewer}','${business}',true,true,true,true,now()+interval '1 day'),
