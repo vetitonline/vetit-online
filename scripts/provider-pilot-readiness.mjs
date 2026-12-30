@@ -20,9 +20,9 @@ export const stages=Object.freeze([
   rpc('read_provider_service_drafts_v1(uuid)'),rpc('edit_provider_service_draft_v1(uuid,uuid,text,text,text,uuid,uuid[],bigint,integer,uuid,text)')]),
  stage('provider-service-photos',proposal+'provider-service-photos-v1.proposal.sql','90991ac7efc8fc65290c496602ae91cd5c1d1784204ab765678d7091b522830f',['provider-service-edit'],[
   rpc('read_provider_service_photos_v1(uuid,uuid)'),rpc('reserve_provider_service_photo_v1(uuid,uuid,text,uuid,text)'),rpc('can_upload_provider_service_photo_v1(text)',auth,true)]),
- stage('provider-service-review',proposal+'provider-service-review-v1.proposal.sql','ee509f9952e3af15ed0d765e050714eaee572856ac3291ad36938d324f91b5c9',['provider-service-photos'],[
+ stage('provider-service-review',proposal+'provider-service-review-scoped-v2.proposal.sql','f52dad3d4304ef0069d9f0b941838e3f12105cb59222b8f180f8d4a9852d0f05',['provider-service-photos'],[
   rpc('read_provider_service_reviews_v1(uuid)'),rpc('change_provider_service_review_v1(uuid,uuid,text,text)')]),
- stage('provider-activation',proposal+'provider-activation-v1.proposal.sql','66a85dd5be7bc42dac5bf4c8e22fe2777ab7fd2a967fec38ace0396394b65dbd',['provider-service-review'],[
+ stage('provider-activation',proposal+'provider-activation-scoped-v2.proposal.sql','a9203e48d23815ed277ddfea11c1e03a30d457e6a1355b43484e8d0e51539b48',['provider-service-review'],[
   rpc('read_provider_activation_v1(uuid)'),rpc('request_provider_activation_v1(uuid,uuid,text,boolean)'),rpc('read_provider_activation_queue_v1()'),rpc('read_provider_activation_case_v1(uuid)'),rpc('decide_provider_activation_v1(uuid,text,text,text)'),rpc('attest_provider_activation_v1(uuid,text,text,text,text,timestamptz)',worker)]),
  stage('provider-availability',proposal+'provider-availability-v1.proposal.sql','1b89036f6e4d1c3ab88842a047f9babf7d4e04761da7fe9fdb35224f0ee80816',['appointment-lifecycle','provider-activation'],[
   rpc('appointment_provider_availability(uuid)'),rpc('appointment_provider_batch_probe(uuid,jsonb)'),rpc('appointment_provider_calendar(uuid,date,timestamptz,uuid,uuid)')]),

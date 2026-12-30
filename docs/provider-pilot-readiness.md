@@ -43,8 +43,8 @@ the provider-activation evidence attestation is service-role only.
 | Provider setup | Seller onboarding and ownership, moderation, existing provider/location schema and RLS. |
 | Private service drafts and edits | Setup, approved taxonomy, owner-scoped private records and revision controls. |
 | Photos | Private Storage, managed policy delegation, exact provider ownership and image reservation/upload. |
-| Service review | Existing durable moderation, exact replacement of nonservice opening and service review gates. |
-| Provider activation | Independent credential, location and profile evidence. A receipt is not a credential-verification provider. |
+| Service review | Use the scoped-v2 proposal, existing durable moderation, exact replacement of nonservice opening and audited service correction gate. |
+| Provider activation | Use scoped-v2, per-business independent reviewer and publication authority, credential/location/profile evidence. A receipt is not a credential-verification provider. |
 | Availability | Provider activation and lifecycle; controlled appointment creation and safeguarded legacy behavior. |
 | Private setup corrections | Existing setup and moderation; disposable-only proposal needs separately reviewed hosted adaptation, not guard removal. |
 
@@ -79,3 +79,41 @@ Seven focused local tests verify exact sources, read-only query shape,
 missing/partial stages, grants, definer/invoker transitions and fail-closed
 snapshot handling. The existing fixture-preparation CI also runs these tests
 without connecting to a hosted database.
+
+
+## Scoped provider compatibility correction — 30 December 2026
+
+An exact read-only hosted Test body digest check confirmed the deployed seller
+catalogue guard matches the frozen business-scoped moderation migration, and
+has_scope, has_any_scope, require_scope and the disabled legacy is_admin
+function match the same source. The earlier provider service review proposal
+would replace that guard with a legacy global JWT-admin condition. The earlier
+provider activation proposal uses the now-disabled global is_admin helper, so
+review and publication cannot work on the installed business-scoped model.
+
+Two new unapproved proposals retain the older files unchanged:
+`provider-service-review-scoped-v2.proposal.sql` and
+`provider-activation-scoped-v2.proposal.sql`. The readiness tool pins these
+sources instead of the earlier v1 versions. Each checks exact predecessor
+function bodies before any DDL, normalizing CRLF only; this does not establish
+a complete schema or grant audit.
+
+The service review guard is the exact frozen guard plus precisely two narrowly
+audited correction-resume branches. Activation limits staff review queue and
+record visibility to independent reviewers with the exact business review
+grant, rechecks and locks current permissions before a decision, requires
+publish scope for approval and the publication trigger, and suppresses the
+staff approval action when publish scope is absent. Owner consent, trusted
+evidence, immutable private requests and public API signatures are preserved.
+Earlier v1 proposals remain only for historical disposable rehearsal; never
+apply them to the current scoped Test project.
+
+Four focused source-contract tests and the seven readiness tests passed
+locally. The existing lightweight fixture workflow now includes a separate
+disposable real-PostgreSQL scope authorization rehearsal using actual scoped
+functions with synthetic evidence/records. It is not a full hosted activation
+or credential review. The isolated workflow result is checked separately.
+A fresh Test database and object backup/isolated restore, complete composed
+release rehearsal, reviewed atomic migration packaging, real provider evidence
+and separate authorization remain necessary. No hosted mutation or deployment
+was performed.
