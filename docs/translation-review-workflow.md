@@ -97,3 +97,13 @@ coverage. The translation inventory returns these identifiers without the
 draft paragraphs. It continues to block every legal draft pending final
 English wording and qualified source approval; static source presence is
 not hosted acceptance or professional approval.
+
+## Selected shared ordinary-interface inventory
+
+The [shared interface translation review](interface-translation-review.md)
+now extends the offline, context-pinned review process to seven static
+dictionary groups (native shell, buyer workspace and statuses, seller
+catalogue, stock health and bulk stock). It includes all 22 Indian regional
+languages, including Hindi. This is partial fixed-interface coverage only;
+dynamic templates, other inline UI, accessibility and legal/safety text
+require further work. No customer language is enabled by the planner.
