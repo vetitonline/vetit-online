@@ -1,11 +1,12 @@
 ---
 import logo from '../../Vetit-online-transparent.png';
-import { languageChoiceGroups } from '../lib/i18n/language-preference.js';
+import { marketLanguageChoices } from '../lib/i18n/language-preference.js';
 import { webText } from '../lib/i18n/web-language.js';
 
 interface Props { adminMode?: boolean; sellerMode?: boolean; contentLanguage?: 'en'|'hi'; hindiAvailable?: boolean }
 const { adminMode = false, sellerMode = false, contentLanguage = 'en', hindiAvailable = false } = Astro.props;
 const t=(en:string,hi:string)=>webText(contentLanguage,en,hi);
+const choices=marketLanguageChoices();
 ---
 <header class="site-header">
   <a class="site-logo-link" href="/" aria-label={t("Vetit Online home","वेटिट ऑनलाइन होम")}><img src={logo.src} alt="Vetit Online"></a>
@@ -19,9 +20,8 @@ const t=(en:string,hi:string)=>webText(contentLanguage,en,hi);
     <label class="header-language">
       <span class="header-language-label">{t("Language","भाषा")}</span>
       <select data-language-select data-content-language={contentLanguage} data-hindi-available={hindiAvailable?'yes':'no'} aria-label={t("Preferred language","पसंदीदा भाषा")} title={t("Changing language reloads the page","भाषा बदलने पर पृष्ठ फिर से लोड होगा")}>
-        <option value="en" selected={contentLanguage==='en'}>English</option><option value="hi" selected={contentLanguage==='hi'}>Hindi</option>
-        <optgroup label={t("Indian languages (translations pending)","भारतीय भाषाएँ (अनुवाद बाकी हैं)")}>{languageChoiceGroups.india.map(option=><option value={option.code}>{option.label}</option>)}</optgroup>
-        <optgroup label={t("International languages (translations pending)","अंतरराष्ट्रीय भाषाएँ (अनुवाद बाकी हैं)")}>{languageChoiceGroups.international.map(option=><option value={option.code}>{option.label}</option>)}</optgroup>
+        {choices.available.map(option=><option value={option.code} selected={contentLanguage===option.code}>{option.label}</option>)}
+        <optgroup label={t("Indian languages (translations pending)","भारतीय भाषाएँ (अनुवाद बाकी हैं)")}>{choices.pending.map(option=><option value={option.code} disabled>{option.label}</option>)}</optgroup>
       </select>
       <span class="language-status" data-language-status role="status" aria-live="polite"></span>
     </label>
@@ -42,18 +42,19 @@ const t=(en:string,hi:string)=>webText(contentLanguage,en,hi);
   import { createSupabaseBrowserClient } from '../lib/supabase/browser';
   import { createSessionController } from '../lib/auth/session-controller.js';
   import { readLanguageCookie,readWebLanguage,saveWebLanguage,setWebLanguageOption,webText } from '../lib/i18n/web-language.js';
+  import { selectableMarketLanguage } from '../lib/i18n/language-preference.js';
   const languageSelect=document.querySelector<HTMLSelectElement>('[data-language-select]');
   const languageStatus=document.querySelector<HTMLElement>('[data-language-status]');
   if(languageSelect&&languageStatus){
     const current=readWebLanguage();
     const content=languageSelect.dataset.contentLanguage;
     const hiAvailable=languageSelect.dataset.hindiAvailable==='yes';
-    const describe=()=>{languageStatus.textContent=(current.fallback||current.contentLanguage!==content)?webText(content,'English until translation is available.','अनुवाद उपलब्ध होने तक अंग्रेज़ी।'):'';};
+    const describe=()=>{languageStatus.textContent=!selectableMarketLanguage(current.requestedLanguage)?webText(content,'Saved language is not available in India yet. English is shown.','पसंदीदा भाषा अभी भारत में उपलब्ध नहीं है। अंग्रेज़ी दिखाई जाएगी।'):(current.fallback||current.contentLanguage!==content)?webText(content,'English until translation is available.','अनुवाद उपलब्ध होने तक अंग्रेज़ी।'):'';};
     setWebLanguageOption(languageSelect,current.requestedLanguage);
     // Migrate a previously saved local-only selection, once, on supported pages.
     let cookie=null;
     try{cookie=readLanguageCookie(document.cookie);}catch{}
-    if(!cookie&&current.requestedLanguage!=='en'){
+    if(!cookie&&current.requestedLanguage!=='en'&&selectableMarketLanguage(current.requestedLanguage)){
       const saved=saveWebLanguage(current.requestedLanguage);
       if(saved.cookieSaved&&hiAvailable&&current.contentLanguage!==content)window.location.reload();
     }

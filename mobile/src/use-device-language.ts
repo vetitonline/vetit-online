@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import * as SecureStore from 'expo-secure-store';
-import {createLanguagePreference,languagePreference} from '../../src/lib/i18n/language-preference.js';
+import {createLanguagePreference,languagePreference,selectableMarketLanguage} from '../../src/lib/i18n/language-preference.js';
 import type {LanguagePreferenceState} from '../../src/lib/i18n/language-preference.js';
 
 export function useDeviceLanguage(){
@@ -14,5 +14,5 @@ export function useDeviceLanguage(){
   const host=createLanguagePreference({storage,render:setState});controller.current=host;void host.restore();
   return()=>{host.dispose();if(controller.current===host)controller.current=null;};
  },[]);
- return {state,choose:(value:string)=>controller.current?.choose(value)??Promise.resolve(false)};
+ return {state,choose:(value:string)=>selectableMarketLanguage(value)?(controller.current?.choose(value)??Promise.resolve(false)):Promise.resolve(false)};
 }

@@ -1,7 +1,7 @@
 // Browser preference is device-local, independent from account, permissions,
 // market and currency. The non-sensitive cookie enables SSR without bilingual
 // flash. Existing browser storage remains the source for older clients.
-import {languagePreference,readBrowserLanguage,saveBrowserLanguage,languageDisplayName} from './language-preference.js';
+import {languagePreference,readBrowserLanguage,saveBrowserLanguage,languageDisplayName,selectableMarketLanguage} from './language-preference.js';
 import {normalizeGlobalLanguageTag} from './global-locales.js';
 
 export const WEB_LANGUAGE_COOKIE='vetit-interface-language-v1';
@@ -26,7 +26,7 @@ export function readWebLanguage({doc=globalThis.document,storage}={}){
   return cookie?languagePreference(cookie):readBrowserLanguage(storage);
 }
 export function saveWebLanguage(value,{doc=globalThis.document,storage,secure=globalThis.location?.protocol==='https:'}={}){
-  const tag=normalizeGlobalLanguageTag(value);
+  const tag=selectableMarketLanguage(value);
   if(!tag)return {cookieSaved:false,storageSaved:false};
   const storageSaved=saveBrowserLanguage(tag,storage);
   let cookieSaved=false;
@@ -36,10 +36,9 @@ export function saveWebLanguage(value,{doc=globalThis.document,storage,secure=gl
   }catch{}
   return {cookieSaved,storageSaved};
 }
-/** Preserve valid previously chosen regional/script variants, even when they
- * are not in the quick selector's base-language registry. */
+/** Preserve a reviewed regional variant; never inject foreign or pending options. */
 export function setWebLanguageOption(select,tag){
-  const valid=normalizeGlobalLanguageTag(tag)??'en';
+  const valid=selectableMarketLanguage(tag)??'en';
   if(!Array.from(select.options).some(option=>option.value===valid)){
     const option=select.ownerDocument.createElement('option');
     option.value=valid;option.textContent=languageDisplayName(valid);

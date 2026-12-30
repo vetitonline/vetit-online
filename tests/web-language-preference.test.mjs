@@ -32,13 +32,14 @@ test('device preference stays independent of session and is saved with safe cook
  const store=new Map([[LANGUAGE_PREFERENCE_KEY,'hi']]);
  const storage={getItem:key=>store.get(key)??null,setItem:(key,value)=>store.set(key,value)};
  assert.equal(readWebLanguage({doc,storage}).requestedLanguage,'hi');
- assert.deepEqual(saveWebLanguage('ta-IN',{doc,storage,secure:true}),{cookieSaved:true,storageSaved:true});
+ assert.deepEqual(saveWebLanguage('hi-IN',{doc,storage,secure:true}),{cookieSaved:true,storageSaved:true});
  assert.match(written,/; Path=\/; Max-Age=31536000; SameSite=Lax; Secure$/);
  assert.doesNotMatch(written,/Domain=|session=/i);
  assert.match(doc.cookie,/session=unchanged/);
- assert.equal(readWebLanguage({doc,storage}).requestedLanguage,'ta-in');
- assert.equal(storage.getItem(LANGUAGE_PREFERENCE_KEY),'ta-in');
- assert.deepEqual(saveWebLanguage('invalid<script>',{doc,storage}),{cookieSaved:false,storageSaved:false});
+ assert.equal(readWebLanguage({doc,storage}).requestedLanguage,'hi-in');
+ assert.equal(storage.getItem(LANGUAGE_PREFERENCE_KEY),'hi-in');
+ for(const value of ['invalid<script>','ta-IN','ja','hi-Latn','zh-Hant-TW'])assert.deepEqual(saveWebLanguage(value,{doc,storage}),{cookieSaved:false,storageSaved:false});
+ assert.equal(storage.getItem(LANGUAGE_PREFERENCE_KEY),'hi-in');assert.equal(readWebLanguage({doc,storage}).requestedLanguage,'hi-in');
 });
 test('unavailable cookie and browser storage do not prevent English browsing',()=>{
  const doc={get cookie(){throw Error('blocked');},set cookie(v){throw Error('blocked');}};
@@ -51,7 +52,7 @@ test('existing region-specific selection is not lost when rendered as a named op
  setWebLanguageOption(select,'hi-IN');assert.equal(select.value,'hi-in');
  assert.match(select.options.at(-1).textContent,/Hindi/i);
  setWebLanguageOption(select,'hi-IN');assert.equal(select.options.length,3);
- setWebLanguageOption(select,'invalid<>');assert.equal(select.value,'en');
+ for(const value of ['invalid<>','ta','ja-JP','hi-Latn']){setWebLanguageOption(select,value);assert.equal(select.value,'en');assert.equal(select.options.length,3);}
 });
 test('seller and reviewer pages opt in to a single translated interface without changing protection',()=>{
  const read=path=>fs.readFileSync(new URL('../'+path,import.meta.url),'utf8');
@@ -72,5 +73,16 @@ test('seller and reviewer pages opt in to a single translated interface without 
  assert.match(panel,/Automatic publication is disabled/);
  for(const file of ['src/pages/seller/index.astro','src/pages/seller/provider.astro','src/pages/seller/services.astro','src/pages/admin/index.astro','src/pages/admin/review.astro','src/lib/seller/workspace.js']){
   assert.doesNotMatch(read(file),/\/ [\u0900-\u097f]/u);
+ }
+});
+
+test('website header and account share India-only choices and do not enable pending translations',()=>{
+ const read=path=>fs.readFileSync(new URL('../'+path,import.meta.url),'utf8');
+ for(const path of ['src/components/SiteHeader.astro','src/components/LanguagePreference.astro']){
+  const source=read(path);
+  assert.match(source,/marketLanguageChoices\(\)/);
+  assert.match(source,/choices\.available\.map/);
+  assert.match(source,/choices\.pending\.map\(option=><option value=\{option.code\} disabled/);
+  assert.doesNotMatch(source,/languageChoiceGroups\.international/);
  }
 });

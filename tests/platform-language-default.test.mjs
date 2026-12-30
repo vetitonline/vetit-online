@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readdirSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
-import {languagePreference,createLanguagePreference,languageOptions,languageChoiceGroups,languageDisplayName,findLanguageOptions} from '../src/lib/i18n/language-preference.js';
+import {languagePreference,createLanguagePreference,languageOptions,languageChoiceGroups,languageDisplayName,findLanguageOptions,marketLanguagePolicy,marketLanguageChoices,selectableMarketLanguage} from '../src/lib/i18n/language-preference.js';
 import {INDIAN_LANGUAGE_CODES} from '../src/lib/i18n/locales.js';
 import {GLOBAL_LANGUAGE_CODES} from '../src/lib/i18n/global-locales.js';
 import {nativeInterfaceLocale,nativeShellCopy} from '../src/lib/i18n/native-shell.js';
@@ -94,4 +94,24 @@ test('native surfaces retain language preference and select English for untransl
  assert.match(app,/shell.tabs\[item.id\]/);
  assert.match(app,/shell.cartMessages\[cartMessage\]/);
  assert.match(app,/locale.fallback/);
+});
+
+test('country language policy keeps the India menu scoped and future-country choices inactive',()=>{
+ const inChoices=marketLanguageChoices();
+ assert.deepEqual(inChoices.available.map(o=>o.code),['en','hi']);
+ assert.equal(inChoices.pending.length,21);
+ assert.deepEqual(new Set(Object.values(inChoices).flat().map(o=>o.code)),new Set(INDIAN_LANGUAGE_CODES));
+ assert.equal(findLanguageOptions('').length,23);
+ assert.equal(findLanguageOptions('Japanese').length,0);
+ assert.equal(selectableMarketLanguage('hi-IN'),'hi-in');
+ for(const tag of ['ta','ar','fr','zh-Hant-TW','hi-Latn','en-Arab'])assert.equal(selectableMarketLanguage(tag),null);
+ for(const [market,def,codes] of [['GB','en',['en','cy']],['AE','en',['en','ar']],['FR','fr',['fr','en']],['DE','de',['de','en']]]){
+  assert.equal(marketLanguagePolicy(market).defaultLanguage,def);
+  const choices=marketLanguageChoices(market);assert.deepEqual(choices.available,[]);
+  assert.deepEqual(choices.pending.map(o=>o.code),codes);
+  assert.equal(selectableMarketLanguage(def,market),null);
+ }
+ for(const market of ['XX','__proto__','toString']){assert.equal(marketLanguagePolicy(market),null);assert.deepEqual(marketLanguageChoices(market),{available:[],pending:[]});}
+ assert.equal(languageOptions.length,107);
+ assert.match(read('mobile/src/use-device-language.ts'),/selectableMarketLanguage\(value\)/);
 });

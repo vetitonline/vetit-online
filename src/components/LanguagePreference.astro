@@ -1,28 +1,28 @@
 ---
-import {languageChoiceGroups} from '../lib/i18n/language-preference.js';
+import {marketLanguageChoices} from '../lib/i18n/language-preference.js';
+const choices=marketLanguageChoices();
 ---
 <section class="seller-panel" id="language-preferences">
  <h2>Preferred language</h2>
- <p>Saved on this device only. Your marketplace and currency remain India and INR. English and Hindi are available on supported screens; other translations are not yet available.</p>
+ <p>Saved on this device only. Your marketplace and currency remain India and INR. English is the default. Hindi is available on supported screens; other Indian languages will be enabled when their translations are ready.</p>
  <form id="language-preference-form">
-  <label>Language <select id="language-preference-input" required><option value="en">English</option><option value="hi">Hindi</option><optgroup label="Indian languages (translations pending)">{languageChoiceGroups.india.map(option=><option value={option.code}>{option.label}</option>)}</optgroup><optgroup label="International languages (translations pending)">{languageChoiceGroups.international.map(option=><option value={option.code}>{option.label}</option>)}</optgroup></select></label>
+  <label>Language <select id="language-preference-input" required>{choices.available.map(option=><option value={option.code}>{option.label}</option>)}<optgroup label="Indian languages (translations pending)">{choices.pending.map(option=><option value={option.code} disabled>{option.label}</option>)}</optgroup></select></label>
   <button type="submit" class="button button-secondary">Save language preference</button>
  </form>
  <p id="language-preference-status" role="status" aria-live="polite"></p>
 </section>
 <script>
- import {languagePreference} from '../lib/i18n/language-preference.js';
+ import {languagePreference,selectableMarketLanguage} from '../lib/i18n/language-preference.js';
  import {readWebLanguage,saveWebLanguage,setWebLanguageOption} from '../lib/i18n/web-language.js';
- import {normalizeGlobalLanguageTag} from '../lib/i18n/global-locales.js';
  const form=document.getElementById('language-preference-form');
  const input=document.getElementById('language-preference-input') as HTMLSelectElement;
  const message=document.getElementById('language-preference-status')!;
  const current=readWebLanguage();
  function describe(value:string){const p=languagePreference(value);return p.fallback?'English is used until this language has reviewed interface translations.':p.contentLanguage==='hi'?'Hindi is used on supported screens.':'English is used on supported screens.';}
- setWebLanguageOption(input,current.requestedLanguage);message.textContent=describe(input.value);
+ setWebLanguageOption(input,current.requestedLanguage);message.textContent=selectableMarketLanguage(current.requestedLanguage)?describe(input.value):'Your saved language is not available in India yet. English is shown.';
  form?.addEventListener('submit',event=>{
-  event.preventDefault();const tag=normalizeGlobalLanguageTag(input.value);
-  if(!tag){message.textContent='Choose a language.';return;}
+  event.preventDefault();const tag=selectableMarketLanguage(input.value);
+  if(!tag){message.textContent='Choose an available language for India.';return;}
   input.value=tag;const saved=saveWebLanguage(tag);
   const header=document.querySelector<HTMLSelectElement>('[data-language-select]');
   if(header&&(saved.storageSaved||saved.cookieSaved)){

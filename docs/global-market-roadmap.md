@@ -75,3 +75,22 @@ Local: ten global-locale tests pass, including preference persistence and
 fallback, delayed restore, serialized writes, storage failure and exact
 minor-unit handling. The branch CI exercises the native picker component.
 No hosted schema or data change, production deploy or actual provider call.
+
+## Country-specific interface choices (30 December 2026)
+
+Superseding the earlier global picker design: show only the selected country's
+language options on the shared web, iOS and Android interface, including seller and
+reviewer workspaces. For India the policy lists English by default and all 22
+scheduled Indian languages; Hindi remains available on its existing supported
+screens. Pending languages are named but disabled until their reviewed copy is
+ready. The global registry remains intact for future markets and the separately
+scoped Test AI search. Legacy stored global preferences are preserved without
+inserting foreign languages or claiming unavailable translations in the India
+interface.
+
+Country and language must remain separately controlled: a future explicitly
+selected, enabled country will determine its own default and allowed languages,
+while a language change never changes country, tax, currency or eligibility.
+UK, UAE, France and Germany presets are illustrative and inactive; country
+selection, local commercial configuration, and full launch acceptance remain
+future work. No foreign marketplace or new production capability is enabled.

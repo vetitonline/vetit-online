@@ -130,9 +130,37 @@ export const languageChoiceGroups=Object.freeze({
  india:Object.freeze(languageOptions.filter(x=>indian.has(x.code)&&x.code!=='en'&&x.code!=='hi').sort(byName)),
  international:Object.freeze(languageOptions.filter(x=>!indian.has(x.code)).sort(byName)),
 });
-export function findLanguageOptions(value){
+// Market is selected independently by the commercial application. Only India
+// is in launch scope. Other entries are planning presets, not active markets.
+export const ACTIVE_INTERFACE_MARKET='IN';
+const marketPolicies=Object.freeze({
+ IN:Object.freeze({defaultLanguage:'en',languages:INDIAN_LANGUAGE_CODES,available:Object.freeze(['en','hi'])}),
+ GB:Object.freeze({defaultLanguage:'en',languages:Object.freeze(['en','cy']),available:Object.freeze([])}),
+ AE:Object.freeze({defaultLanguage:'en',languages:Object.freeze(['en','ar']),available:Object.freeze([])}),
+ FR:Object.freeze({defaultLanguage:'fr',languages:Object.freeze(['fr','en']),available:Object.freeze([])}),
+ DE:Object.freeze({defaultLanguage:'de',languages:Object.freeze(['de','en']),available:Object.freeze([])}),
+});
+export function marketLanguagePolicy(marketCode=ACTIVE_INTERFACE_MARKET){
+ return typeof marketCode==='string'&&Object.prototype.hasOwnProperty.call(marketPolicies,marketCode)?marketPolicies[marketCode]:null;
+}
+export function marketLanguageChoices(marketCode=ACTIVE_INTERFACE_MARKET){
+ const policy=marketLanguagePolicy(marketCode);
+ if(!policy)return {available:[],pending:[]};
+ const ordered=languageOptions.filter(x=>policy.languages.includes(x.code)).sort((a,b)=>a.code===b.code?0:a.code===policy.defaultLanguage?-1:b.code===policy.defaultLanguage?1:byName(a,b));
+ return {available:ordered.filter(x=>policy.available.includes(x.code)),pending:ordered.filter(x=>!policy.available.includes(x.code))};
+}
+// Reject unreviewed and out-of-market choices, including manually typed tags.
+// Retain legacy device preferences unchanged; consumers can display English.
+export function selectableMarketLanguage(value,marketCode=ACTIVE_INTERFACE_MARKET){
+ const policy=marketLanguagePolicy(marketCode),tag=normalizeGlobalLanguageTag(value);
+ if(!policy||!tag||!policy.available.includes(tag.split('-')[0]))return null;
+ if(!policy.available.includes(policy.defaultLanguage))return null;
+ const resolved=resolveMarketLocale(tag,{marketCode,reviewedLanguages:policy.available,defaultLanguage:policy.defaultLanguage});
+ return resolved.fallback?null:tag;
+}
+export function findLanguageOptions(value,marketCode=ACTIVE_INTERFACE_MARKET){
  const query=typeof value==='string'?value.trim().normalize('NFKC').toLowerCase():'';
- const ordered=[...languageChoiceGroups.supported,...languageChoiceGroups.india,...languageChoiceGroups.international];
+ const groups=marketLanguageChoices(marketCode),ordered=[...groups.available,...groups.pending];
  return ordered.filter(x=>!query||[x.label,x.code,localSearchNames[x.code]??''].some(s=>s.normalize('NFKC').toLowerCase().includes(query)));
 }
 export function languagePreference(value){
