@@ -107,3 +107,12 @@ catalogue, stock health and bulk stock). It includes all 22 Indian regional
 languages, including Hindi. This is partial fixed-interface coverage only;
 dynamic templates, other inline UI, accessibility and legal/safety text
 require further work. No customer language is enabled by the planner.
+
+The operational interface extension inventories selected account, sign-in,
+appointment, support, account-deletion and administration copy, including
+English-only website labels and existing native bilingual literals. Legal-
+sensitive operational strings are explicitly blocked pending English
+source approval, regardless of previously signed translation memory. The
+combined `legal_payment` risk requires distinct language, legal and
+payment reviewers; legal/veterinary moderation wording remains subject to
+separated legal and veterinary review as well as language review.

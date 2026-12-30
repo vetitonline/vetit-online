@@ -86,3 +86,63 @@ Run the new focused offline tests with:
 ```sh
 node --test tests/interface-translation-review.test.mjs
 ```
+
+## Expanded operational coverage — 30 December 2026
+
+The second checkpoint extends the same planner (no separate translator or
+customer release) with **489 additional source strings** from 18 selected
+operational groups. The total is now **671 static source strings** across
+25 groups. In this scope 554 existing Hindi candidates are distinct from
+the English source and 117 have no distinct Hindi candidate. Across the 22
+India regional choices there are 14,762 contextual review units, including
+554 existing Hindi candidates and 14,208 missing candidates. The separate
+checkout review and ten English legal policy drafts are not included in
+these counts.
+
+| Newly inventoried source group | Strings |
+| --- | ---: |
+| Native account and sign-in | 55 |
+| Native service booking and customer appointments | 118 |
+| Appointment finance and native provider actions | 31 |
+| Native moderation queue and workspace | 39 |
+| Web moderation queue and workspace | 77 |
+| Selected English-only website account and login | 43 |
+| Selected English-only admin login and dashboard | 34 |
+| Shared support cases, notifications and account-deletion intake | 62 |
+| Selected English-only website appointment controls | 30 |
+| Total additional strings | 489 |
+
+The fixed source allowlist uses TypeScript's syntax parser to read literal
+dictionaries, section labels and paired expressions from the actual
+components without importing or executing them. Astro frontmatter and
+scripts are parsed; selected literal template translation calls are decoded
+through the syntax parser. Selected English-only page strings have stable
+semantic keys and are checked against the saved source; their Hindi
+candidate is deliberately missing. These selected page and inline groups
+include a source-file digest in their review context where needed to avoid
+reusing approval after surrounding meaning changes. Explicit dictionary
+keys preserve the existing unchanged-segment review contract. A changed
+or unsupported dictionary fails closed; deferred inline fragments and
+dynamic templates are not counted as translated functionality.
+
+For the expanded scope, 105 strings require payment review, 144 require
+veterinary review, and 307 legally sensitive operational strings need
+English source approval first. These counts overlap. The new
+`legal_payment` risk requires separate language, legal and payment
+specialists; moderation and veterinary-sensitive content requires separate
+language, legal and veterinary review. Exact deletion-confirmation tokens
+must be preserved. An existing Hindi candidate is not proof of review:
+the planner marks legally sensitive operational source units
+`english_source_requires_approval` and will **not** reuse a signed
+translation of them until a separately approved source workflow exists.
+This also means the ten English legal policy drafts remain governed by
+their existing distinct source-approval gate. Do not send the blocked
+operational strings to translators as approved source.
+
+The workflow remains offline and intentionally partial; provider scheduling
+and service discovery, address forms, customer feedback and the remaining
+web/mobile/admin inline labels, notifications, dynamic/pluralised copy and
+accessibility coverage still need inventory and review. English-only
+website screens have not been changed to display Hindi or another language.
+No customer language, native app build, Preview deployment, database or
+Production setting is changed by this checkpoint.

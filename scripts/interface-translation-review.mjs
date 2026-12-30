@@ -9,7 +9,8 @@ import {sellerCatalogueCopy} from '../src/lib/seller/catalogue-copy.js';
 import {bulkStockCopy} from '../src/lib/seller/bulk-stock.js';
 import {stockHealthCopy} from '../src/lib/seller/stock-health.js';
 import {createCheckoutReviewerTemplate} from './export-checkout-language-review.mjs';
-import {createTranslationReviewUnit,verifyTranslationMemory} from './translation-review-memory.mjs';
+import {createTranslationReviewUnit,verifyTranslationMemory,requiredTranslationReviewRoles} from './translation-review-memory.mjs';
+import {operationalInterfaceSources} from './operational-interface-sources.mjs';
 
 const markets='IN';
 const languages=INDIAN_LANGUAGE_CODES.filter(code=>code!=='en');
@@ -35,6 +36,9 @@ const groups=[
  {namespace:'interface.seller-bulk-stock',read:bulkStockCopy,context:'Test seller bulk stock review and mutation receipts. Unconfirmed changes must not be repeated or described as successful.',risk:()=> 'general'},
  {namespace:'interface.seller-stock-health',read:stockHealthCopy,context:'Test seller stock health; reserved, on-hand and available stock are distinct. Threshold editing does not publish listings.',risk:()=> 'general'},
 ];
+const sourceApprovalRequired=risk=>requiredTranslationReviewRoles(risk).includes('legal');
+const specialistNote='This operational UI source requires English legal review first; for veterinary-sensitive review also confirm animal-safety meaning with a qualified veterinary reviewer. This is not an approved legal policy or compliance claim.';
+const scope='selected_shared_and_operational_static_ui_only';
 const paymentNote='Preserve exact distinctions among preview, recorded status, confirmed order, payment authorisation, capture, refund and settlement. Do not suggest another payment or imply confirmation from a display label. Preserve any stated INR/paise units and numerical limits.';
 function literalEntries(en,hi,prefix='',deferred=new Set(),seenDeferred=new Set()){
  if(!en||typeof en!=='object'||Array.isArray(en)||!hi||typeof hi!=='object'||Array.isArray(hi))throw Error('Invalid interface dictionary.');
@@ -56,31 +60,39 @@ function literalEntries(en,hi,prefix='',deferred=new Set(),seenDeferred=new Set(
  return rows;
 }
 export function interfaceSourceInventory(){
- return groups.map(group=>{
+ const base=groups.map(group=>{
   const deferred=new Set(group.deferred??[]),seenDeferred=new Set();
   const rows=literalEntries(group.read('en'),group.read('hi'),'',deferred,seenDeferred);
   if(seenDeferred.size!==deferred.size||new Set(rows.map(row=>row.key)).size!==rows.length)throw Error('Changed deferred key or duplicate interface source key.');
   return {namespace:group.namespace,context:group.context,entries:rows.map(({key,source,hindiDraft})=>({key,source,hindiDraft,risk:group.risk(key)})),deferred:[...seenDeferred]};
  });
+ const result=[...base,...operationalInterfaceSources()];
+ if(new Set(result.map(g=>g.namespace)).size!==result.length||result.some(g=>new Set(g.entries.map(e=>e.key)).size!==g.entries.length))throw Error('Duplicate interface review source.');
+ return result;
 }
 export function interfaceTranslationUnits(language){
  if(!languages.includes(language))throw Error('Select one Indian regional language.');
  const scriptTag=language==='hi'?'hi-deva':createCheckoutReviewerTemplate(language).suggestedScriptTag;
  return interfaceSourceInventory().flatMap(group=>group.entries.map(entry=>({
   unit:createTranslationReviewUnit({market:markets,languageTag:scriptTag,namespace:group.namespace,key:entry.key,source:entry.source,risk:entry.risk,
-   context:group.context+'; interface-context-v1',reviewNote:entry.risk==='payment'?paymentNote:null}),
+   context:group.context+'; interface-context-v1'+(entry.contextSuffix??''),
+   reviewNote:[requiredTranslationReviewRoles(entry.risk).includes('payment')?paymentNote:null,sourceApprovalRequired(entry.risk)?specialistNote:null,entry.reviewNote??null].filter(Boolean).join(' ')||null}),
   draft:language==='hi'?entry.hindiDraft:null,
+  ...(sourceApprovalRequired(entry.risk)?{englishSourceApprovalRequired:true}:{}),
  })));
 }
 export function interfaceTranslationInventory(){
  const groups=interfaceSourceInventory();
  const total=groups.reduce((sum,g)=>sum+g.entries.length,0);
  const hindiDrafts=groups.reduce((sum,g)=>sum+g.entries.filter(e=>e.hindiDraft!==null).length,0);
- return {version:1,market:markets,scope:'selected_shared_static_ui_dictionaries_only',sourceStrings:total,
+ return {version:1,market:markets,scope,sourceStrings:total,
   surfaces:groups.map(g=>({namespace:g.namespace,sourceStrings:g.entries.length,hindiCandidates:g.entries.filter(e=>e.hindiDraft!==null).length,
-   paymentReviewStrings:g.entries.filter(e=>e.risk==='payment').length,deferredDynamicKeys:g.deferred})),
+   paymentReviewStrings:g.entries.filter(e=>requiredTranslationReviewRoles(e.risk).includes('payment')).length,
+   englishSourceApprovalRequired:g.entries.filter(e=>sourceApprovalRequired(e.risk)).length,
+   veterinaryReviewStrings:g.entries.filter(e=>requiredTranslationReviewRoles(e.risk).includes('veterinary')).length,deferredDynamicKeys:g.deferred})),
   languages:languages.map(language=>({language,total,drafts:language==='hi'?hindiDrafts:0,missing:total-(language==='hi'?hindiDrafts:0)})),
-  excluded:['Other inline web/native strings and accessibility labels','Dynamic/pluralised templates (including seller catalogue results)','Legal policy drafts and separate checkout review inventory','Seller/customer generated content and real records'],
+  englishSourceApprovalRequired:groups.reduce((sum,g)=>sum+g.entries.filter(e=>sourceApprovalRequired(e.risk)).length,0),
+  excluded:['Remaining inline web/native strings and accessibility labels','Dynamic/pluralised templates (including seller catalogue results)','Legal policy drafts and separate checkout review inventory','Seller/customer generated content and real records'],
   completeInterfaceCoverage:false,customerActivation:false,status:'offline_inventory_not_release_approval'};
 }
 export function createInterfaceTranslationPlan(language,{memory=[],trustedReviewers=[]}={}){
@@ -91,12 +103,17 @@ export function createInterfaceTranslationPlan(language,{memory=[],trustedReview
   byId.set(row.segmentId,row);
  }
  const pending=[],reusable=[];
- for(const {unit,draft} of interfaceTranslationUnits(language)){
+ for(const {unit,draft,englishSourceApprovalRequired} of interfaceTranslationUnits(language)){
+  // Legal-sensitive operational text is inventoried for source review only.
+  // A signed translation cannot bypass missing English-source approval.
+  if(englishSourceApprovalRequired){
+   pending.push({unit,draft,reason:'english_source_requires_approval',englishSourceApprovalRequired:true});continue;
+  }
   const saved=byId.get(unit.segmentId);
   if(saved&&verifyTranslationMemory(unit,saved,trustedReviewers))reusable.push({segmentId:unit.segmentId,fingerprint:unit.fingerprint});
   else pending.push({unit,draft,reason:saved?(saved.fingerprint!==unit.fingerprint?'source_or_context_changed':'review_missing_or_invalid'):draft?'draft_needs_review':'translation_missing'});
  }
- return {version:1,market:markets,language,scope:'selected_shared_static_ui_dictionaries_only',counts:{total:pending.length+reusable.length,pending:pending.length,reusable:reusable.length},
+ return {version:1,market:markets,language,scope,counts:{total:pending.length+reusable.length,pending:pending.length,reusable:reusable.length},
   pending,reusable,completeInterfaceCoverage:false,customerActivation:false,status:'offline_review_plan_not_release_approval'};
 }
 function localJson(path){

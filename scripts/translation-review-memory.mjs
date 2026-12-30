@@ -14,6 +14,7 @@ const roles=Object.freeze({
  legal:Object.freeze(['language','legal']),
  veterinary:Object.freeze(['language','veterinary']),
  legal_veterinary:Object.freeze(['language','legal','veterinary']),
+ legal_payment:Object.freeze(['language','legal','payment']),
  payment:Object.freeze(['language','payment']),
 });
 const namespaces=/^[a-z][a-z0-9_.-]{0,79}$/;
