@@ -43,3 +43,24 @@ legacy data reconciliation, Test project adoption and real-device/launch
 acceptance remain separate tasks. Synthetic CI evidence must never be used for
 real providers. No hosted migration or production action is authorized by this
 proposal.
+
+
+## Scoped review application alignment — 30 December 2026
+
+The verified reviewer claim is an entry hint, not authorization or a global
+administrator requirement. The current scoped database RPC must independently
+confirm current reviewer registration, Auth metadata, business grant, expiry,
+independence and the requested operation. A reviewer allowed to review/reject
+but not publish may see a pending case with every check passed and
+`canApprove: false`. The server and native client now preserve that authoritative
+state, rather than treating it as a malformed response or inferring approval
+from evidence. Owner projections still require exact evidence/status consistency,
+and neither projection permits approval while evidence is incomplete.
+
+Web and native reviewer screens display the permission limitation; their approval
+action remains disabled and reviewed rejection is available. Both the browser
+and native tests exercise this state using the real route/component code; scoped
+database denial (including a legacy global-admin claim without a business
+grant) remains authoritative. The composed disposable PostgreSQL rehearsal
+also passes actual scoped case/queue responses through the API projection.
+No real users, Auth metadata, business permissions or hosted deployment changed.

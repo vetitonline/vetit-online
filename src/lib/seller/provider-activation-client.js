@@ -1,4 +1,4 @@
-import {normalizeActivationCommand,projectActivationReceipt,activationViewQuery,projectActivationCase,projectActivationQueue,projectOwnerActivation} from './provider-activation.js';
+import {normalizeActivationCommand,projectActivationReceipt,activationViewQuery,projectReviewerActivationCase,projectActivationQueue,projectOwnerActivation} from './provider-activation.js';
 import {SellerOnboardingError} from './onboarding.js';
 import {isSellerUuid} from './validation.js';
 import {resolveMobileApiBase} from '../supabase/test-endpoints.js';
@@ -17,7 +17,7 @@ export async function requestProviderActivation({apiBaseUrl,testApiOrigin,access
  if(writing)return projectActivationReceipt(value.data,body);
  if(view.kind==='owner')return projectOwnerActivation(value.data);
  if(view.kind==='queue')return projectActivationQueue(value.data);
- const result=projectActivationCase(value.data);
+ const result=projectReviewerActivationCase(value.data);
  if(result.requestId!==view.requestId)throw new SellerOnboardingError(503);
  return result;
 }

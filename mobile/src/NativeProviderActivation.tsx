@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {AppState,Pressable,Text,TextInput,View} from 'react-native';
 import type {NativeModerationSession} from './moderation-session.js';
 import {createNativeProviderActivation,type ActivationWorkspace} from './provider-activation.js';
-import {activationBlockers,activationChecks,activationCheckLabels,activationDetailLines,type ActivationCase,type ActivationDetails} from '../../src/lib/seller/provider-activation.js';
+import {activationBlockers,activationChecks,activationCheckLabels,activationDetailLines,isActivationApprovalPermissionLimited,type ActivationCase,type ActivationDetails} from '../../src/lib/seller/provider-activation.js';
 
 const idle:ActivationWorkspace={phase:'idle',data:null,prepared:null,receipt:null,message:null};
 export function NativeProviderActivation({session,apiBaseUrl,testApiOrigin,reviewer=false,language='en'}:{session:NativeModerationSession;apiBaseUrl:string;testApiOrigin:string;reviewer?:boolean;language?:string}){
@@ -55,6 +55,7 @@ export function NativeProviderActivation({session,apiBaseUrl,testApiOrigin,revie
    {queue.items.map(c=><View key={c.requestId} style={{gap:8,padding:12,borderWidth:1,borderColor:'#ddd',borderRadius:10}}>
     <Text accessibilityRole="header" style={{fontWeight:'700'}}>{c.details.businessName}</Text><Text>{t('Requested','अनुरोध')}: {c.requestedAt}</Text>
     {details(c.details)}{checks(c)}
+    {isActivationApprovalPermissionLimited(c)&&<Text>{t('Approval requires publication permission for this business.','अनुमोदन के लिए इस व्यवसाय की प्रकाशन अनुमति आवश्यक है।')}</Text>}
     <Text>{t('Decision reason (required for rejection)','निर्णय का कारण (अस्वीकृति के लिए आवश्यक)')}</Text>
     <TextInput accessibilityLabel={t('Decision reason for ','निर्णय का कारण ')+c.details.businessName} value={reasons[c.requestId]??''} onChangeText={v=>setReasons(s=>({...s,[c.requestId]:v}))} maxLength={1000} multiline style={{minHeight:48,padding:8,borderWidth:1,borderColor:'#ddd',borderRadius:8}}/>
     {button(t('Review approval','अनुमोदन की समीक्षा'),()=>host.current?.prepare({action:'approve',requestId:c.requestId,expectedRevision:c.decisionRevision,reason:reasons[c.requestId]??''}),!c.canApprove)}

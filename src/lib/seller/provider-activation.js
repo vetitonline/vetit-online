@@ -29,7 +29,7 @@ export function projectActivationDetails(v){
  if((latitude===null)!==(longitude===null))fail();
  return{businessId:id(v.businessId),businessName:str(v.businessName,160,1),businessType:v.businessType,providerType:v.providerType,biography:str(v.biography,1200),contactEmail:str(v.contactEmail,254),contactPhone:str(v.contactPhone,80),locationId:id(v.locationId),addressLine1:str(v.addressLine1,180),addressLine2:str(v.addressLine2,180),locality:str(v.locality,100),city:str(v.city,100),stateRegion:str(v.stateRegion,100),postalCode:str(v.postalCode,20),countryCode:v.countryCode,latitude,longitude,timezone:str(v.timezone,80)};
 }
-export function projectActivationCase(v){
+function projectCase(v,reviewerScope){
  if(!record(v)||!['pending','approved','rejected'].includes(v.state)||!record(v.checks))fail();
  const checks={};
  for(const key of activationChecks){
@@ -40,8 +40,18 @@ export function projectActivationCase(v){
  }
  const requestedAt=date(v.requestedAt),decidedAt=v.decidedAt===null?null:date(v.decidedAt),reason=str(v.reason,1000),reasons=blockers(v.blockers),canApprove=bool(v.canApprove);
  if(v.state==='pending'&&(decidedAt!==null||reason)||v.state!=='pending'&&(!decidedAt||Date.parse(decidedAt)<Date.parse(requestedAt))||v.state==='rejected'&&!reason.trim())fail();
- if(canApprove!==(v.state==='pending'&&reasons.length===0&&activationChecks.every(k=>checks[k].status==='passed')))fail();
+ // Evidence is necessary but not sufficient for staff approval: the scoped
+ // database projection can also withhold publication authority. The owner
+ // projection remains an exact evidence/status contract.
+ const evidenceReady=v.state==='pending'&&reasons.length===0&&activationChecks.every(k=>checks[k].status==='passed');
+ if(canApprove&&!evidenceReady||!reviewerScope&&canApprove!==evidenceReady)fail();
  return{requestId:id(v.requestId),state:v.state,requestedAt,decidedAt,reason,details:projectActivationDetails(v.details),revision:revision(v.revision),decisionRevision:revision(v.decisionRevision),checks,blockers:reasons,canApprove};
+}
+export const projectActivationCase=v=>projectCase(v,false);
+export const projectReviewerActivationCase=v=>projectCase(v,true);
+export function isActivationApprovalPermissionLimited(v){
+ const c=projectReviewerActivationCase(v);
+ return c.state==='pending'&&!c.canApprove&&!c.blockers.length&&activationChecks.every(k=>c.checks[k].status==='passed');
 }
 export function projectOwnerActivation(v){
  if(!record(v)||!['setup_required','manual_review','available'].includes(v.state))fail();
@@ -56,7 +66,7 @@ export function projectOwnerActivation(v){
 }
 export function projectActivationQueue(v){
  if(!record(v)||!Array.isArray(v.items)||v.items.length>50||typeof v.hasMore!=='boolean'||v.hasMore&&v.items.length!==50)fail();
- const items=v.items.map(projectActivationCase);
+ const items=v.items.map(projectReviewerActivationCase);
  if(items.some(c=>c.state!=='pending')||new Set(items.map(c=>c.requestId)).size!==items.length)fail();
  return{items,hasMore:v.hasMore};
 }
@@ -78,7 +88,7 @@ export function validateActivationCommand(input,current){
   if(v.details.locationId!==c.locationId||v.revision!==c.expectedRevision)fail(409);
   if(!v.canRequest)fail(422);
  }else{
-  const v=projectActivationCase(current);
+  const v=projectReviewerActivationCase(current);
   if(v.requestId!==c.requestId||v.decisionRevision!==c.expectedRevision||v.state!=='pending')fail(409);
   if(c.action==='approve'&&!v.canApprove)fail(422);
  }
@@ -91,7 +101,7 @@ export function projectActivationReceipt(v,command){
   if(d.state!=='available'||d.businessId!==c.businessId||d.details.locationId!==c.locationId||d.revision!==c.expectedRevision||d.canRequest||d.profileStatus!=='draft'||d.locationPublic||r?.state!=='pending'||r.revision!==c.expectedRevision||r.details.locationId!==c.locationId||JSON.stringify(r.details)!==JSON.stringify(d.details))fail();
   return d;
  }
- const d=projectActivationCase(v);
+ const d=projectReviewerActivationCase(v);
  if(d.requestId!==c.requestId||d.decisionRevision===c.expectedRevision||d.state!==(c.action==='approve'?'approved':'rejected')||d.reason!==c.reason||d.canApprove)fail();
  return d;
 }

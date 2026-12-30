@@ -5,7 +5,7 @@ import ActivationDetails from '../../components/seller/ActivationDetails.astro';
 import ActivationChecks from '../../components/seller/ActivationChecks.astro';
 import {authenticateApiRequest} from '../../lib/supabase/api-auth';
 import {loadActivationView,isActivationReviewer} from '../../lib/seller/provider-activation.server.js';
-import {projectActivationQueue,type ActivationQueue} from '../../lib/seller/provider-activation.js';
+import {projectActivationQueue,isActivationApprovalPermissionLimited,type ActivationQueue} from '../../lib/seller/provider-activation.js';
 Astro.response.headers.set('Cache-Control','private, no-store');
 Astro.response.headers.set('Vary','Cookie, Authorization');
 Astro.response.headers.set('Referrer-Policy','no-referrer');
@@ -24,6 +24,7 @@ if(auth.state==='authenticated'&&isActivationReviewer(auth.user)){
 {data.items.length===0&&<p>No pending provider publication requests.</p>}
 {data.items.map(item=><article class="seller-panel"><h2>{item.details.businessName}</h2><p>Requested <time datetime={item.requestedAt}>{item.requestedAt}</time></p>
 <ActivationDetails details={item.details}/><h3>Required verification checks</h3><ActivationChecks review={item}/>
+{isActivationApprovalPermissionLimited(item)&&<p>Approval requires publication permission for this business.</p>}
 <form method="post" class="seller-form" data-activation-form data-mode="reviewer" data-can-approve={String(item.canApprove)} data-request={item.requestId} data-revision={item.decisionRevision} data-actor={auth.user.id}>
 <fieldset data-fields><label>Decision reason (required for rejection)<textarea name="reason" maxlength="1000" rows="3"></textarea></label><button type="submit" class="button button-primary" value="approve" disabled={!item.canApprove}>Review approval</button> <button type="submit" class="button button-secondary" value="reject">Review rejection</button></fieldset>
 <section data-review hidden><p data-review-text></p><button type="button" class="button button-primary" data-confirm>Confirm reviewed decision</button> <button type="button" class="button button-secondary" data-cancel>Cancel</button></section>

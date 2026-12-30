@@ -12,6 +12,7 @@ on:
       - 'tests/provider-photo-storage-compatibility*'
       - 'tests/provider-availability-compatibility*'
       - 'tests/provider-composed-release.postgres.mjs'
+      - 'src/lib/seller/provider-activation*'
       - 'tests/synthetic-supabase-schema.mjs'
       - 'tests/appointment-postgres-runner.mjs'
       - 'supabase/test-project/releases/vetit-test-20261021-r1/release-manifest.json'

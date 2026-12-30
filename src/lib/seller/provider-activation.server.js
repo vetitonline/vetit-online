@@ -1,6 +1,6 @@
 import {loadSellerOnboarding} from './onboarding.server.js';
 import {SellerOnboardingError} from './onboarding.js';
-import {normalizeActivationCommand,projectActivationCase,projectActivationQueue,projectActivationReceipt,projectOwnerActivation,validateActivationCommand} from './provider-activation.js';
+import {normalizeActivationCommand,projectReviewerActivationCase,projectActivationQueue,projectActivationReceipt,projectOwnerActivation,validateActivationCommand} from './provider-activation.js';
 const fail=status=>{throw new SellerOnboardingError(status);};
 async function rpc(client,name,args={}){
  const {data,error}=await client.rpc(name,args);
@@ -14,13 +14,17 @@ export async function loadOwnerActivation(client,userId){
  if(v.businessId!==scope.business.id)fail(503);
  return v;
 }
-export const isActivationReviewer=user=>[true,'true'].includes(user?.app_metadata?.vetit_reviewer)&&[true,'true'].includes(user?.app_metadata?.vetit_admin);
+// The verified reviewer claim is only a coarse entry hint. Every queue,
+// case and mutation still uses the caller's authenticated scoped RPC, which
+// checks current Auth metadata, reviewer registration, exact business grant,
+// expiry, independence and publication permission. No global admin fallback.
+export const isActivationReviewer=user=>[true,'true'].includes(user?.app_metadata?.vetit_reviewer);
 export async function loadActivationView(client,user,view){
  if(view.kind==='owner')return loadOwnerActivation(client,user.id);
  if(!isActivationReviewer(user))fail(403);
  if(view.kind==='queue')return projectActivationQueue(await rpc(client,'read_provider_activation_queue_v1'));
  if(view.kind==='case'){
-  const result=projectActivationCase(await rpc(client,'read_provider_activation_case_v1',{p_request:view.requestId}));
+  const result=projectReviewerActivationCase(await rpc(client,'read_provider_activation_case_v1',{p_request:view.requestId}));
   if(result.requestId!==view.requestId)fail(503);
   return result;
  }

@@ -16,6 +16,8 @@ export const activationChecks:ActivationCheck[];
 export const activationCheckLabels:Record<ActivationCheck,string>;
 export function projectActivationDetails(v:unknown):ActivationDetails;
 export function projectActivationCase(v:unknown):ActivationCase;
+export function projectReviewerActivationCase(v:unknown):ActivationCase;
+export function isActivationApprovalPermissionLimited(v:unknown):boolean;
 export function projectOwnerActivation(v:unknown):OwnerActivation;
 export function projectActivationQueue(v:unknown):ActivationQueue;
 export function normalizeActivationCommand(v:unknown):ActivationCommand;

@@ -7,6 +7,8 @@ import {createHash} from 'node:crypto';
 import {executePostgresSql} from './appointment-postgres-runner.mjs';
 import {syntheticSupabaseSchema} from './synthetic-supabase-schema.mjs';
 import {stages,verifyProviderSources} from '../scripts/provider-pilot-readiness.mjs';
+import {loadActivationView,changeActivation} from '../src/lib/seller/provider-activation.server.js';
+import {projectOwnerActivation,isActivationApprovalPermissionLimited} from '../src/lib/seller/provider-activation.js';
 const db=new URL(process.env.VETIT_PROVIDER_COMPOSED_TEST_DATABASE_URL||'');
 assert.ok(['postgres:','postgresql:'].includes(db.protocol)&&db.hostname==='127.0.0.1'&&/^\/vetit_disposable_provider_composed_[a-z0-9_]+$/.test(db.pathname)&&!db.password&&!db.search&&!db.hash,'New empty loopback database required');
 const sql=source=>executePostgresSql(source,{connection:db.toString(),executable:process.env.VETIT_TEST_PSQL||'psql'});
@@ -31,7 +33,7 @@ assert.equal(await sql("select count(*) from pg_roles where rolname in ('anon','
 const uid=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const business=uid(101),otherBusiness=uid(102),cat=uid(103),dog=uid(104),sellerPolicy=uid(105),servicePolicy=uid(106);
 const owner=uid(1),customer=uid(2),waiter=uid(3),reviewer=uid(4),reader=uid(5),outside=uid(6),unscoped=uid(7);
-const actor=(who,source,review=false)=>sql(`set role authenticated;set request.jwt.claim.sub='${who}';set request.jwt.claims='${review?'{"app_metadata":{"vetit_reviewer":true,"vetit_admin":true}}':'{}'}';${source}`);
+const actor=(who,source,review=false)=>sql(`set role authenticated;set request.jwt.claim.sub='${who}';set request.jwt.claims='${review?'{"app_metadata":{"vetit_reviewer":true}}':'{}'}';${source}`);
 const asOwner=source=>actor(owner,source);
 const asReviewer=(source,who=reviewer)=>actor(who,source,true);
 const anon=source=>sql('set role anon;'+source);
@@ -117,6 +119,26 @@ await assert.rejects(activationCase(unscoped),/Current independent reviewer requ
 for(const check of ['credentials','location','profile'])await worker(`select public.attest_provider_activation_v1('${request.requestId}','${request.revision}','${check}','passed','synthetic_ci',clock_timestamp()+interval '1 hour');`);
 const approvedCase=await activationCase();
 assert.equal(approvedCase.canApprove,true);assert.equal((await activationCase(reader)).canApprove,false);
+// Bridge the actual SQL responses through the shared web/native API server
+// projection with only the verified reviewer claim, never global admin.
+const scopedUser=who=>({id:who,app_metadata:{vetit_reviewer:true}});
+let mutationCalls=0;
+const scopedClient=who=>({rpc:async(name,args={})=>{
+ if(name==='read_provider_activation_queue_v1')return{data:await json(asReviewer('select public.read_provider_activation_queue_v1();',who))};
+ if(name==='read_provider_activation_case_v1'){
+  assert.equal(args.p_request,request.requestId);
+  return{data:await activationCase(who)};
+ }
+ mutationCalls++;throw Error('Unexpected mutation in scope-denial rehearsal');
+}});
+const limitedCase=await loadActivationView(scopedClient(reader),scopedUser(reader),{kind:'case',requestId:request.requestId});
+assert.equal(limitedCase.canApprove,false);assert.equal(isActivationApprovalPermissionLimited(limitedCase),true);
+assert.equal((await loadActivationView(scopedClient(reader),scopedUser(reader),{kind:'queue'})).items[0].canApprove,false);
+assert.equal((await loadActivationView(scopedClient(reviewer),scopedUser(reviewer),{kind:'case',requestId:request.requestId})).canApprove,true);
+assert.equal(projectOwnerActivation(await ownerView()).request.canApprove,true);
+await assert.rejects(changeActivation(scopedClient(reader),scopedUser(reader),{action:'approve',requestId:request.requestId,expectedRevision:limitedCase.decisionRevision,reason:''}),e=>e.status===422);
+assert.equal(mutationCalls,0);
+complete('actual scoped database responses pass web/native API projection; review-only approval remains denied');
 await assert.rejects(decideActivation(approvedCase,reader),/Business reviewer permission required/);
 assert.equal((await decideActivation(approvedCase)).state,'approved');
 assert.equal(await anon(`select count(*) from public.provider_locations where id='${location}';`),'1');

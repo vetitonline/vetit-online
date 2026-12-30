@@ -26,7 +26,8 @@ const approve={action:'approve',requestId,expectedRevision:decisionRevision,reas
 const reject={action:'reject',requestId,expectedRevision:decisionRevision,reason:'Clarify location'};
 const approved={...ready,state:'approved',decidedAt,decisionRevision:changedRevision,canApprove:false};
 const rejected={...pending,state:'rejected',decidedAt,reason:reject.reason,decisionRevision:changedRevision,canApprove:false};
-const reviewerUser={id:reviewer,app_metadata:{vetit_admin:true,vetit_reviewer:true}};
+const reviewerUser={id:reviewer,app_metadata:{vetit_reviewer:true}};
+const reviewOnly={...ready,canApprove:false};
 const ownerUser={id:actor,app_metadata:{}};
 const queue=c=>({items:c?[c]:[],hasMore:false});
 const clone=v=>structuredClone(v);
@@ -85,7 +86,7 @@ test('server reads only verified owner scope and requires a separate confirmed r
  await assert.rejects(server.changeActivation(f.client,ownerUser,reqCommand),e=>e.status===422);
  assert.deepEqual(await server.loadOwnerActivation(database({hasOwner:false}).client,actor),{state:'setup_required',businessId:null});
  for(const opts of [{badReceipt:true},{badReadback:true},{error:'PGRST202'}])await assert.rejects(server.changeActivation(database(opts).client,ownerUser,reqCommand));
- for(const user of [ownerUser,{id:reviewer,app_metadata:{vetit_reviewer:true}},{id:reviewer,app_metadata:{vetit_admin:true}}]){
+ for(const user of [ownerUser,{id:reviewer,app_metadata:{vetit_admin:true}},{id:reviewer,app_metadata:{},user_metadata:{vetit_reviewer:true}}]){
   const g=database();await assert.rejects(server.loadActivationView(g.client,user,{kind:'queue'}),e=>e.status===403);await assert.rejects(server.changeActivation(g.client,user,approve),e=>e.status===403);assert.equal(g.calls.length,0);
  }
  const g=database();assert.deepEqual(await server.loadActivationView(g.client,reviewerUser,{kind:'queue'}),queue(ready));
@@ -183,4 +184,70 @@ test('actual web forms use private SSR and lock actions after success or uncerta
   await Promise.all([handlers['confirm:click'](),handlers['confirm:click']()]);assert.equal(writes,1);assert.equal(elements.fields.disabled,true);assert.equal(elements.refresh.hidden,false);
   assert.match(elements.status.textContent,success?/saved and confirmed/:/could not be confirmed/);submit();await handlers['confirm:click']();assert.equal(writes,1);
  }
+});
+
+test('review-only evidence-ready projection stays visible but does not manufacture publish authority',()=>{
+ assert.deepEqual(contract.projectReviewerActivationCase(reviewOnly),reviewOnly);
+ assert.deepEqual(contract.projectActivationQueue(queue(reviewOnly)),queue(reviewOnly));
+ assert.equal(contract.isActivationApprovalPermissionLimited(reviewOnly),true);
+ assert.equal(contract.isActivationApprovalPermissionLimited(pending),false);
+ assert.equal(contract.isActivationApprovalPermissionLimited(ready),false);
+ assert.throws(()=>contract.projectActivationCase(reviewOnly));
+ assert.throws(()=>contract.projectOwnerActivation({...submitted,request:reviewOnly}));
+ for(const forged of [{...pending,canApprove:true},{...ready,blockers:['DETAILS_CHANGED']},{...approved,canApprove:true}])assert.throws(()=>contract.projectReviewerActivationCase(forged));
+ assert.throws(()=>contract.validateActivationCommand(approve,reviewOnly),e=>e.status===422);
+ assert.deepEqual(contract.validateActivationCommand(reject,reviewOnly),reject);
+});
+test('verified scoped reviewer needs no global admin flag; route and native case read respect database permissions',async()=>{
+ const f=database({currentCase:reviewOnly}),r=routes(f,{user:reviewerUser});
+ const headers={'x-vetit-expected-user':reviewer},suffix='?view=case&request='+requestId;
+ const get=await r.GET(ctx(req('GET',undefined,headers,'?view=queue')));
+ assert.equal(get.status,200);assert.deepEqual((await get.json()).data,queue(reviewOnly));
+ const direct=await r.GET(ctx(req('GET',undefined,headers,suffix)));
+ assert.equal(direct.status,200);assert.deepEqual((await direct.json()).data,reviewOnly);
+ const opts={apiBaseUrl:origin,testApiOrigin:origin,accessToken:token,expectedUserId:reviewer,fetchImpl:nativeFetch(r,[])};
+ assert.deepEqual(await requestProviderActivation({...opts,view:{kind:'case',requestId}}),reviewOnly);
+ const denial=await r.POST(ctx(req('POST',approve,headers)));assert.equal(denial.status,422);assert.equal(f.mutations().length,0);
+ const rejection=await r.POST(ctx(req('POST',reject,headers)));assert.equal(rejection.status,200);assert.equal((await rejection.json()).data.state,'rejected');
+ assert.equal(f.mutations().length,1);assert.equal(f.mutations()[0].args.p_action,'reject');
+ for(const user of [reviewerUser,{id:reviewer,app_metadata:{vetit_reviewer:true,vetit_admin:true}}]){
+  const denied=database({error:'42501'}),route=routes(denied,{user});
+  assert.equal((await route.GET(ctx(req('GET',undefined,headers,'?view=queue')))).status,403);
+  assert.equal((await route.GET(ctx(req('GET',undefined,headers,suffix)))).status,403);
+  assert.equal((await route.POST(ctx(req('POST',reject,headers)))).status,403);
+  assert.equal(denied.mutations().length,0);
+ }
+});
+for(const os of ['ios','android'])test('actual '+os+' review-only component shows complete evidence, disables approval and confirms only a permitted rejection',async()=>{
+ const f=database({currentCase:reviewOnly}),r=routes(f,{user:reviewerUser}),fetchImpl=nativeFetch(r,[]);
+ const modules={'./provider-activation.js':{createNativeProviderActivation:opts=>createNativeProviderActivation({...opts,request:args=>requestProviderActivation({...args,fetchImpl})})},'../../src/lib/seller/provider-activation.js':contract};
+ const ui=mountNativeComponent('NativeProviderActivation.tsx','NativeProviderActivation',{session:session(reviewer,true),apiBaseUrl:origin,testApiOrigin:origin,reviewer:true},modules,{Platform:{OS:os}});
+ const settle=async()=>{for(let i=0;i<4;i++){await new Promise(r=>setImmediate(r));await drainNativeTasks();ui.render();}};
+ try{
+  await settle();assert.match(ui.text(),/Provider credentials: passed/);
+  assert.match(ui.text(),/Approval requires publication permission for this business/);
+  const disabled=ui.button('Review approval');assert.equal(disabled.props.disabled,true);
+  disabled.props.onPress();ui.render();assert.equal(f.mutations().length,0);
+  const reason=ui.nodes().find(n=>n.type==='TextInput'&&n.props.accessibilityLabel?.startsWith('Decision reason for '));assert.ok(reason);
+  reason.props.onChangeText(reject.reason);ui.render();
+  assert.equal(ui.button('Review rejection').props.disabled,false);
+  ui.button('Review rejection').props.onPress();ui.render();
+  assert.match(ui.text(),/Confirm reviewed action/);assert.equal(f.mutations().length,0);
+  ui.button('Confirm reviewed action').props.onPress();await settle();
+  assert.match(ui.text(),/No pending provider requests/);
+  assert.equal(f.mutations().length,1);assert.equal(f.mutations()[0].args.p_action,'reject');
+ }finally{ui.unmount();}
+});
+test('web scoped reviewer form rejects forged approval before fetch and allows reviewed rejection',async()=>{
+ const page=readFileSync(new URL('../src/pages/admin/provider-activation.astro',import.meta.url),'utf8');
+ assert.match(page,/isActivationApprovalPermissionLimited\(item\)/);
+ assert.match(page,/disabled=\{!item.canApprove\}/);
+ const handlers={},elements={};for(const key of ['fields','review','review-text','status','confirm','cancel','refresh'])elements[key]={hidden:true,disabled:false,textContent:'',focus(){},addEventListener(event,fn){handlers[key+':'+event]=fn;}};
+ const reason={value:reject.reason};
+ const form={dataset:{mode:'reviewer',actor:reviewer,request:requestId,revision:decisionRevision,canApprove:'false'},querySelector(s){return s==='[name=reason]'?reason:elements[s.slice(6,-1)];},addEventListener(event,fn){handlers[event]=fn;}};
+ let writes=0;bindProviderActivationForm(form,{fetchImpl:async(url,init)=>{writes++;assert.equal(url,path);assert.deepEqual(JSON.parse(init.body),reject);return Response.json({apiVersion:1,data:rejected});}});
+ handlers.submit({preventDefault(){},submitter:{value:'approve'}});await handlers['confirm:click']();
+ assert.equal(writes,0);assert.equal(elements.review.hidden,true);
+ handlers.submit({preventDefault(){},submitter:{value:'reject'}});assert.equal(elements.review.hidden,false);
+ await handlers['confirm:click']();assert.equal(writes,1);assert.match(elements.status.textContent,/saved and confirmed/);
 });
