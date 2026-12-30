@@ -23,3 +23,12 @@ Native navigation, cart notifications and browser handoff use the current screen
 The interface selectors now use the shared market language policy. India lists English and all 22 scheduled languages, with English as default. Hindi remains selectable for the existing reviewed screens; the remaining 21 are visible but disabled and marked translation pending. New interface selections, including manually entered regional tags, must be supported for the active India market and have available interface copy. The 107-code global registry, global resolver and Test AI search language capability remain separate internal foundations. Saved older preferences outside the enabled India choices are retained without injecting them into the picker; the interface shows English and explains the fallback. No account, currency, catalogue, tax, payment or permissions are derived from a language selection.
 
 UK, UAE, France and Germany have illustrative, inactive language presets. These are not approved or exhaustive country lists, nor do they create country switching or activate any foreign marketplace. A future server-authoritative country selection will choose the matching policy after market-specific acceptance and reviewed translations. Hindi still requires full cross-platform translation review, and other India translations and hosted/device acceptance remain launch tasks.
+
+## Specialist translation review (30 December 2026)
+
+The [offline translation review workflow](translation-review-workflow.md)
+reuses the existing checkout language candidates and records exactly scoped,
+independently signed review evidence for unchanged phrases. Changes invalidate
+only affected segments unless their context/version also changes. Legal and
+veterinary source draft readiness is tracked separately. No automatic
+customer-language activation or external agency/provider engagement occurs.

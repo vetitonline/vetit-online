@@ -23,3 +23,11 @@ Use a private working directory outside the committed repository for reviewer fi
 ## Device review timing
 
 After Test Auth templates are corrected and one existing buyer OTP pilot works, a revision-matched protected Test build and approved populated fixtures must be available. Use the targeted follow-up in [physical device acceptance](physical-device-acceptance-2026-12-25.md). Review approved translations for clipping, text scaling, readable fonts, bidi direction and screen-reader labels on web, iOS and Android in a separate pre-launch language acceptance pass. Do not present unapproved draft strings in customer builds solely to arrange this review.
+
+## Incremental review memory
+
+The subsequent [translation-review workflow](translation-review-workflow.md)
+adds signed, per-segment review memory and a changed-only offline planning
+command. It preserves the existing reviewer return validator and does not
+interpret a structurally valid return as approval. English legal drafts must
+be independently approved before their translation work begins.
