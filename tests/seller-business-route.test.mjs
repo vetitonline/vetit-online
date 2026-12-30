@@ -7,6 +7,9 @@ import * as validation from '../src/lib/seller/validation.js';
 import * as permissions from '../src/lib/seller/permissions.js';
 import * as onboarding from '../src/lib/seller/onboarding.server.js';
 import * as security from '../src/lib/api/request-security.js';
+import * as legalPreview from '../src/lib/legal/policy-preview.js';
+import * as webLanguage from '../src/lib/i18n/web-language.js';
+import {TEST_SUPABASE_ORIGIN} from '../src/lib/supabase/test-endpoints.js';
 
 const userId='10000000-0000-4000-8000-000000000001',businessId='20000000-0000-4000-8000-000000000001';
 const source=fs.readFileSync(new URL('../src/pages/api/seller/business.ts',import.meta.url),'utf8');
@@ -102,16 +105,20 @@ test('idempotent reused seller profile returns to existing profile without claim
 
 const page=fs.readFileSync(new URL('../src/pages/seller/onboarding.astro',import.meta.url),'utf8');
 const frontmatter=page.split('---')[1];
-const split=frontmatter.indexOf('let actorId:');
-const pageCode=ts.transpileModule(frontmatter.slice(0,split)+
- 'export async function run(Astro:any){'+frontmatter.slice(split)+'\nreturn {actorId,status};}',{
+// Keep all Astro-dependent statements inside the per-request function.
+// Replace only Astro's build-time import.meta.env binding with an explicit
+// synthetic environment; run the real policy and locale helpers.
+const imports=frontmatter.match(/^import .*;$/gm).join('\n');
+const body=frontmatter.replace(/^import .*;$/gm,'').replaceAll('import.meta.env','environment');
+const pageCode=ts.transpileModule(imports+
+ '\nexport async function run(Astro:any,environment:any){'+body+'\nreturn {actorId,status,legalPreview,language};}',{
  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
 }).outputText;
 async function renderOnboardingState(options={}){
  const f=fixture(options),exports={},headers=new Headers(),response={headers,status:200};
- const modules={'../../lib/supabase/api-auth':f.modules['../../../lib/supabase/api-auth'],'../../lib/seller/onboarding.server.js':onboarding,'../../../styles.css':{},'../../components/SiteHeader.astro':{}};
+ const modules={'../../lib/supabase/api-auth':f.modules['../../../lib/supabase/api-auth'],'../../lib/seller/onboarding.server.js':onboarding,'../../../styles.css':{},'../../components/SiteHeader.astro':{},'../../lib/legal/policy-preview.js':legalPreview,'../../lib/i18n/web-language.js':webLanguage};
  new Function('require','exports',pageCode)(name=>{assert.ok(name in modules,name);return modules[name];},exports);
- return {state:await exports.run({request:new Request('http://localhost:4321/seller/onboarding'),cookies:{},response,redirect:(url,status)=>({url,status})}),response};
+ return {state:await exports.run({request:new Request('http://localhost:4321/seller/onboarding',{headers:options.cookie?{cookie:options.cookie}:{}}),cookies:{},response,redirect:(url,status)=>({url,status})},options.environment??{}),response};
 }
 test('onboarding page uses the shared actor-scoped status and does not offer creation for existing or restricted ownership',async()=>{
  for(const [options,state] of [[{memberships:[],count:0},'can_create'],[{},'existing'],[{count:2,memberships:[{profile_id:userId,business_id:businessId,member_role:'owner',membership_status:'active'},{profile_id:userId,business_id:businessId,member_role:'owner',membership_status:'active'}]},'review_required']]){
@@ -126,6 +133,16 @@ test('onboarding page fails closed for auth or status outages and redirects sign
   const r=await renderOnboardingState(options);assert.equal(r.response.status,503);assert.equal(r.state.status,null);
  }
  const r=await renderOnboardingState({authState:'unauthenticated'});assert.equal(r.state.status,302);assert.match(r.state.url,/^\/login\?/);
+});
+
+test('onboarding legal preview is gated by exact Test origin and explicit flag, with one interface language',async()=>{
+ const testEnv={PUBLIC_SUPABASE_URL:TEST_SUPABASE_ORIGIN,VETIT_TEST_LEGAL_PREVIEW:'true'};
+ const selected=await renderOnboardingState({environment:testEnv,cookie:'vetit-interface-language-v1=hi'});
+ assert.equal(selected.state.legalPreview,true);assert.equal(selected.state.language,'hi');
+ for(const environment of [{},{...testEnv,VETIT_TEST_LEGAL_PREVIEW:'false'},{...testEnv,PUBLIC_SUPABASE_URL:'https://example.invalid'}]){
+  const r=await renderOnboardingState({environment});assert.equal(r.state.legalPreview,false);assert.equal(r.state.language,'en');
+ }
+ assert.match(page,/legalPreview&&/);
 });
 
 const draftPage=fs.readFileSync(new URL('../src/pages/seller/products/new.astro',import.meta.url),'utf8');
