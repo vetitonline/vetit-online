@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import * as schema from '../src/lib/seller/onboarding.js';
+import * as verificationCopy from '../src/lib/seller/verification-copy.js';
 import * as server from '../src/lib/seller/onboarding.server.js';
 import {requestSellerOnboarding} from '../src/lib/seller/onboarding-client.js';
 import {createNativeSellerOnboarding} from '../mobile/src/seller-onboarding.js';
@@ -153,7 +154,7 @@ for(const platform of ['ios','android'])test('actual native onboarding component
  const s=session();let writes=0,confirmed=0;
  const ui=mountNativeComponent('NativeSellerOnboarding.tsx','NativeSellerOnboarding',{session:s,apiBaseUrl:origin,testApiOrigin:origin,language:'en',onConfirmed:()=>confirmed++},
   {'./seller-onboarding.js':{createNativeSellerOnboarding:opts=>createNativeSellerOnboarding({...opts,request:async args=>{if(args.details){writes++;assert.equal(args.details.business_type,'farm');return receipt;}return ready;}})},
-   '../../src/lib/seller/onboarding.js':schema},{Platform:{OS:platform}});
+   '../../src/lib/seller/onboarding.js':schema,'../../src/lib/seller/verification-copy.js':verificationCopy},{Platform:{OS:platform}});
  try{
   await drainNativeTasks();ui.render();ui.input('Business display name','Synthetic Farm');ui.button('Farm or livestock business').props.onPress();ui.render();
   ui.button('Review seller profile').props.onPress();ui.render();assert.match(ui.text(),/Check your details/);assert.equal(writes,0);
@@ -177,7 +178,7 @@ for(const platform of ['ios','android'])test('actual '+platform+' profile expose
  const ui=mountNativeComponent('NativeSellerOnboarding.tsx','NativeSellerOnboarding',{
   session:s,apiBaseUrl:origin,testApiOrigin:origin,language:'en',
   renderReview:business=>{targets.push(business);return 'Native verification review';}
- },{'./seller-onboarding.js':{createNativeSellerOnboarding:opts=>createNativeSellerOnboarding({...opts,request:async()=>response})},'../../src/lib/seller/onboarding.js':schema},{Platform:{OS:platform}});
+ },{'./seller-onboarding.js':{createNativeSellerOnboarding:opts=>createNativeSellerOnboarding({...opts,request:async()=>response})},'../../src/lib/seller/onboarding.js':schema,'../../src/lib/seller/verification-copy.js':verificationCopy},{Platform:{OS:platform}});
  try{
   await drainNativeTasks();ui.render();assert.equal(targets.length,0);
   ui.button('View business verification').props.onPress();ui.render();
@@ -185,7 +186,7 @@ for(const platform of ['ios','android'])test('actual '+platform+' profile expose
   ui.button('Close verification').props.onPress();ui.render();assert.doesNotMatch(ui.text(),/Native verification review/);
   response={...existing,business:{...existing.business,verificationStatus:'rejected'}};
   ui.button('Refresh seller profile').props.onPress();await drainNativeTasks();ui.render();
-  assert.match(ui.text(),/Verification rejected/);assert.equal(ui.button('Review seller profile'),undefined);
+  assert.match(ui.text(),/Not verified — view application review/);assert.doesNotMatch(ui.text(),/Verification rejected/);assert.equal(ui.button('Review seller profile'),undefined);
   ui.button('View business verification').props.onPress();ui.render();assert.equal(targets.at(-1).verificationStatus,'rejected');
   const prior=targets.length; s.change(other);ui.render();
   assert.equal(ui.button('View business verification'),undefined);assert.doesNotMatch(ui.text(),/Synthetic Farm/);assert.equal(targets.length,prior);

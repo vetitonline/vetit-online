@@ -6,6 +6,7 @@ import {INDIAN_LANGUAGE_CODES} from '../src/lib/i18n/locales.js';
 import {nativeShellCopy} from '../src/lib/i18n/native-shell.js';
 import {workspaceCopy,orderStatusLabel,recordedPaymentCopy} from '../src/lib/marketplace/workspace-copy.js';
 import {sellerCatalogueCopy} from '../src/lib/seller/catalogue-copy.js';
+import {sellerVerificationCopy} from '../src/lib/seller/verification-copy.js';
 import {bulkStockCopy} from '../src/lib/seller/bulk-stock.js';
 import {stockHealthCopy} from '../src/lib/seller/stock-health.js';
 import {createCheckoutReviewerTemplate} from './export-checkout-language-review.mjs';
@@ -28,6 +29,7 @@ function paymentCopy(language){
 // Keys are contextual: equal English phrases in different workflows do not
 // imply equal meanings or share approval. New nonliteral values fail closed.
 const groups=[
+ {namespace:'interface.seller-verification',read:sellerVerificationCopy,context:'Shared website and native seller business verification record. Rejected represents both correction requests and rejection; the authorised application review gives the actual outcome. Never imply approval, resubmission rights or publication from these labels.',risk:()=> 'legal'},
  {namespace:'interface.native-shell',read:nativeShellCopy,context:'Native navigation, session/browser handoff and local preview cart; iOS and Android. A preview cart is not stock reservation or an order.',risk:key=>key.startsWith('cart')||key==='emptycart'||key==='clearcart'?'payment':'general'},
  {namespace:'interface.buyer-workspace',read:workspaceCopy,context:'Web and native buyer orders and preview cart. Saved amounts and seller tracking are not new orders or live verification.',risk:key=>buyerPaymentKeys.has(key)?'payment':'general'},
  {namespace:'interface.order-status',read:orderCopy,context:'Buyer order lifecycle labels; order state must not be mistaken for live payment status or delivery confirmation.',risk:key=>key==='refunded'?'payment':'general'},

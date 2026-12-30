@@ -146,3 +146,20 @@ accessibility coverage still need inventory and review. English-only
 website screens have not been changed to display Hindi or another language.
 No customer language, native app build, Preview deployment, database or
 Production setting is changed by this checkpoint.
+
+## Seller verification clarity checkpoint — 30 December 2026
+
+The seller dashboard, web onboarding and native onboarding now use one
+verification-label dictionary. The underlying rejected verification value
+can represent either a corrections request or a rejection; it is displayed
+as “Not verified — view application review”. The authorised moderation
+case remains the source of the actual outcome and any available action.
+No verification state, permissions, review action or publication gate is
+changed. Unknown states display as unavailable.
+
+The shared dictionary adds five contextual review units per language,
+all requiring English source review before translation reuse. The inventory
+now has 676 static source strings across 26 groups, 559 distinct Hindi
+candidates, and 312 legally sensitive source strings awaiting English
+approval. The preceding section records the earlier checkpoint. No
+additional customer language is activated by this change.

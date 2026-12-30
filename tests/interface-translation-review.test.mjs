@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {sellerVerificationLabel} from '../src/lib/seller/verification-copy.js';
 import {generateKeyPairSync,sign} from 'node:crypto';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {INDIAN_LANGUAGE_CODES} from '../src/lib/i18n/locales.js';
@@ -14,14 +16,16 @@ import {interfaceSourceInventory,interfaceTranslationUnits,interfaceTranslationI
 
 test('selected static UI dictionaries agree with real shared source and preserve explicit partial coverage',()=>{
  const source=interfaceSourceInventory(),inventory=interfaceTranslationInventory();
- assert.equal(source.length,25);
- assert.equal(inventory.sourceStrings,671);
+ assert.equal(source.length,26);
+ assert.equal(inventory.sourceStrings,676);
  const get=(namespace,key)=>source.find(g=>g.namespace==='interface.'+namespace).entries.find(row=>row.key===key);
  assert.equal(get('native-shell','tabs.home').source,nativeShellCopy('en').tabs.home);
  assert.equal(get('buyer-workspace','ordersintro').source,workspaceCopy('en').ordersIntro);
  assert.equal(get('recorded-payment','captured').source,recordedPaymentCopy({state:'recorded',status:'captured'},'en').status);
  assert.equal(get('seller-catalogue','statuslabels.published').source,sellerCatalogueCopy('en').statusLabels.published);
  assert.equal(get('seller-catalogue','staleeditor').hindiDraft,null);
+ assert.equal(get('seller-verification','rejected').source,sellerVerificationLabel('rejected'));
+ assert.equal(get('seller-verification','rejected').hindiDraft,sellerVerificationLabel('rejected','hi'));
  assert.deepEqual(source.find(g=>g.namespace==='interface.seller-catalogue').deferred,['results']);
  assert.equal(inventory.completeInterfaceCoverage,false);
  assert.equal(inventory.customerActivation,false);
@@ -31,20 +35,20 @@ test('all 22 India regional languages have contextual source units, Hindi fallba
  const codes=INDIAN_LANGUAGE_CODES.filter(code=>code!=='en');
  const inventory=interfaceTranslationInventory();
  assert.equal(inventory.languages.length,22);
- assert.deepEqual(inventory.languages.find(row=>row.language==='hi'),{language:'hi',total:671,drafts:554,missing:117});
- assert.ok(inventory.languages.filter(row=>row.language!=='hi').every(row=>row.drafts===0&&row.missing===671));
+ assert.deepEqual(inventory.languages.find(row=>row.language==='hi'),{language:'hi',total:676,drafts:559,missing:117});
+ assert.ok(inventory.languages.filter(row=>row.language!=='hi').every(row=>row.drafts===0&&row.missing===676));
  const choices=marketLanguageChoices('IN');
  assert.deepEqual(choices.available.map(x=>x.code).sort(),['en','hi']);
  for(const code of codes){
   const rows=interfaceTranslationUnits(code);
-  assert.equal(rows.length,671);
-  assert.equal(new Set(rows.map(({unit})=>unit.segmentId)).size,671);
+  assert.equal(rows.length,676);
+  assert.equal(new Set(rows.map(({unit})=>unit.segmentId)).size,676);
   assert.ok(rows.every(({unit})=>unit.market==='IN'&&unit.languageTag.startsWith(code+'-')&&unit.namespace.startsWith('interface.')&&unit.sourceSha256.length===64));
   assert.equal(rows.filter(row=>row.unit.requiredRoles.includes('payment')).length,105);
-  assert.equal(rows.filter(row=>row.draft!==null).length,code==='hi'?554:0);
+  assert.equal(rows.filter(row=>row.draft!==null).length,code==='hi'?559:0);
   assert.equal(selectableMarketLanguage(code),code==='hi'?'hi':null);
   const plan=createInterfaceTranslationPlan(code);
-  assert.equal(plan.counts.pending,671);assert.equal(plan.counts.reusable,0);
+  assert.equal(plan.counts.pending,676);assert.equal(plan.counts.reusable,0);
   assert.equal(plan.customerActivation,false);assert.equal(plan.completeInterfaceCoverage,false);
  }
  for(const code of ['en','ja','ta-taml','invalid'])assert.throws(()=>createInterfaceTranslationPlan(code));
@@ -70,7 +74,7 @@ test('only exact signed, independently reviewed interface segments are reusable;
  const receipts=reviewers.map(({key,trust})=>({reviewerId:trust.reviewerId,role:trust.roles[0],signature:sign(null,Buffer.from(translationReviewPayload(unit,text,trust.reviewerId,trust.roles[0])),key).toString('base64')}));
  const saved={segmentId:unit.segmentId,fingerprint:unit.fingerprint,reviewedText:text,receipts};
  const plan=createInterfaceTranslationPlan('ta',{memory:[saved],trustedReviewers});
- assert.deepEqual(plan.counts,{total:671,pending:670,reusable:1});
+ assert.deepEqual(plan.counts,{total:676,pending:675,reusable:1});
  assert.deepEqual(plan.reusable,[{segmentId:unit.segmentId,fingerprint:unit.fingerprint}]);
  assert.equal(plan.customerActivation,false);assert.doesNotMatch(JSON.stringify(plan),/reviewedText|signature|synthetic-payment|BEGIN PUBLIC KEY/);
  for(const row of [{...saved,reviewedText:'தமிழ் changed'},{...saved,receipts:receipts.slice(0,1)},{...saved,fingerprint:'0'.repeat(64)}]){
@@ -85,7 +89,7 @@ test('offline CLI returns inventory and review plan without changing the release
  const inventory=JSON.parse(execFileSync(process.execPath,[script,'--inventory'],{encoding:'utf8'}));
  assert.equal(inventory.completeInterfaceCoverage,false);
  const plan=JSON.parse(execFileSync(process.execPath,[script,'--plan','hi'],{encoding:'utf8'}));
- assert.equal(plan.counts.total,671);assert.equal(plan.customerActivation,false);
+ assert.equal(plan.counts.total,676);assert.equal(plan.customerActivation,false);
  assert.notEqual(spawnSync(process.execPath,[script,'--plan','en']).status,0);
  assert.notEqual(spawnSync(process.execPath,[script,'--plan','ta','--memory','nonexistent.json']).status,0);
 });
@@ -109,7 +113,7 @@ test('operational sources extend actual native and web surfaces without promotin
  assert.equal(deletion.source,'Type REQUEST DELETION to confirm.');
  assert.ok(deletion.reviewNote.includes('REQUEST DELETION'));
  const inventory=interfaceTranslationInventory();
- assert.equal(inventory.englishSourceApprovalRequired,307);
+ assert.equal(inventory.englishSourceApprovalRequired,312);
  assert.ok(inventory.surfaces.find(s=>s.namespace==='interface.web-moderation-queue').deferredDynamicKeys.length);
  assert.ok(inventory.surfaces.find(s=>s.namespace==='interface.web-appointments').deferredDynamicKeys.length);
 });
@@ -142,6 +146,27 @@ test('legal-sensitive operational sources await English approval and cannot reus
  const plan=createInterfaceTranslationPlan('ta',{memory:[saved],trustedReviewers});
  assert.equal(plan.counts.reusable,0);
  assert.equal(plan.pending.find(row=>row.unit.segmentId===unit.segmentId).reason,'english_source_requires_approval');
- assert.equal(plan.pending.filter(row=>row.reason==='english_source_requires_approval').length,307);
+ assert.equal(plan.pending.filter(row=>row.reason==='english_source_requires_approval').length,312);
  assert.equal(plan.customerActivation,false);
+});
+
+test('seller business verification is neutral for rejected records and delegates the actual outcome to review',()=>{
+ for(const [status,label] of [['pending','Pending verification'],['verified','Verified business'],['rejected','Not verified — view application review'],['suspended','Verification suspended']]){
+  assert.equal(sellerVerificationLabel(status),label);
+  assert.equal(sellerVerificationLabel(status,'ta'),label);
+  assert.notEqual(sellerVerificationLabel(status,'hi'),label);
+ }
+ for(const status of [undefined,null,'future','constructor','__proto__',{}]){
+  assert.equal(sellerVerificationLabel(status),'Verification status unavailable');
+ }
+ const rejected=interfaceTranslationUnits('ta').find(row=>row.unit.namespace==='interface.seller-verification'&&row.unit.key==='rejected');
+ assert.deepEqual(rejected.unit.requiredRoles,['language','legal']);
+ assert.equal(rejected.englishSourceApprovalRequired,true);
+ const sources=['src/pages/seller/index.astro','src/pages/seller/onboarding.astro','mobile/src/NativeSellerOnboarding.tsx'];
+ for(const path of sources){
+  const source=readFileSync(new URL('../'+path,import.meta.url),'utf8');
+  assert.match(source,/sellerVerificationLabel\([^)]*verification(?:_status|Status)/);
+  assert.match(source,path.endsWith('.astro')?/\/seller\/review\?kind=seller&subject=/ : /renderReview/);
+  assert.doesNotMatch(source,/Verification rejected|verification_status\.replace/);
+ }
 });
