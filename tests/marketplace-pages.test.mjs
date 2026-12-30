@@ -1,5 +1,6 @@
 import test from 'node:test';
-import {languagePreference,readBrowserLanguage} from '../src/lib/i18n/language-preference.js';
+import * as preferences from '../src/lib/i18n/language-preference.js';
+import * as webLanguage from '../src/lib/i18n/web-language.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -24,6 +25,59 @@ class Element {
   addEventListener(name,callback){(this.listeners[name]??=[]).push(callback);}
   async emit(name,event={}){for(const callback of this.listeners[name]??[])await callback(event);}
 }
+// Run actual Astro order frontmatter and check its connection to the shared
+// header. Only the component/style imports are replaced; locale logic is real.
+async function orderDocument(source,url,cookie) {
+  const front=source.split('---')[1];
+  const imports=front.match(/^import .*;$/gm);
+  const modules=new Map();
+  for(const line of imports){
+    const specifier=line.match(/['"]([^'"]+)['"]/)[1];
+    modules.set(specifier,/\.(astro|css)$/.test(specifier)?{}:await import(new URL(specifier,new URL('../src/pages/orders.astro',import.meta.url)).href));
+  }
+  const body=front.replace(/^import .*;$/gm,'').replaceAll('import.meta.env','environment');
+  const code=ts.transpileModule(imports.join('\n')+'\nexport function run(Astro:any,environment:any){'+body+'\nreturn {language,initialCopy};}',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+  const exports={};
+  vm.runInNewContext(code,{exports,require:specifier=>{assert.ok(modules.has(specifier));return modules.get(specifier);}});
+  const response={headers:new Headers()};
+  const server=exports.run({request:new Request(url,{headers:cookie?{cookie}:{}}),response},{});
+  assert.match(source,/<html lang=\{language\}/);
+  assert.match(source,/<SiteHeader contentLanguage=\{language\} hindiAvailable\/>/);
+  assert.doesNotMatch(source,/id="orders-language"/);
+  assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+  assert.equal(response.headers.get('Vary'),'Cookie');
+  return server;
+}
+
+// Exercise the real shared header script and preference helpers, with a
+// browser cookie jar and local storage. A document reload is simulated by
+// mounting another request with the cookie written by that script.
+async function mountOrderHeader({cookie='',savedLanguage=null,content}) {
+  const source=fs.readFileSync(new URL('../src/components/SiteHeader.astro',import.meta.url),'utf8');
+  assert.match(source,/<select data-language-select data-content-language=\{contentLanguage\} data-hindi-available=/);
+  assert.match(source,/<span class="language-status" data-language-status/);
+  const select=new Element('select'),status=new Element('span');
+  select.dataset={contentLanguage:content,hindiAvailable:'yes'};
+  const choices=preferences.marketLanguageChoices();
+  select.options=[...choices.available.map(x=>({value:x.code,disabled:false})),...choices.pending.map(x=>({value:x.code,disabled:true}))];
+  select.ownerDocument={createElement:tag=>new Element(tag)};
+  select.add=option=>select.options.push(option);
+  const jar=new Map(cookie.split(';').map(x=>x.trim()).filter(Boolean).map(x=>{const i=x.indexOf('=');return [x.slice(0,i),x.slice(i+1)];}));
+  const values=new Map(savedLanguage===null?[]:[[preferences.LANGUAGE_PREFERENCE_KEY,savedLanguage]]);
+  const storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
+  const doc={get cookie(){return [...jar].map(([key,value])=>key+'='+value).join('; ');},set cookie(value){const pair=value.split(';')[0],i=pair.indexOf('=');jar.set(pair.slice(0,i),pair.slice(i+1));},querySelector:selector=>({'[data-language-select]':select,'[data-language-status]':status})[selector]??null};
+  let reloads=0;
+  const modules={
+    '../lib/supabase/browser':{},'../lib/auth/session-controller.js':{},
+    '../lib/i18n/language-preference.js':preferences,
+    '../lib/i18n/web-language.js':{...webLanguage,readWebLanguage:()=>webLanguage.readWebLanguage({doc,storage}),saveWebLanguage:tag=>webLanguage.saveWebLanguage(tag,{doc,storage,secure:false})},
+  };
+  const script=source.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const code=ts.transpileModule(script,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+  vm.runInNewContext(code,{require:specifier=>{assert.ok(Object.hasOwn(modules,specifier));return modules[specifier];},exports:{},document:doc,window:{location:{reload(){reloads++;}}}});
+  return {select,status,get cookie(){return doc.cookie;},get saved(){return storage.getItem(preferences.LANGUAGE_PREFERENCE_KEY);},get reloads(){return reloads;}};
+}
+
 async function mount(file,dependencies,query='',saved='[]',options={}) {
   const source=fs.readFileSync(new URL('../'+file,import.meta.url),'utf8');
   const elements=new Map();
@@ -32,7 +86,9 @@ async function mount(file,dependencies,query='',saved='[]',options={}) {
   }
   if(options.supportPilot&&elements.has('orders-content'))elements.get('orders-content').dataset={supportPilot:'true'};
   const events={};
-  const document={documentElement:{lang:'en'},hidden:false,getElementById:id=>elements.get(id),createElement:tag=>new Element(tag),addEventListener(name,callback){events[name]=callback;}};const url=new URL('http://localhost:4321/'+file.split('/').at(-1).replace('.astro','')+query);
+  const url=new URL('http://localhost:4321/'+file.split('/').at(-1).replace('.astro','')+query);
+  const server=file==='src/pages/orders.astro'?await orderDocument(source,url,options.cookie):null;
+  const document={documentElement:{lang:server?.language??'en'},hidden:false,getElementById:id=>elements.get(id),createElement:tag=>new Element(tag),addEventListener(name,callback){events[name]=callback;}};
   const location={href:url.href,origin:url.origin,pathname:url.pathname,search:url.search,hash:url.hash};
   const dispatched=[];let cartStorage=saved;const storage={getItem(){return cartStorage;},setItem(_key,value){cartStorage=value;}};
   const window={localStorage:storage,setTimeout,clearTimeout,dispatchEvent(event){dispatched.push(event);return true;},addEventListener(name,callback){events[name]=callback;}};
@@ -53,16 +109,28 @@ async function mount(file,dependencies,query='',saved='[]',options={}) {
   vm.runInNewContext(code,{require:specifier=>{assert.ok(modules.has(specifier),'Unresolved page script import: '+specifier);return modules.get(specifier);},exports:{},document,window,location,history:{replaceState(_state,_title,url){location.href=url.href;location.search=url.search;}},localStorage:storage,URL,URLSearchParams,AbortController,CustomEvent,Intl,Date,console,setTimeout,clearTimeout,fetch:options.fetch,crypto:options.crypto},{filename:file});
   const flush=async()=>{await new Promise(setImmediate);await new Promise(setImmediate);};
   await flush();
-  return {elements,document,events,flush,dispatched,storage};
+  return {elements,document,events,flush,dispatched,storage,server};
 }
-function orderDependencies(fetchImpl,savedLanguage='en'){return{createWebBuyerOrders:options=>createWebBuyerOrders({...options,getIdentity:async()=>({userId:id}),read:input=>requestBuyerOrders({...input,baseUrl:'http://localhost:4321',fetchImpl})}),workspaceCopy,orderStatusLabel,formatWorkspaceMoney,recordedPaymentCopy,languagePreference,readBrowserLanguage:()=>readBrowserLanguage({getItem:()=>savedLanguage})};}
-test('actual order-page script renders list, switches language without refetch and builds safe detail links',async()=>{
+function orderDependencies(fetchImpl){return{createWebBuyerOrders:options=>createWebBuyerOrders({...options,getIdentity:async()=>({userId:id}),read:input=>requestBuyerOrders({...input,baseUrl:'http://localhost:4321',fetchImpl})}),workspaceCopy,orderStatusLabel,formatWorkspaceMoney,recordedPaymentCopy};}
+test('actual order page uses shared language selector, persists its preference and reloads with safe detail links',async()=>{
   let calls=0;
-  const page=await mount('src/pages/orders.astro',orderDependencies(async()=>{calls++;return new Response(JSON.stringify({apiVersion:1,state:'available',orders:[order],nextCursor:null}));}));
+  const dependencies=orderDependencies(async()=>{calls++;return new Response(JSON.stringify({apiVersion:1,state:'available',orders:[order],nextCursor:null}));});
+  const page=await mount('src/pages/orders.astro',dependencies);
   assert.match(page.elements.get('orders-content').textContent,/125\.50/);
-  const link=page.elements.get('orders-content').children[0].children.at(-1);assert.equal(new URL(link.href,'http://localhost').pathname,'/orders');
-  page.elements.get('orders-language').value='hi';await page.elements.get('orders-language').emit('change');
-  assert.equal(page.document.documentElement.lang,'hi');assert.equal(page.elements.get('orders-title').textContent,'आपके ऑर्डर');assert.equal(calls,1);
+  const link=page.elements.get('orders-content').children[0].children.at(-1);
+  assert.equal(new URL(link.href,'http://localhost').pathname,'/orders');
+  assert.equal(page.document.documentElement.lang,'en');
+  const header=await mountOrderHeader({content:page.server.language});
+  assert.equal(header.select.value,'en');assert.equal(header.status.textContent,'');
+  assert.deepEqual(header.select.options.filter(x=>!x.disabled).map(x=>x.value),['en','hi']);
+  header.select.value='hi';await header.select.emit('change');
+  assert.equal(header.reloads,1);assert.equal(header.saved,'hi');assert.equal(webLanguage.readLanguageCookie(header.cookie),'hi');assert.equal(calls,1);
+  page.events.pagehide();assert.equal(page.elements.get('orders-content').textContent,'');
+  const next=await mount('src/pages/orders.astro',dependencies,'','[]',{cookie:header.cookie});
+  const nextHeader=await mountOrderHeader({content:next.server.language,cookie:header.cookie,savedLanguage:header.saved});
+  assert.equal(nextHeader.reloads,0);assert.equal(nextHeader.select.value,'hi');assert.equal(nextHeader.status.textContent,'');
+  assert.equal(next.document.documentElement.lang,'hi');assert.equal(next.server.initialCopy.orders,'आपके ऑर्डर');assert.equal(next.elements.get('orders-title').textContent,'आपके ऑर्डर');assert.equal(calls,2);
+  assert.equal(next.elements.get('orders-content').children[0].children.at(-1).href,link.href);
 });
 test('actual order detail renders untrusted titles and tracking as text only',async()=>{
   const detail={apiVersion:1,state:'available',order,items:[{id,listing_id:id,business_id:id,product_variant_id:null,title_snapshot:'<script>SYNTHETIC</script>',quantity:1,unit_price_minor:12550,currency_code:'INR'}],fulfilments:[{id,business_id:id,status:'shipped',carrier:'Synthetic carrier',tracking_reference:'javascript:synthetic',shipped_at:'2026-10-18T11:00:00Z',delivered_at:null}],truncated:true};
@@ -94,8 +162,13 @@ test('actual web buy-again link contains only the public listing and option and 
  const page=await mount('src/pages/orders.astro',orderDependencies(async()=>{calls++;return Response.json(detail);}), '?orderId='+id);
  const content=page.elements.get('orders-content'),walk=node=>[node,...node.children.flatMap(walk)],links=()=>walk(content).filter(n=>n.tagName==='A');
  assert.equal(links().length,1);assert.equal(links()[0].href,'/products/'+listing+'?buyAgain='+variant);assert.equal(links()[0].rel,'noreferrer');assert.equal(calls,1);
- page.elements.get('orders-language').value='hi';await page.elements.get('orders-language').emit('change');assert.equal(links()[0].textContent,'फिर से खरीदें');
- page.document.hidden=true;page.events.visibilitychange();assert.equal(links().length,0);
+ const header=await mountOrderHeader({content:page.server.language});
+ header.select.value='hi';await header.select.emit('change');assert.equal(header.reloads,1);
+ page.events.pagehide();assert.equal(links().length,0);
+ const hindi=await mount('src/pages/orders.astro',orderDependencies(async()=>{calls++;return Response.json(detail);}), '?orderId='+id,'[]',{cookie:header.cookie});
+ const hindiLinks=()=>walk(hindi.elements.get('orders-content')).filter(n=>n.tagName==='A');
+ assert.equal(hindiLinks().length,1);assert.equal(hindiLinks()[0].textContent,'फिर से खरीदें');assert.equal(hindiLinks()[0].href,'/products/'+listing+'?buyAgain='+variant);assert.equal(calls,2);
+ hindi.document.hidden=true;hindi.events.visibilitychange();assert.equal(hindiLinks().length,0);
  const pending=await mount('src/pages/orders.astro',orderDependencies(async()=>Response.json({...detail,order:{...order,order_status:'pending'}})), '?orderId='+id);
  assert.equal(walk(pending.elements.get('orders-content')).filter(n=>n.tagName==='A').length,0);
 });
@@ -191,14 +264,26 @@ test('actual checkout exposes sign-in state without raw server error disclosure'
   await page.elements.get('quote-refresh').emit('click');assert.equal(page.elements.get('quote-signin').hidden,false);assert.equal(page.elements.get('quote-refresh').disabled,false);assert.equal(page.elements.get('quote-status').textContent.includes('SYNTHETIC_PRIVATE'),false);
 });
 
- test('actual order page uses device preference and labels untranslated fallback while respecting explicit override',async()=>{
- const fetchImpl=async()=>Response.json({apiVersion:1,state:'available',orders:[order],nextCursor:null});
- const hindi=await mount('src/pages/orders.astro',orderDependencies(fetchImpl,'hi-IN'));
- assert.equal(hindi.document.documentElement.lang,'hi');
- const fallback=await mount('src/pages/orders.astro',orderDependencies(fetchImpl,'ja-JP'));
- assert.equal(fallback.document.documentElement.lang,'en');assert.equal(fallback.elements.get('orders-language-note').hidden,false);
- const override=await mount('src/pages/orders.astro',orderDependencies(fetchImpl,'hi-IN'),'?lang=en');
- assert.equal(override.document.documentElement.lang,'en');assert.equal(override.elements.get('orders-language-note').hidden,true);
+test('actual order SSR follows cookie, migrates legacy local preference and rejects unavailable languages',async()=>{
+ const dependencies=orderDependencies(async()=>Response.json({apiVersion:1,state:'available',orders:[order],nextCursor:null}));
+ const initial=await mount('src/pages/orders.astro',dependencies);
+ const legacy=await mountOrderHeader({content:initial.server.language,savedLanguage:'hi-IN'});
+ assert.equal(legacy.reloads,1);assert.equal(webLanguage.readLanguageCookie(legacy.cookie),'hi-in');
+ const hindi=await mount('src/pages/orders.astro',dependencies,'?lang=en','[]',{cookie:legacy.cookie});
+ assert.equal(hindi.document.documentElement.lang,'hi');assert.equal(hindi.elements.get('orders-title').textContent,'आपके ऑर्डर');
+ const persisted=await mountOrderHeader({content:hindi.server.language,cookie:legacy.cookie,savedLanguage:'en'});
+ assert.equal(persisted.reloads,0);assert.equal(persisted.select.value,'hi-in');assert.equal(persisted.status.textContent,'');
+ const foreignCookie=webLanguage.WEB_LANGUAGE_COOKIE+'=ja-JP';
+ const fallback=await mount('src/pages/orders.astro',dependencies,'?lang=hi','[]',{cookie:foreignCookie});
+ assert.equal(fallback.document.documentElement.lang,'en');
+ const header=await mountOrderHeader({content:fallback.server.language,cookie:foreignCookie,savedLanguage:'ja-JP'});
+ assert.equal(header.select.value,'en');assert.equal(header.status.textContent,'Saved language is not available in India yet. English is shown.');
+ assert.equal(header.select.options.some(x=>x.value==='ja-JP'),false);
+ for(const choice of ['ta','ja-JP']){
+   header.select.value=choice;await header.select.emit('change');
+   assert.equal(header.reloads,0);assert.equal(header.saved,'ja-JP');assert.equal(header.cookie,foreignCookie);
+ }
+ assert.equal(header.select.options.find(x=>x.value==='ta').disabled,true);
 });
 
 test('actual web return decision displays next steps, not another submit or private policy evidence',async()=>{
