@@ -6,6 +6,10 @@ on:
     paths:
       - '.github/workflows/prepare-test-fixture-drafts.yml'
       - 'scripts/prepare-test-fixture-drafts.mjs'
+      - 'scripts/provider-pilot-readiness.mjs'
+      - 'tests/provider-pilot-readiness.test.mjs'
+      - 'supabase/test-project/appointment-lifecycle.proposal.sql'
+      - 'supabase/test-project/development/provider-*.proposal.sql'
       - 'scripts/test-build-revision.mjs'
       - 'tests/prepare-test-fixture-drafts.test.mjs'
       - 'supabase/test-project/fixtures/marketplace-acceptance-20261228.json'
@@ -38,4 +42,4 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Draft preparation regression against offline snapshots
-        run: node --test tests/prepare-test-fixture-drafts.test.mjs
+        run: node --test tests/prepare-test-fixture-drafts.test.mjs tests/provider-pilot-readiness.test.mjs
