@@ -9,6 +9,10 @@ on:
       - 'scripts/provider-pilot-readiness.mjs'
       - 'tests/provider-pilot-readiness.test.mjs'
       - 'tests/provider-scoped-compatibility*'
+      - 'tests/provider-photo-storage-compatibility*'
+      - 'supabase/migrations/20261008210707_vetit_seller_security_hardening.sql'
+      - 'supabase/test-project/releases/vetit-test-20261021-r1/supabase/migrations/20261021133630_vetit_test_09_vetit_durable_moderation.sql'
+      - 'supabase/test-project/releases/vetit-test-20261021-r1/supabase/migrations/20261021133635_vetit_test_11_vetit_service_storage_boundaries.sql'
       - 'supabase/test-project/releases/vetit-test-20261021-r1/supabase/migrations/20261021133637_vetit_test_12_business_scoped_moderation.sql'
       - 'supabase/test-project/appointment-lifecycle.proposal.sql'
       - 'supabase/test-project/development/provider-*.proposal.sql'
@@ -44,7 +48,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Draft preparation regression against offline snapshots
-        run: node --test tests/prepare-test-fixture-drafts.test.mjs tests/provider-pilot-readiness.test.mjs tests/provider-scoped-compatibility.test.mjs
+        run: node --test tests/prepare-test-fixture-drafts.test.mjs tests/provider-pilot-readiness.test.mjs tests/provider-scoped-compatibility.test.mjs tests/provider-photo-storage-compatibility.test.mjs
 
       - name: Isolated scoped provider authorization rehearsal
         shell: bash
@@ -63,3 +67,6 @@ jobs:
           export VETIT_TEST_PSQL="$pg_bin/psql"
           "$pg_bin/psql" -X -w -v ON_ERROR_STOP=1 -d "$VETIT_SCOPED_PROVIDER_TEST_DATABASE_URL" -c 'create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;'
           node tests/provider-scoped-compatibility.postgres.mjs
+          "$pg_bin/createdb" -h 127.0.0.1 -p 53678 -U vetit_test vetit_disposable_provider_photos_ci
+          export VETIT_PROVIDER_PHOTO_STORAGE_TEST_DATABASE_URL="postgresql://vetit_test@127.0.0.1:53678/vetit_disposable_provider_photos_ci"
+          node tests/provider-photo-storage-compatibility.postgres.mjs

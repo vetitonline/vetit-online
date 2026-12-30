@@ -18,7 +18,7 @@ export const stages=Object.freeze([
   rpc('create_provider_service_draft_v1(uuid,text,text,uuid,uuid[],bigint,integer,uuid,text)')]),
  stage('provider-service-edit',proposal+'provider-service-edit-v1.proposal.sql','41c90353cf76ef400d73d42a1a46a35e67949afc187579417ac19891b265c6e4',['provider-service-draft'],[
   rpc('read_provider_service_drafts_v1(uuid)'),rpc('edit_provider_service_draft_v1(uuid,uuid,text,text,text,uuid,uuid[],bigint,integer,uuid,text)')]),
- stage('provider-service-photos',proposal+'provider-service-photos-v1.proposal.sql','90991ac7efc8fc65290c496602ae91cd5c1d1784204ab765678d7091b522830f',['provider-service-edit'],[
+ stage('provider-service-photos',proposal+'provider-service-photos-scoped-v2.proposal.sql','d0dc131f45636ef527d8423b17c479f3a807393bc89fde917156dc679242e3cf',['provider-service-edit'],[
   rpc('read_provider_service_photos_v1(uuid,uuid)'),rpc('reserve_provider_service_photo_v1(uuid,uuid,text,uuid,text)'),rpc('can_upload_provider_service_photo_v1(text)',auth,true)]),
  stage('provider-service-review',proposal+'provider-service-review-scoped-v2.proposal.sql','f52dad3d4304ef0069d9f0b941838e3f12105cb59222b8f180f8d4a9852d0f05',['provider-service-photos'],[
   rpc('read_provider_service_reviews_v1(uuid)'),rpc('change_provider_service_review_v1(uuid,uuid,text,text)')]),

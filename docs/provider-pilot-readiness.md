@@ -42,7 +42,7 @@ the provider-activation evidence attestation is service-role only.
 | Appointment lifecycle | Preserve any installed lifecycle; reconcile exact bodies, permissions and migration history. Do not replay matching functions. |
 | Provider setup | Seller onboarding and ownership, moderation, existing provider/location schema and RLS. |
 | Private service drafts and edits | Setup, approved taxonomy, owner-scoped private records and revision controls. |
-| Photos | Private Storage, managed policy delegation, exact provider ownership and image reservation/upload. |
+| Photos | Use scoped-v2 photo proposal, exact private reservation, immutable client service bytes, managed Storage policy delegation and seller-product continuity. |
 | Service review | Use the scoped-v2 proposal, existing durable moderation, exact replacement of nonservice opening and audited service correction gate. |
 | Provider activation | Use scoped-v2, per-business independent reviewer and publication authority, credential/location/profile evidence. A receipt is not a credential-verification provider. |
 | Availability | Provider activation and lifecycle; controlled appointment creation and safeguarded legacy behavior. |
@@ -117,3 +117,39 @@ A fresh Test database and object backup/isolated restore, complete composed
 release rehearsal, reviewed atomic migration packaging, real provider evidence
 and separate authorization remain necessary. No hosted mutation or deployment
 was performed.
+
+## Scoped service-photo Storage compatibility — 30 December 2026
+
+The hosted Test catalog inspection confirmed that the currently installed
+permissive service-image DELETE policy and restrictive DELETE boundary still
+allow the legacy service-write predicate, which admits owners and catalogue
+managers for draft or rejected service listings. The previous provider-photo
+proposal narrowed the restrictive INSERT boundary but did not change that
+DELETE path. Client-side cancellation was absent, but that alone cannot
+protect the uploaded bytes. The current listing-image UPDATE restriction
+already prevents overwriting listing objects, and public listing metadata
+write policies are product-only.
+
+The new unapproved `provider-service-photos-scoped-v2.proposal.sql` preserves
+the original photo reservation/retry, read projection and API signatures.
+It binds the seven existing Test write policies (role, command, permissive or
+restrictive mode and exact expression digest under a fixed search path) before
+any DDL, rejects unexpected policy drift, changes both service INSERT layers to
+the existing sole-owner visible private-reservation predicate, and removes
+client service DELETE authorization at both policy layers. The frozen
+product and other-bucket predicates are preserved exactly. Product deletion,
+service/public read rules, overwrite denial and role grants are unchanged.
+An approved staff retention/removal or image-correction operation needs separate
+review; client service deletion is intentionally not reintroduced. Keep v1
+unchanged for historical disposable tests; use the new pinned v2 candidate
+for the current Test release review.
+
+Four new source-contract tests and seven readiness tests passed locally.
+The fixture workflow additionally exercises the real PostgreSQL Storage RLS
+layers in a second empty loopback database using actual predecessor policies,
+the upload predicate and synthetic reservations. It checks drift refusal,
+owner-only upload, hidden/rejected/current-review/foreign/unreserved denial,
+no client service byte deletion or replacement, and ordinary product and
+unrelated-bucket continuity. This does not test the managed Storage HTTP
+service, actual images, live role sessions or full composed hosted release.
+No hosted DDL, data, object, feature flag or deployment was changed.
