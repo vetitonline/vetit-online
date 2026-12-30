@@ -160,7 +160,7 @@ const offerId=await sql(`select id from vetit_appointments.offers where entry_id
 const free=scheduled.slots.filter(s=>s.status==='available');
 const booked=await command(customer,{action:'book',slotId:free[0].slotId,expectedPriceMinor:31000,expectedCurrencyCode:'INR'});
 assert.ok(booked.bookingId);
-await assert.rejects(command(waiter,{action:'book',slotId:free[0].slotId}),/unavailable|not available|already booked/i);
+await assert.rejects(command(waiter,{action:'book',slotId:free[0].slotId}),/unavailable|not available|no longer available|already booked/i);
 assert.equal(await sql(`select count(*) from public.bookings where appointment_slot_id='${free[0].slotId}';`),'1');
 const availability=()=>json(asOwner(`select public.appointment_provider_availability('${business}');`));
 assert.equal((await availability()).services.find(s=>s.id===listing).canSchedule,true);
