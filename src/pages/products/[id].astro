@@ -1,4 +1,6 @@
 ---
+import {legalPreviewEnabled} from '../../lib/legal/policy-preview.js';
+const legalPreview=legalPreviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_LEGAL_PREVIEW);
 import '../../../styles.css';
 import { formatProductPrice } from '../../lib/marketplace/featured-products';
 import {readPublicCatalog} from '../../lib/marketplace/catalog-reader';
@@ -41,6 +43,7 @@ if(!product)Astro.response.status=result.state==='error'||result.state==='unconf
           <span class="section-label dark-label"><span></span>{product.category}</span>
           {product.brand && <p class="product-brand">{product.brand}</p>}
           <h1>{product.title}</h1>
+  {legalPreview&&<p class="legal-draft-links"><a href="/legal/delivery">Delivery policy — draft</a> · <a href="/legal/returns-refunds">Returns and refunds — draft</a></p>}
           {reviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_VERIFIED_REVIEWS)&&<a class="button button-secondary small-button" href={publicReviewHref("product",product.id)}>Verified customer reviews</a>}
           {favouritesEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_FAVOURITES)&&<a class="button button-secondary small-button" href={favouriteTargetHref("product",product.id)}>♡ Favourite product</a>}
           <p class="product-detail-seller">Sold by {product.sellerName}</p>

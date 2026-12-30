@@ -1,4 +1,6 @@
 ---
+import {legalPreviewEnabled} from '../../lib/legal/policy-preview.js';
+const legalPreview=legalPreviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_LEGAL_PREVIEW);
 import '../../../styles.css';
 import SiteHeader from '../../components/SiteHeader.astro';
 import {webInterfaceLocale} from '../../lib/i18n/web-language.js';
@@ -49,4 +51,5 @@ try {
     </form>
     <p class="seller-security-note">{t('Creating a profile does not verify your business or publish any listing. Vetit administrators manage verification and marketplace moderation.','प्रोफ़ाइल बनाने से व्यवसाय सत्यापित नहीं होता और न ही कोई लिस्टिंग प्रकाशित होती है। वेटिट प्रशासक सत्यापन और मार्केटप्लेस समीक्षा करते हैं।')}</p>
   </section>}
-</main></div></body></html>
+{legalPreview&&<p class="legal-draft-links"><a href="/legal/seller-terms">{t("Seller agreement — English draft","विक्रेता समझौता — अंग्रेज़ी प्रारूप")}</a></p>}
+  </main></div></body></html>

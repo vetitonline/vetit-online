@@ -1,4 +1,6 @@
 ---
+import {legalPreviewEnabled} from '../lib/legal/policy-preview.js';
+const legalPreview=legalPreviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_LEGAL_PREVIEW);
 import '../../styles.css';
 import CheckoutHoldReview from '../components/CheckoutHoldReview.astro';
 import {allowTestCheckoutHold} from '../lib/commerce/checkout-hold.js';
@@ -18,6 +20,7 @@ import SiteHeader from '../components/SiteHeader.astro';
 <button id="quote-payment" class="button button-primary" type="button" disabled>Order and payment unavailable</button>
 {holdEnabled&&<CheckoutHoldReview/>}
 <CheckoutDeliveryReview/>
+  {legalPreview&&<p class="legal-draft-links"><a href="/legal/terms">Marketplace terms — draft</a> · <a href="/legal/delivery">Delivery policy — draft</a> · <a href="/legal/returns-refunds">Returns and refunds — draft</a></p>}
 <p>Delivery, tax and final total: not calculated. Any quoted subtotal is informational and can change.</p>
 </main></div>
 <script>

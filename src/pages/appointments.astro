@@ -1,4 +1,6 @@
 ---
+import {legalPreviewEnabled} from '../lib/legal/policy-preview.js';
+const legalPreview=legalPreviewEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_LEGAL_PREVIEW);
 import '../../styles.css';
 import SiteHeader from '../components/SiteHeader.astro';
 import {reviewEnabled} from '../lib/buyer/verified-reviews.js';
@@ -7,7 +9,8 @@ const returnPath = Astro.url.pathname + Astro.url.search;
 ---
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Appointments | Vetit Online</title></head>
 <body><div class="page-shell"><SiteHeader /><main class="appointment-workspace">
-  <h1>Your appointments</h1><p>Manage bookings and waiting-list offers with your signed-in Vetit account.</p>
+  <h1>Your appointments</h1>
+  {legalPreview&&<p class="legal-draft-links"><a href="/legal/appointments">Appointment cancellation policy — draft</a> · <a href="/legal/animal-care">Animal care disclaimer — draft</a></p>}<p>Manage bookings and waiting-list offers with your signed-in Vetit account.</p>
   <p id="appointment-status" role="status" aria-live="polite">Loading appointment management…</p>
   <p><a id="appointment-signin" href={`/login?next=${encodeURIComponent(returnPath)}`}>Sign in</a> · <a href="/services">Find services</a></p>
   <button id="appointment-refresh" type="button">Refresh</button>
