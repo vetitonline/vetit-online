@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {createCheckoutReviewerTemplate} from './export-checkout-language-review.mjs';
 import {normalizeGlobalLanguageTag} from '../src/lib/i18n/global-locales.js';
 import {INDIAN_LANGUAGE_CODES} from '../src/lib/i18n/locales.js';
-import {LEGAL_PREVIEW_REVISION,legalPreviewDocuments} from '../src/lib/legal/policy-preview.js';
+import {englishLegalSourceReviewPacket} from './legal-source-review.mjs';
 
 const hash=value=>createHash('sha256').update(value,'utf8').digest('hex');
 const roles=Object.freeze({
@@ -127,11 +127,12 @@ export function translationReviewInventory(){
   const drafts=rows.filter(row=>row.draft!==null).length;
   return {language,total:rows.length,drafts,missing:rows.length-drafts};
  });
- const legalSources=legalPreviewDocuments.map(document=>{
-  const risk=['animal-care','provider-terms'].includes(document.id)?'legal_veterinary':'legal';
-  return {id:document.id,revision:LEGAL_PREVIEW_REVISION,sourceSha256:hash(JSON.stringify([LEGAL_PREVIEW_REVISION,document.id,document.title,document.paragraphs,document.review])),
-   requiredRoles:requiredTranslationReviewRoles(risk),status:'english_source_requires_approval',translationReady:false};
- });
+ const legalSources=englishLegalSourceReviewPacket().documents.map(document=>({
+  id:document.id,revision:document.sourceRevision,sourceSha256:document.sourceSha256,sourceReviewFingerprint:document.reviewFingerprint,
+  requiredRoles:['language',...document.specialistRoles],decisionIds:document.decisionIds,
+  sourceEvidenceChecks:document.evidence.length,sourceMarkersPresent:document.evidence.filter(row=>row.status==='repository_marker_present_not_live_verified').length,
+  status:document.status,translationReady:false
+ }));
  return {market:'IN',checkout,legalSources,customerActivation:false,status:'offline_inventory_not_release_approval'};
 }
 function loadLocalJson(path){

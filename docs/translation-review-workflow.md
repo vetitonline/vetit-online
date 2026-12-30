@@ -89,3 +89,11 @@ prove structural and cryptographic checks only, not real specialist approval.
 The operator must authenticate the private trust registry and separately
 approve a full market release. Even a fully reusable checkout plan explicitly
 reports customerActivation false.
+
+The [English legal source review packet](english-legal-source-review.md)
+now supplies a shared source and technical evidence fingerprint for each
+draft, plus deduplicated decision references and explicit source-marker
+coverage. The translation inventory returns these identifiers without the
+draft paragraphs. It continues to block every legal draft pending final
+English wording and qualified source approval; static source presence is
+not hosted acceptance or professional approval.
