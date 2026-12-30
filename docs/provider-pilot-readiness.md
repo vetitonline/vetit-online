@@ -185,3 +185,24 @@ preserved held/booked slots, price, hold and notification consistency, and
 refusal of body/security/grant drift. This is not full composed release,
 real mobile or hosted booking acceptance. No hosted writes, activation,
 deployment, or real notifications are authorized.
+
+## Composed provider release rehearsal — 30 December 2026
+
+The original provider setup acceptance test remains a historical v1
+rehearsal. A new isolated CI database exercises the current pinned
+provider candidates together, rather than silently swapping v1 sources.
+It checks the four frozen foundation payloads, all fourteen release
+payload hashes and order, the exact reviewed anonymous membership-policy
+dependency, and the readiness checker's current provider source digests.
+Seven provider stages are applied; the separate setup-corrections proposal
+remains deliberately outside this release path. Synthetic Auth/Storage
+schemas and explicitly scoped reviewer fixtures model the API roles.
+The flow covers actual private provider setup and seller verification,
+photo upload/immutability, activation evidence and scoped approval,
+audited service correction/edit/resubmission, INR service publication,
+batch scheduling, waitlist offer, direct booking, public availability,
+and suspension with old booking cancellation and offer decline.
+It does not verify the full hosted database's later migrations, backups,
+managed Auth/Storage, verified external evidence, payments, mobile device
+layout or real notification delivery. No hosted SQL, approvals, or
+deployment is authorized by this workflow.

@@ -11,6 +11,15 @@ on:
       - 'tests/provider-scoped-compatibility*'
       - 'tests/provider-photo-storage-compatibility*'
       - 'tests/provider-availability-compatibility*'
+      - 'tests/provider-composed-release.postgres.mjs'
+      - 'tests/synthetic-supabase-schema.mjs'
+      - 'tests/appointment-postgres-runner.mjs'
+      - 'supabase/test-project/releases/vetit-test-20261021-r1/release-manifest.json'
+      - 'supabase/test-project/releases/vetit-test-20261021-r1/supabase/migrations/*.sql'
+      - 'supabase/test-project/20261009000000_vetit_marketplace_baseline.sql'
+      - 'supabase/test-project/20261009010000_business_private_fields.sql'
+      - 'supabase/migrations/20261008092024_vetit_seller_backend_foundation.sql'
+      - 'supabase/test-project/development/20261205104935_test_catalogue_anon_membership_policy_dependencies.sql'
       - 'supabase/migrations/20261008210707_vetit_seller_security_hardening.sql'
       - 'supabase/test-project/releases/vetit-test-20261021-r1/supabase/migrations/20261021133630_vetit_test_09_vetit_durable_moderation.sql'
       - 'supabase/test-project/releases/vetit-test-20261021-r1/supabase/migrations/20261021133635_vetit_test_11_vetit_service_storage_boundaries.sql'
@@ -74,3 +83,6 @@ jobs:
           "$pg_bin/createdb" -h 127.0.0.1 -p 53678 -U vetit_test vetit_disposable_provider_availability_ci
           export VETIT_PROVIDER_AVAILABILITY_TEST_DATABASE_URL="postgresql://vetit_test@127.0.0.1:53678/vetit_disposable_provider_availability_ci"
           node tests/provider-availability-compatibility.postgres.mjs
+          "$pg_bin/createdb" -h 127.0.0.1 -p 53678 -U vetit_test vetit_disposable_provider_composed_ci
+          export VETIT_PROVIDER_COMPOSED_TEST_DATABASE_URL="postgresql://vetit_test@127.0.0.1:53678/vetit_disposable_provider_composed_ci"
+          node tests/provider-composed-release.postgres.mjs
