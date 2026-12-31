@@ -6,8 +6,14 @@ on:
     paths:
       - '.github/workflows/provider-release-review.yml'
       - 'scripts/provider-release-review.mjs'
+      - 'scripts/provider-hosted-preflight.mjs'
+      - 'scripts/fourteen-step-executor.mjs'
+      - 'scripts/draft-test-release-executor.mjs'
+      - 'scripts/onboarding-atomic-plan.mjs'
+      - 'scripts/test-workflow-checkpoint.mjs'
       - 'scripts/provider-pilot-readiness.mjs'
       - 'tests/provider-release-review.test.mjs'
+      - 'tests/provider-hosted-preflight.test.mjs'
       - 'supabase/test-project/releases/provider-pilot-baseline-20261230.json'
       - 'supabase/test-project/development/provider-*.proposal.sql'
       - 'supabase/test-project/appointment-lifecycle.proposal.sql'
@@ -28,4 +34,4 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Provider predecessor and review-only plan regression
-        run: node --test tests/provider-release-review.test.mjs
+        run: node --test tests/provider-release-review.test.mjs tests/provider-hosted-preflight.test.mjs
