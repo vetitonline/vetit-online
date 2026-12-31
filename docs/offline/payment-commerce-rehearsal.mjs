@@ -344,6 +344,7 @@ async function run(){
   };
   const automaticReturns=createTestProductReturn({...cfg,readLockedRestockPolicy:async()=>null,readLockedAutomationEvidence});
   const capacityReturns=createTestProductReturn({...cfg,readLockedRestockPolicy:async()=>null,readLockedAutomationEvidence,capacityMode:'synthetic-rehearsal'});
+  const corroboratedPreview=createTestProductReturn({...cfg,readLockedRestockPolicy:async()=>null,readLockedAutomationEvidence,automationEvidenceMode:'corroborated-preview-rehearsal'});
   const capacityOther=await seed('ReturnCapacityOther','capture',null,'ordinary'),capacityOrder=await order.confirm(capacityOther.providerOrderId);
   assert.equal(capacityOrder.state,'confirmed_test_order');
   await q("update public.fulfilments set status='delivered',carrier='Synthetic carrier',tracking_reference='SYNTHETIC',shipped_at=now(),delivered_at=now() where order_id=$1",[capacityOrder.orderId]);
@@ -352,6 +353,11 @@ async function run(){
   const counts=()=>row("select (select count(*)::int from vetit_payments.return_requests) returns,(select count(*)::int from vetit_payments.refund_requests) refunds,(select count(*)::int from public.inventory_movements) moves");
   const countsBefore=await counts();
   assert.equal((await automaticReturns.previewAutomatic(key)).policyRevision,b.policy.policyRevision);
+  // The historical synthetic inspection is not a mapped staff receipt. The
+  // corroborated mode must not silently fall back to it or hold money/capacity.
+  assert.equal((await corroboratedPreview.previewAutomatic(key)).reason,'inspection_review_required');
+  assert.equal((await corroboratedPreview.holdRoutineCapacity(key)).reason,'routine_capacity_disabled');
+  assert.deepEqual(await counts(),countsBefore);
   const mixedBatch=await automaticReturns.previewAutomaticBatch({requests:[key,{...key,providerOrderId:'order_UnknownBatch',requestId:randomUUID()}]});
   assert.deepEqual(mixedBatch.summary,{routineCandidates:1,manualReview:1,unavailable:0});
   assert.equal(mixedBatch.rows[0].policyRevision,b.policy.policyRevision);

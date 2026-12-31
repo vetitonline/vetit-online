@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {readPurchasedReturnPolicy} from './return-policy-acceptance.server.js';
 import {planRoutineReturnRefund} from './return-automation.server.js';
 import {previewRoutineReturnBatch} from './return-batch-review.server.js';
+import {mapCorroboratedReturnInspection} from './verified-return-evidence.server.js';
 const order=v=>typeof v==='string'&&/^order_[A-Za-z0-9]{1,96}$/.test(v);
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const positive=v=>Number.isSafeInteger(v)&&v>0;
@@ -17,9 +18,11 @@ export function routineReturnMarketDay(ms){
  const d=new Date(ms+19800000);if(!Number.isFinite(d.getTime()))fail();
  const day=d.toISOString().slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(day))fail();return day;
 }
-export function createTestProductReturn({pool,enabled=false,databaseMode,environment,accountId,readLockedRestockPolicy,readLockedAutomationEvidence,capacityMode}={}){
+export function createTestProductReturn({pool,enabled=false,databaseMode,environment,accountId,readLockedRestockPolicy,readLockedAutomationEvidence,capacityMode,automationEvidenceMode='synthetic-rehearsal'}={}){
  if(enabled!==true||databaseMode!=='disposable-test'||environment!=='test'||typeof accountId!=='string'||
     !/^acc_[A-Za-z0-9]{1,96}$/.test(accountId)||typeof pool?.connect!=='function'||typeof readLockedRestockPolicy!=='function')fail();
+ if(!['synthetic-rehearsal','corroborated-preview-rehearsal'].includes(automationEvidenceMode)||
+    (automationEvidenceMode==='corroborated-preview-rehearsal'&&capacityMode!==undefined))fail();
  const params=['razorpay','test',accountId];
  async function tx(work){
   const client=await pool.connect();let committed=false;
@@ -103,7 +106,11 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
    const remainingMinor=Number(s.c.amount_minor)-reserved;
    if(!Number.isSafeInteger(reserved)||!Number.isSafeInteger(remainingMinor))return review('refund_budget_unavailable');
    const evaluatedAt=await now(client);
-   const result=planRoutineReturnRefund({line,claim:e.claim,policy,currentReview:e.currentReview,inspection:e.inspection,risk:e.risk,
+   // Opt-in mapping is preview-only and never falls back to a synthetic inspection.
+   const inspection=automationEvidenceMode==='corroborated-preview-rehearsal'?
+    mapCorroboratedReturnInspection({line,claim:e.claim,policy,evidence:e.corroboration,binding:e.inspectionBinding,
+     risk:e.risk,providerOrderId:x.providerOrderId,accountId,nowMs:evaluatedAt}):e.inspection;
+   const result=planRoutineReturnRefund({line,claim:e.claim,policy,currentReview:e.currentReview,inspection,risk:e.risk,
     payment:{scopeVerified:true,currencyCode:'INR',merchandiseOnlyVerified:e.merchandiseOnlyVerified===true,remainingMinor,remainingDeliveredQuantity},nowMs:evaluatedAt});
    return result.state==='routine_candidate'?{result,riskValidUntilMs:e.risk.validUntilMs}:result;
  }
@@ -161,6 +168,7 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
  // Approved item quantity and refundable merchandise amount come from an
  // authorized upstream staff decision. Shipping/tax/fee adjustments need review.
  async function approve(x){
+  if(automationEvidenceMode==='corroborated-preview-rehearsal')fail();
   if(!validKey(x)||!uuid(x.actorId)||!positive(x.quantity)||x.quantity>99||!positive(x.refundMinor))fail();
   return tx(async client=>{
    const s=await read(client,x.providerOrderId,x.orderItemId);if(!s)return review('delivered_item_unavailable');
@@ -184,6 +192,7 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
  // Inspection is an explicit trusted human receipt; condition is not inferred.
  // Only a locked, approved policy for sealed, nonregulated goods allows restock.
  async function inspect(x){
+  if(automationEvidenceMode==='corroborated-preview-rehearsal')fail();
   if(!validKey(x)||!uuid(x.actorId)||!uuid(x.inspectionId)||!positive(x.receivedQuantity)||
      !['restock','no_restock'].includes(x.disposition)||!token(x.policyRevision))fail();
   return tx(async client=>{
@@ -205,6 +214,7 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
   });
  }
  async function complete(x){
+  if(automationEvidenceMode==='corroborated-preview-rehearsal')fail();
   if(!validKey(x))fail();
   return tx(async client=>{
    const s=await read(client,x.providerOrderId,x.orderItemId);if(!s)return review('delivered_item_unavailable');
