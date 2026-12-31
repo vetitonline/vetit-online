@@ -214,3 +214,14 @@ test('bulk stock gateway admits only authenticated queryless POST',()=>{
  const path='/api/seller/stock-batch';
  assert.equal(status(path,'POST',bearer),undefined);assert.equal(status(path,'POST',{}),401);assert.equal(status(path+'?businessId='+id,'POST',bearer),400);assert.equal(status(path,'GET',bearer),404);
 });
+
+test('customer return history is native bearer-only, read-only and cursor-bound',()=>{
+ const path='/api/buyer/return-history',cursor='?'+new URLSearchParams({beforeAt:'2026-12-31T01:02:03.123456Z',beforeId:id});
+ for(const url of [path,path+cursor]){
+  assert.equal(check(url,'GET',bearer),undefined);
+  assert.equal(status(url,'GET',{}),401);
+  assert.equal(status(url,'GET',{cookie:'synthetic=1'}),401);
+  assert.equal(status(url,'POST',bearer),404);
+ }
+ for(const query of ['?beforeId='+id,'?accountId='+id,'?beforeAt=2026-12-31T01:02:03Z&beforeId='+id])assert.equal(status(path+query,'GET',bearer),400);
+});

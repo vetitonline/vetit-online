@@ -812,6 +812,20 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     assert.deepEqual(await workload(owner,{...administrator,is_anonymous:true}),{state:'restricted'});
     for(const role of ['anon','service_role'])await assert.rejects(()=>sql(`set role ${role};select public.vetit_return_intake_workload()`),/permission denied/);
     assert.doesNotMatch(JSON.stringify(beforeWorkload),/requestId|orderId|customer_profile_id|PRIVATE_RETURN_ADDRESS/);
+    await sql(await readFile(new URL('../supabase/test-project/customer-return-history.proposal.sql',import.meta.url),'utf8'));
+    const history=(actor,claims={},at=null,id=null)=>rpc(actor,'vetit_my_return_history',`${at?"'"+at+"'":'null'},${id?"'"+id+"'":'null'}`,claims);
+    const aliceHistory=await history(alice);
+    assert.equal(aliceHistory.accountId,alice);assert.equal(aliceHistory.more,false);
+    assert.deepEqual(new Set(aliceHistory.rows.map(r=>r.requestId)),new Set([first.requestId,third.requestId]));
+    assert.equal(aliceHistory.rows.find(r=>r.requestId===first.requestId).inspection.quantityReceived,first.quantity);
+    assert.deepEqual((await history(bob)).rows.map(r=>r.requestId),[second.requestId]);
+    assert.deepEqual((await history(owner,administrator)).rows,[]);
+    assert.deepEqual((await history(alice,administrator)),aliceHistory);
+    assert.deepEqual(await history(alice,{is_anonymous:true}),{state:'restricted'});
+    assert.deepEqual(await history(alice,{},aliceHistory.rows[0].requestedAt),{state:'invalid_request'});
+    assert.doesNotMatch(JSON.stringify(aliceHistory),/instructionReference|inspectionReference|decisionPolicyReference|inspectionDisposition|customer_profile_id|reviewer_profile_id|PRIVATE_RETURN_ADDRESS/);
+    for(const role of ['anon','service_role'])await assert.rejects(()=>sql(`set role ${role};select public.vetit_my_return_history(null,null)`),/permission denied/);
+
 
     assert.equal((await read(alice)).rows[0].request.currentCategorySlug,undefined);
     assert.equal((await queue(alice)).state,'restricted');
@@ -858,6 +872,15 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
       assert.equal(fullWorkload.stages.find(r=>r.stage==='awaiting_review').oldestRequestedAt,'2026-12-27T10:00:00.000000Z');
       assert.equal((await workload(alice)).stages.reduce((n,r)=>n+r.ownCount,0),31);
       assert.equal(fullWorkload.stages.find(r=>r.stage==='awaiting_review').count,initialStage.rows.length+secondStage.rows.length);
+      const firstHistory=await history(alice);assert.equal(firstHistory.more,true);assert.equal(firstHistory.rows.length,20);
+      const cursor=firstHistory.rows.at(-1),nextHistory=await history(alice,{},cursor.requestedAt,cursor.requestId);
+      assert.equal(nextHistory.more,false);assert.equal(nextHistory.rows.length,11);
+      const combined=[...firstHistory.rows,...nextHistory.rows];
+      assert.equal(new Set(combined.map(r=>r.requestId)).size,31);
+      assert.equal(combined.filter(r=>r.orderId===queueOrder).length,29);
+      assert.ok(combined.every((r,i)=>i===0||combined[i-1].requestedAt+'|'+combined[i-1].requestId>r.requestedAt+'|'+r.requestId));
+      assert.deepEqual((await history(owner,administrator)).rows,[]);
+
 
       assert.equal(await sql(`select count(*) from public.payments where order_id='${queueOrder}'`),'0');
     } finally {
@@ -870,6 +893,7 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
         commit;`);
     }
     assert.deepEqual(await workload(owner),beforeWorkload);
+    assert.deepEqual(await history(alice),aliceHistory);
   });
   if(fullMarketplace) await t.test('exact variant return policy candidates: independent review, stale catalogue, safe scope and immutable history',async()=>{
     await sql(await readFile(new URL('../supabase/test-project/product-return-policies.proposal.sql',import.meta.url),'utf8'));

@@ -7,6 +7,7 @@ import {parseSupportHistoryQuery} from '../support/history.js';
 import {reviewQuery,publicReviewQuery} from '../buyer/verified-reviews.js';
 import {favouriteQuery} from '../buyer/favourites.js';
 import {returnQuery} from '../buyer/return-intake.js';
+import {returnHistoryQuery} from '../buyer/return-history.js';
 import {communityQuery} from '../community/community.js';
 import {providerSetupCorrectionQuery} from '../seller/provider-setup-corrections.js';
 import {normalizeDirectoryContactQuery} from '../services/directory-public.js';
@@ -28,6 +29,7 @@ const signedMethods = new Map<string,readonly string[]>([
   ['/api/account/support-notifications',['GET','POST']],
   ['/api/buyer/order-cancellation',['GET','POST']],
   ['/api/buyer/item-return',['GET','POST']],
+  ['/api/buyer/return-history',['GET']],
   ['/api/buyer/favourites',['GET','POST']],
   ['/api/buyer/reviews',['GET','POST']],
   ['/api/buyer/addresses',['GET','POST','PATCH']],
@@ -98,6 +100,7 @@ export function nativeTestApiRejection(request: Request): Response | undefined {
   if(path==='/api/account/deletion-request'&&url.searchParams.size!==0)return reject(400,'Invalid privacy request');
   if(path==='/api/buyer/reviews'){try{if(method==='GET'){if(reviewQuery(url.searchParams).view==='admin')return reject(404,'Not found');}else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid review request');}}
   if(path==='/api/buyer/favourites'){try{if(method==='GET')favouriteQuery(url.searchParams);else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid favourites request');}}
+  if(path==='/api/buyer/return-history'){try{returnHistoryQuery(url.searchParams);}catch{return reject(400,'Invalid return history request');}}
   if(path==='/api/buyer/item-return'){try{if(method==='GET')returnQuery(url.searchParams);else if(url.searchParams.size)throw Error();}catch{return reject(400,'Invalid return request');}}
   if(path==='/api/buyer/order-cancellation'){
     const id=url.searchParams.get('orderId');

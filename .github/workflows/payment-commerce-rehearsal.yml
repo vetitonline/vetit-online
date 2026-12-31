@@ -102,6 +102,11 @@ on:
       - 'tests/return-policy-screening.test.mjs'
       - 'src/lib/buyer/return-intake.*'
       - 'src/lib/buyer/return-workload.*'
+      - 'src/lib/buyer/return-history.*'
+      - 'src/pages/api/buyer/return-history.ts'
+      - 'src/pages/orders/returns.astro'
+      - 'supabase/test-project/customer-return-history.proposal.sql'
+      - 'tests/return-history.test.mjs'
       - 'supabase/test-project/customer-return-workload.proposal.sql'
       - 'tests/return-workload.test.mjs'
       - 'src/pages/api/buyer/item-return.ts'
@@ -490,7 +495,7 @@ jobs:
       - name: Web order and checkout page script regression
         run: node --test tests/marketplace-pages.test.mjs
       - name: Item return intake web, API and native component contracts
-        run: node --test tests/return-workload.test.mjs tests/return-batch-review.test.mjs tests/customer-return-intake.test.mjs tests/return-policy-screening.test.mjs tests/product-return-policy.test.mjs tests/return-policy-acceptance.test.mjs tests/return-policy-release.test.mjs tests/payable-policy-api.test.mjs tests/payable-policy-client.test.mjs tests/payable-policy-panel.test.mjs tests/payable-checkout-router.test.mjs tests/payable-checkout-host.test.mjs tests/guarded-checkout-flow.test.mjs tests/guarded-checkout-context.test.mjs tests/checkout-attempt-status.test.mjs tests/checkout-status-panel.test.mjs tests/checkout-language-review.test.mjs
+        run: node --test tests/return-history.test.mjs tests/return-workload.test.mjs tests/return-batch-review.test.mjs tests/customer-return-intake.test.mjs tests/return-policy-screening.test.mjs tests/product-return-policy.test.mjs tests/return-policy-acceptance.test.mjs tests/return-policy-release.test.mjs tests/payable-policy-api.test.mjs tests/payable-policy-client.test.mjs tests/payable-policy-panel.test.mjs tests/payable-checkout-router.test.mjs tests/payable-checkout-host.test.mjs tests/guarded-checkout-flow.test.mjs tests/guarded-checkout-context.test.mjs tests/checkout-attempt-status.test.mjs tests/checkout-status-panel.test.mjs tests/checkout-language-review.test.mjs
       - name: Seller stock health and reviewed threshold contracts
         run: node --test tests/seller-stock-health.test.mjs tests/seller-bulk-stock.test.mjs
       - name: Private care reminder contracts and native components

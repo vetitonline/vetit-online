@@ -1,0 +1,12 @@
+import type {ReturnReceipt} from './return-intake.js';
+export type ReturnHistoryCursor={p_before_at:string|null;p_before_id:string|null};
+export type ReturnHistoryPage={state:'available';accountId:string;rows:ReturnReceipt[];more:boolean};
+export function returnHistoryEnabled(origin:unknown,intake:unknown,decisions:unknown,progress:unknown,history:unknown):boolean;
+export function returnHistoryQuery(p:URLSearchParams):ReturnHistoryCursor;
+export function returnHistoryParams(cursor:ReturnHistoryCursor):URLSearchParams;
+export function returnHistoryNext(page:ReturnHistoryPage):ReturnHistoryCursor|null;
+export function normalizeReturnHistory(v:unknown,actor:string,cursor:ReturnHistoryCursor):ReturnHistoryPage;
+export function returnHistoryResponse(request:Request,auth:{state:'authenticated';user:{id:string}}|{state:'unavailable'|'unauthenticated'},enabled:boolean,invoke:(cursor:ReturnHistoryCursor)=>Promise<{data:unknown;error?:unknown}>):Promise<Response>;
+export function requestReturnHistory(options:{baseUrl:string;testApiOrigin:string;expectedUserId:string;cursor?:ReturnHistoryCursor;accessToken:string;signal?:AbortSignal;fetchImpl?:typeof fetch}):Promise<ReturnHistoryPage>;
+export function returnHistoryCopy(language?:string):Record<'title'|'intro'|'empty'|'unavailable'|'newest'|'older'|'order'|'quantity'|'reason',string>;
+export function returnHistoryRowCopy(row:ReturnReceipt,language?:string):{reason:string;status:string};

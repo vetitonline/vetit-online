@@ -5,6 +5,7 @@ import SiteHeader from '../components/SiteHeader.astro';
 import { authenticateApiRequest } from '../lib/supabase/api-auth';
 import {paymentNotificationsEnabled} from '../lib/buyer/payment-notifications.js';
 import {orderNotificationsEnabled} from '../lib/buyer/order-notifications.js';
+import {returnHistoryEnabled} from '../lib/buyer/return-history.js';
 import {remindersEnabled} from '../lib/buyer/animal-reminders.js';
 import {animalProfilesEnabled} from '../lib/buyer/animal-profiles.js';
 import {reviewEnabled} from '../lib/buyer/verified-reviews.js';
@@ -29,6 +30,7 @@ const signIn = '/login?next=%2Faccount';
 const customer = [
   { label: 'Delivery addresses', href: '/addresses', icon: '⌂' },
   { label: 'Orders', href: '/orders', icon: '▤' },
+  ...(returnHistoryEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_INTAKE,import.meta.env.VETIT_TEST_RETURN_DECISIONS,import.meta.env.VETIT_TEST_RETURN_PROGRESS,import.meta.env.VETIT_TEST_RETURN_HISTORY)?[{label:'Return requests',href:'/orders/returns',icon:'▤'}]:[]),
   { label: 'Appointments', href: '/appointments', icon: '▦' },
   { label: 'Appointment notifications', href: '/appointments#appointment-notifications', icon: '♧' },
   ...(orderNotificationsEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_ORDER_NOTIFICATIONS)?[{label:'Order notifications',href:'/orders/notifications',icon:'♧'}]:[]),
