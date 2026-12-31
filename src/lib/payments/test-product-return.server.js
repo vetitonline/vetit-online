@@ -3,6 +3,7 @@
 import {randomUUID} from 'node:crypto';
 import {readPurchasedReturnPolicy} from './return-policy-acceptance.server.js';
 import {planRoutineReturnRefund} from './return-automation.server.js';
+import {previewRoutineReturnBatch} from './return-batch-review.server.js';
 const order=v=>typeof v==='string'&&/^order_[A-Za-z0-9]{1,96}$/.test(v);
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const positive=v=>Number.isSafeInteger(v)&&v>0;
@@ -18,7 +19,7 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
   const client=await pool.connect();let committed=false;
   try{
    await client.query('begin isolation level read committed');
-   const {rows:[db]}=await client.query('select current_database() as database_name');if(db?.database_name!=='vetit_payment_inbox_scratch')fail();
+   const {rows:[db]}=await client.query('select current_database() as database_name, host(inet_server_addr()) as host');if(db?.database_name!=='vetit_payment_inbox_scratch'||db.host!=='127.0.0.1')fail();
    const result=await work(client);await client.query('commit');committed=true;return result;
   }catch(e){try{await client.query('rollback');}catch{}throw e;}finally{client.release(!committed);}
  }
@@ -174,5 +175,6 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
    return {state:movement?'returned_stock_restored':'returned_no_restock',requestId:x.requestId};
   });
  }
- return Object.freeze({approve,inspect,complete,previewAutomatic});
+ // Only the internal disposable adapter may supply the exact request keys.
+ return Object.freeze({approve,inspect,complete,previewAutomatic,previewAutomaticBatch:input=>previewRoutineReturnBatch(input,previewAutomatic)});
 }
