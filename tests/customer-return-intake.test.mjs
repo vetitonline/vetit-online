@@ -252,19 +252,27 @@ test('new return queue stage contracts validate exact filter, cursor and durable
 
 import ts from 'typescript';
 import * as safety from '../src/lib/commerce/return-policy-screening.js';
+import * as workloadModule from '../src/lib/buyer/return-workload.js';
 test('new return queue stage admin route uses filtered RPC only after staff validation; retains cursor and refuses wrong stage',async()=>{
  const source=readFileSync(new URL('../src/pages/admin/return-requests.astro',import.meta.url),'utf8');
  const front=source.match(/^---\n([\s\S]*?)\n---/)[1].replaceAll('import.meta.env','env');
  const compiled=ts.transpileModule(front,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
  const makeRows=()=>Array.from({length:25},(_,i)=>({...receipt,requestId:'10000000-0000-4000-8000-'+String(100+i).padStart(12,'0'),orderItemId:'20000000-0000-4000-8000-'+String(100+i).padStart(12,'0'),recordedDeliveredQuantity:2,own:false}));
- async function run(query='',{admin=true,enabled=true,wrong=false}={}){
-  const calls=[],request=new Request(origin+'/admin/return-requests'+query);
+ const summary={state:'available',total:26,stages:workloadModule.returnWorkloadStages.map(stage=>({stage,count:stage==='awaiting_review'?26:0,ownCount:0,oldestRequestedAt:stage==='awaiting_review'?receipt.requestedAt:null}))};
+ async function run(query='',{admin=true,enabled=true,wrong=false,summaryEnabled=false,summaryFailure=null,method='GET'}={}){
+  const calls=[],request=new Request(origin+'/admin/return-requests'+query,{method,headers:{origin,'content-type':'text/plain'}});
   const Astro={request,url:new URL(request.url),cookies:{},response:{status:200,headers:{set(){}}}};
-  const deps={'../../lib/buyer/return-intake.js':R,'../../lib/commerce/return-policy-screening.js':safety,
+  const deps={'../../lib/buyer/return-intake.js':R,'../../lib/commerce/return-policy-screening.js':safety,'../../lib/buyer/return-workload.js':workloadModule,
    '../../lib/supabase/api-auth':{authenticateApiRequest:async()=>({state:'authenticated',user:{id:actor,app_metadata:{vetit_admin:admin}},supabase:{}})},
-   '../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(_db,name,args)=>{calls.push({name,args});return {data:{state:'available',stage:wrong?'inspected':'awaiting_review',rows:makeRows(),more:true},error:null};}}};
-  const result=await new AsyncFunction('require','exports','Astro','env',compiled+';return {queue,stage,next};')(name=>deps[name]??{}, {},Astro,{PUBLIC_SUPABASE_URL:TEST_SUPABASE_ORIGIN,VETIT_TEST_RETURN_INTAKE:enabled?'true':'false'});
+   '../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(_db,name,args)=>{calls.push({name,args});
+    if(name==='vetit_return_intake_workload'){
+     if(summaryFailure==='throw')throw Error('unavailable');
+     if(summaryFailure==='rpc')return {data:null,error:true};
+     return {data:summaryFailure==='malformed'?{...summary,total:25}:summary,error:null};
+    }
+    return {data:{state:'available',stage:wrong?'inspected':'awaiting_review',rows:makeRows(),more:true},error:null};}}};
+  const result=await new AsyncFunction('require','exports','Astro','env',compiled+';return {queue,stage,next,workload};')(name=>deps[name]??{}, {},Astro,{PUBLIC_SUPABASE_URL:TEST_SUPABASE_ORIGIN,VETIT_TEST_RETURN_INTAKE:enabled?'true':'false',VETIT_TEST_RETURN_DECISIONS:'true',VETIT_TEST_RETURN_PROGRESS:'true',VETIT_TEST_RETURN_SAFETY:'true',VETIT_TEST_RETURN_WORKLOAD:summaryEnabled?'true':'false'});
   return {result,calls,status:Astro.response.status};
  }
  const all=await run();assert.equal(all.calls[0].name,'vetit_return_intake_queue');assert.equal(all.result.stage,'all');
@@ -273,4 +281,17 @@ test('new return queue stage admin route uses filtered RPC only after staff vali
  assert.equal((await run('?stage=awaiting_review',{wrong:true})).result.queue,null);
  for(const opts of [{admin:false},{enabled:false}])assert.equal((await run('?stage=awaiting_review',opts)).calls.length,0);
  assert.equal((await run('?stage=refund_ready')).calls.length,0);
+ assert.equal(filtered.result.workload,null);assert.equal(filtered.calls.length,1);
+ const dashboard=await run('?stage=awaiting_review',{summaryEnabled:true});
+ assert.equal(dashboard.status,200);assert.equal(dashboard.result.queue.rows.length,25);
+ assert.deepEqual(dashboard.calls[1],{name:'vetit_return_intake_workload',args:{}});
+ assert.equal(dashboard.result.workload.total,26);assert.equal(dashboard.result.workload.stages[0].oldestRequestedAt,receipt.requestedAt);
+ for(const summaryFailure of ['throw','rpc','malformed']){
+  const fallback=await run('?stage=awaiting_review',{summaryEnabled:true,summaryFailure});
+  assert.equal(fallback.status,200);assert.equal(fallback.result.workload,null);assert.equal(fallback.result.queue.rows.length,25);assert.equal(fallback.calls.length,2);
+ }
+ for(const opts of [{admin:false},{enabled:false},{wrong:true},{method:'POST'}]){
+  const restricted=await run('?stage=awaiting_review',{summaryEnabled:true,...opts});
+  assert.equal(restricted.result.workload,null);assert.ok(!restricted.calls.some(c=>c.name==='vetit_return_intake_workload'));
+ }
 });
