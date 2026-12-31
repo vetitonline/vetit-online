@@ -25,9 +25,10 @@ import {requestPreparedPayableContext} from '../../src/lib/commerce/payable-prep
 import {TEST_SUPABASE_ORIGIN} from '../../src/lib/supabase/test-endpoints.js';
 import {createLockedReturnPolicyRegistryReader} from '../../src/lib/payments/return-policy-registry-reader.server.js';
 import {readReview,readCatalogue,createLockedCheckout} from './payment-commerce-readers.mjs';
+import {rehearseReturnEvidenceBinding} from './payment-return-evidence-binding-rehearsal.mjs';
 
 const names=['payment-commerce-baseline.sql','authoritative-inventory.sql','authoritative-reservations.sql','payment-event-inbox.sql',
- 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-aware-expiry.sql','payment-return-policy-acceptance.sql','payment-charge-authority.sql','payment-order-observation.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-recovery-capture.sql','payment-recovery-resolution.sql','payment-notification-auth-baseline.sql','payment-return-policy-registry-baseline.sql','payment-return-capacity-budget.sql','../../supabase/test-project/product-return-policies.proposal.sql','../../supabase/test-project/product-return-policy-releases.proposal.sql','../../supabase/test-project/customer-payment-notifications.proposal.sql'];
+ 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-aware-expiry.sql','payment-return-policy-acceptance.sql','payment-charge-authority.sql','payment-order-observation.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-recovery-capture.sql','payment-recovery-resolution.sql','payment-notification-auth-baseline.sql','payment-return-policy-registry-baseline.sql','payment-return-capacity-budget.sql','payment-return-evidence-bindings.sql','../../supabase/test-project/product-return-policies.proposal.sql','../../supabase/test-project/product-return-policy-releases.proposal.sql','../../supabase/test-project/customer-payment-notifications.proposal.sql'];
 const sql=names.map(name=>readFileSync(new URL(name,import.meta.url),'utf8'));
 for(const [i,name] of names.entries()){
  if(name.startsWith('payment-')||name.endsWith('customer-payment-notifications.proposal.sql'))assert.ok(sql[i].indexOf("current_database() <> 'vetit_payment_inbox_scratch'")>=0);
@@ -358,6 +359,17 @@ async function run(){
   assert.equal((await corroboratedPreview.previewAutomatic(key)).reason,'inspection_review_required');
   assert.equal((await corroboratedPreview.holdRoutineCapacity(key)).reason,'routine_capacity_disabled');
   assert.deepEqual(await counts(),countsBefore);
+  await rehearseReturnEvidenceBinding({pool,pg,password,accountId,orderId:placed.orderId,key,policy:b.policy,
+   preview:async read=>{
+    const mappedPreview=createTestProductReturn({...cfg,readLockedRestockPolicy:async()=>null,automationEvidenceMode:'corroborated-preview-rehearsal',
+     readLockedAutomationEvidence:async(client,x)=>{
+      const existing=await readLockedAutomationEvidence(client,x),mapped=await read(client,x);
+      assert.ok(mapped,'Approved synthetic source receipt must be readable under capture locks');
+      return {...existing,...mapped,claim:{...existing.claim,reason:'damaged'}};
+     }});
+    assert.equal((await mappedPreview.previewAutomatic(key)).reason,'policy_exception');
+    assert.deepEqual(await counts(),countsBefore);
+   }});
   const mixedBatch=await automaticReturns.previewAutomaticBatch({requests:[key,{...key,providerOrderId:'order_UnknownBatch',requestId:randomUUID()}]});
   assert.deepEqual(mixedBatch.summary,{routineCandidates:1,manualReview:1,unavailable:0});
   assert.equal(mixedBatch.rows[0].policyRevision,b.policy.policyRevision);
