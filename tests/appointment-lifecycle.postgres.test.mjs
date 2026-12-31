@@ -756,7 +756,7 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     await sql(`update public.fulfilments set delivered_at=null where id='${delivered}'`);
     assert.equal((await progress(owner,arranged,'inspect')).state,'not_available');
     await sql(`update public.fulfilments set delivered_at=now()-interval '1 day' where id='${delivered}'`);
-    const inspectedRace=await Promise.all([progress(owner,arranged,'inspect'),progress(owner,arranged,'inspect',{detail:'specialist_review'})]);
+    const inspectedRace=await Promise.all([progress(owner,arranged,'inspect'),progress(owner,arranged,'inspect',{detail:'stock_review_candidate'})]);
     assert.equal(inspectedRace.filter(x=>x.state==='recorded').length,1);assert.equal(inspectedRace.filter(x=>x.state==='conflict').length,1);
     const winner=inspectedRace.find(x=>x.state==='recorded');
     assert.deepEqual(await progress(owner,arranged,'inspect',{detail:winner.inspectionDisposition}),winner);
@@ -894,6 +894,73 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     }
     assert.deepEqual(await workload(owner),beforeWorkload);
     assert.deepEqual(await history(alice),aliceHistory);
+
+    // Independent, immutable verification of the exact inspection, not finance approval.
+    await sql(await readFile(new URL('../supabase/test-project/customer-return-evidence.proposal.sql',import.meta.url),'utf8'));
+    const verifier={app_metadata:{vetit_admin:true,vetit_return_evidence:true}};
+    const evidenceRead=(actor,r=staffProgress,claims=verifier)=>rpc(actor,'vetit_return_evidence',`'${r.orderId}','${r.orderItemId}','${r.requestId}'`,claims);
+    const attest=(actor,r=staffProgress,patch={},claims=verifier)=>{
+      const a={order:r.orderId,item:r.orderItemId,request:r.requestId,actor,reason:r.reason,quantity:r.quantity,at:r.inspection.recordedAt,
+        reference:r.inspectionReference,inspectionPolicy:r.inspectionPolicyReference,disposition:r.inspectionDisposition,decisionPolicy:r.decisionPolicyReference,
+        outcome:'claim_corroborated',confirmed:true,...patch};
+      const quote=v=>v===null?'null':typeof v==='number'||typeof v==='boolean'?String(v):"'"+v.replaceAll("'","''")+"'";
+      return rpc(actor,'vetit_record_return_evidence',[a.order,a.item,a.request,a.actor,a.reason,a.quantity,a.at,a.reference,a.inspectionPolicy,a.disposition,a.decisionPolicy,a.outcome,a.confirmed].map(quote).join(','),claims);
+    };
+    assert.deepEqual(await evidenceRead(charlie),{state:'pending'});
+    assert.deepEqual(await evidenceRead(alice),{state:'not_found'});
+    assert.deepEqual(await evidenceRead(charlie,staffProgress,administrator),{state:'restricted'});
+    assert.deepEqual(await evidenceRead(charlie,staffProgress,{app_metadata:{vetit_admin:true,vetit_return_evidence:'true'}}),{state:'restricted'});
+    assert.deepEqual(await evidenceRead(charlie,staffProgress,{user_metadata:verifier.app_metadata}),{state:'restricted'});
+    assert.deepEqual(await evidenceRead(charlie,staffProgress,{...verifier,is_anonymous:true}),{state:'restricted'});
+    assert.deepEqual(await evidenceRead(charlie,thirdArranged),{state:'not_available'});
+    assert.deepEqual(await attest(owner),{state:'restricted'});
+    assert.deepEqual(await attest(alice),{state:'not_found'});
+    assert.deepEqual(await attest(charlie,staffProgress,{actor:bob}),{state:'restricted'});
+    assert.deepEqual(await attest(charlie,staffProgress,{item:bad}),{state:'not_found'});
+    assert.deepEqual(await attest(charlie,staffProgress,{confirmed:false}),{state:'invalid_request'});
+    for(const patch of [{reason:'other'},{quantity:1},{at:'2026-01-01T00:00:00Z'},{reference:'WRONG-REF'},{inspectionPolicy:'WRONG-INSPECTION-POLICY'},
+      {decisionPolicy:'WRONG-DECISION-POLICY'},{disposition:'specialist_review'}]){
+      assert.deepEqual(await attest(charlie,staffProgress,patch),{state:'conflict'});
+    }
+    assert.equal(await sql('select count(*) from vetit_return_intake.evidence_reviews'),'0');
+    assert.equal(await sql("select count(*) from pg_roles where rolname='vetit_return_evidence_runtime' and not rolcanlogin and not rolbypassrls and not rolsuper"),'1');
+    await assert.rejects(()=>sql(`set role vetit_return_evidence_runtime;set request.jwt.claim.sub='${owner}';set request.jwt.claims='${JSON.stringify(verifier)}';
+      insert into vetit_return_intake.evidence_reviews(request_id,reviewer_id,reported_reason,quantity_received,inspection_reference,inspection_policy_reference,inspection_disposition,inspected_at,decision_policy_reference,outcome)
+      values('${staffProgress.requestId}','${owner}','damaged',2,'${staffProgress.inspectionReference}','${staffProgress.inspectionPolicyReference}','${staffProgress.inspectionDisposition}','${staffProgress.inspection.recordedAt}','${staffProgress.decisionPolicyReference}','claim_corroborated')`),/row-level security/);
+    const evidenceRace=await Promise.all([attest(charlie),attest(charlie)]);
+    const evidence=evidenceRace[0];
+    assert.equal(evidence.state,'recorded');assert.equal(evidence.outcome,'claim_corroborated');assert.equal(evidence.reportedReason,'damaged');
+    assert.match(evidence.evidenceId,/^[a-f0-9-]{36}$/);assert.equal(evidence.requestId,first.requestId);
+    assert.equal(evidence.inspectionReference,staffProgress.inspectionReference);assert.equal(evidence.quantityReceived,2);
+    assert.deepEqual(evidenceRace[1],evidence);assert.deepEqual(await evidenceRead(charlie),evidence);
+    assert.deepEqual(await attest(charlie,staffProgress,{outcome:'manual_review'}),{state:'conflict'});
+    assert.deepEqual(await attest(bob),{state:'conflict'});
+    assert.doesNotMatch(JSON.stringify(evidence),/reviewerId|customerProfileId|refundReady|refundAmount|staff_actor_id/);
+    assert.deepEqual(await history(alice),aliceHistory);assert.deepEqual(await workload(owner),beforeWorkload);
+    // Specialist/uncertain returns must stay with manual review; even an independent
+    // reviewer cannot declare the claim corroborated. Distinct decision and inspection actors.
+    await sql(`update public.fulfilments set delivered_at=now()-interval '1 day' where id='${delivered}'`);
+    assert.equal((await progress(bob,thirdArranged,'inspect',{detail:'specialist_review',reference:'RETURN-INSPECTION-3'})).state,'recorded');
+    const specialist=(await queue(owner,administrator)).rows.find(r=>r.requestId===third.requestId);
+    assert.deepEqual(await attest(owner,specialist),{state:'restricted'});
+    assert.deepEqual(await attest(bob,specialist),{state:'restricted'});
+    assert.deepEqual(await attest(charlie,specialist),{state:'manual_review_required'});
+    const reviewOnly=await attest(charlie,specialist,{outcome:'manual_review'});
+    assert.equal(reviewOnly.state,'recorded');assert.equal(reviewOnly.outcome,'manual_review');
+    assert.equal(reviewOnly.reportedReason,'other');assert.notEqual(reviewOnly.evidenceId,evidence.evidenceId);
+    assert.equal(await sql('select count(*) from vetit_return_intake.evidence_reviews'),'2');
+    assert.doesNotMatch(JSON.stringify(await history(alice)),/evidenceId|claim_corroborated|manual_review|RETURN-INSPECTION-3/);
+    for(const role of ['anon','service_role']){
+      await assert.rejects(()=>sql(`set role ${role};select public.vetit_return_evidence(null,null,null)`),/permission denied/);
+      await assert.rejects(()=>sql(`set role ${role};select public.vetit_record_return_evidence(null,null,null,null,null,null,null,null,null,null,null,null,false)`),/permission denied/);
+    }
+    for(const role of ['authenticated','vetit_return_intake_runtime'])await assert.rejects(()=>sql(`set role ${role};select * from vetit_return_intake.evidence_reviews`),/permission denied/);
+    await assert.rejects(()=>sql("set role vetit_return_evidence_runtime;update vetit_return_intake.evidence_reviews set outcome='manual_review'"),/permission denied/);
+    await assert.rejects(()=>sql("set role vetit_return_evidence_runtime;delete from vetit_return_intake.evidence_reviews"),/permission denied/);
+    await assert.rejects(()=>sql("set role vetit_return_evidence_runtime;select * from public.payments"),/permission denied/);
+    assert.equal(await sql(`select count(*) from public.payments where order_id in ('${order}','${foreign}')`),'0');
+    assert.equal(await sql(`select count(*) from public.inventory_movements where related_order_item_id in ('${item}','${foreignItem}','${bad}')`),'0');
+    await sql(`update public.fulfilments set delivered_at=null where id='${delivered}'`);
   });
   if(fullMarketplace) await t.test('exact variant return policy candidates: independent review, stale catalogue, safe scope and immutable history',async()=>{
     await sql(await readFile(new URL('../supabase/test-project/product-return-policies.proposal.sql',import.meta.url),'utf8'));

@@ -117,6 +117,7 @@ on:
       - 'supabase/test-project/customer-item-return-intake.proposal.sql'
       - 'supabase/test-project/customer-return-decision.proposal.sql'
       - 'supabase/test-project/customer-return-progress.proposal.sql'
+      - 'supabase/test-project/customer-return-evidence.proposal.sql'
       - 'tests/customer-return-intake.test.mjs'
       - 'src/lib/community/**'
       - 'src/pages/community.astro'
