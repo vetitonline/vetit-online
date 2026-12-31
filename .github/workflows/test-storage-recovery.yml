@@ -1,0 +1,39 @@
+name: Test Storage recovery evidence (offline)
+on:
+  push:
+    branches:
+      - codex/development-readiness-2026-10-21
+    paths:
+      - '.github/workflows/test-storage-recovery.yml'
+      - 'scripts/export-vetit-test-backup.ps1'
+      - 'scripts/test-storage-recovery-inventory.sql'
+      - 'scripts/review-test-storage-recovery.mjs'
+      - 'tests/test-storage-recovery.test.mjs'
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - name: Check out candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Parse backup script with Windows PowerShell (no execution)
+        shell: powershell
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path 'scripts/export-vetit-test-backup.ps1').Path,
+            [ref]$tokens, [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) { throw 'Backup script has PowerShell parse errors.' }
+      - name: Exercise offline evidence comparison and source constraints
+        run: node --test tests/test-storage-recovery.test.mjs

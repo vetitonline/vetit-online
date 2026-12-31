@@ -45,6 +45,21 @@ $environment = @{
 $saved = @{}
 $connection = @('-h', $PoolerHost, '-p', '5432', '-U', "postgres.$project", '-d', 'postgres', '-w')
 
+# Keep the archive export independent from Storage evidence so a metadata
+# permission or collection error cannot discard an otherwise usable backup.
+# These snapshots only contain aggregates/security digests, never object paths.
+function Write-StorageInventory([string]$Destination) {
+    $inventorySql = Join-Path $PSScriptRoot 'test-storage-recovery-inventory.sql'
+    $inventoryOutput = & (Join-Path $PostgresBin 'psql.exe') @connection -X -A -t -q -v ON_ERROR_STOP=1 -f $inventorySql 2>$null
+    if ($LASTEXITCODE -ne 0) { throw 'Storage inventory collection failed.' }
+    $inventoryJson = ($inventoryOutput -join "`n").Trim()
+    $inventory = $inventoryJson | ConvertFrom-Json
+    if ($inventory.format -ne 1 -or -not $inventory.capturedAt -or $null -eq $inventory.objectCount) {
+        throw 'Storage inventory returned an invalid result.'
+    }
+    $inventoryJson | Set-Content -LiteralPath $Destination -Encoding UTF8
+}
+
 try {
     foreach ($name in $environment.Keys) {
         $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
@@ -79,9 +94,14 @@ try {
     if ($LASTEXITCODE -ne 0 -or $version -notmatch '^17[0-9]{4}$') {
         throw 'Test connection or PostgreSQL 17 version check failed.'
     }
-    $started = [DateTime]::UtcNow
     $suffix = [guid]::NewGuid().ToString('N')
     $directory = New-Item -ItemType Directory -Path (Join-Path $parent.FullName "vetit-test-$suffix")
+    try {
+        Write-StorageInventory (Join-Path $directory.FullName 'storage-before.json')
+    } catch {
+        Write-Warning 'Pre-export Storage inventory unavailable; review required. Continuing database export.'
+    }
+    $started = [DateTime]::UtcNow
     $archive = Join-Path $directory.FullName 'database.dump.partial'
     & (Join-Path $PostgresBin 'pg_dump.exe') @connection --format=custom --no-tablespaces --file=$archive
     if ($LASTEXITCODE -ne 0) { throw 'Test export failed. The partial artifact is not a backup.' }
@@ -89,10 +109,16 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Archive catalogue validation failed.' }
     Rename-Item -LiteralPath $archive -NewName 'database.dump'
     $archive = Join-Path $directory.FullName 'database.dump'
+    $exportedAt = [DateTime]::UtcNow
+    try {
+        Write-StorageInventory (Join-Path $directory.FullName 'storage-after.json')
+    } catch {
+        Write-Warning 'Post-export Storage inventory unavailable; keep the archive and review separately.'
+    }
     [ordered]@{
         projectRef = $project
         startedAt = $started.ToString('o')
-        exportedAt = [DateTime]::UtcNow.ToString('o')
+        exportedAt = $exportedAt.ToString('o')
         serverVersion = $version
         archiveSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
         archiveBytes = (Get-Item -LiteralPath $archive).Length
