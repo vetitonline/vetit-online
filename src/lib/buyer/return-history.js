@@ -1,9 +1,10 @@
 // Read-only private customer history. Never infer a refund from return progress.
 import {allowTestReturnProgress,normalizeReturnReceipt,returnCopy,returnReceiptMessage} from './return-intake.js';
 import {orderId} from './order-contract.js';
-import {resolveMobileApiBase} from '../supabase/test-endpoints.js';
+import {TEST_SUPABASE_ORIGIN,resolveMobileApiBase} from '../supabase/test-endpoints.js';
 import {parseBearerAccessToken} from '../supabase/auth-token.js';
 export const returnHistoryEnabled=(origin,intake,decisions,progress,history)=>allowTestReturnProgress(origin,intake,decisions,progress)&&history==='true';
+export const nativeReturnHistoryEnabled=(origin,flag,revision)=>origin===TEST_SUPABASE_ORIGIN&&flag==='true'&&typeof revision==='string'&&/^[a-f0-9]{40}$/.test(revision);
 const date=v=>{
  if(typeof v!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(v)||!Number.isFinite(Date.parse(v))||new Date(v).toISOString().slice(0,23)!==v.slice(0,23))throw Error('Invalid return history date');
  return v;
@@ -50,5 +51,5 @@ export async function requestReturnHistory({baseUrl,testApiOrigin,expectedUserId
  const v=await r.json();if(v.apiVersion!==1)throw Error();
  return normalizeReturnHistory(v.data,actor,cursor);
 }
-export const returnHistoryCopy=language=>language==='hi'?{title:'वापसी अनुरोध',intro:'आपके दर्ज वापसी अनुरोध। वापसी की प्रगति रिफंड की पुष्टि नहीं है।',empty:'कोई वापसी अनुरोध दर्ज नहीं है।',unavailable:'वापसी अनुरोध उपलब्ध नहीं हैं।',newest:'नवीनतम अनुरोध',older:'पुराने अनुरोध',order:'ऑर्डर देखें',quantity:'मात्रा',reason:'कारण'}:{title:'Return requests',intro:'Your recorded item return requests. Return progress is not confirmation of a refund.',empty:'No return requests recorded.',unavailable:'Return requests are unavailable.',newest:'Newest requests',older:'Older requests',order:'View order',quantity:'Quantity',reason:'Reason'};
+export const returnHistoryCopy=language=>language==='hi'?{title:'वापसी अनुरोध',intro:'आपके दर्ज वापसी अनुरोध। वापसी की प्रगति रिफंड की पुष्टि नहीं है।',empty:'कोई वापसी अनुरोध दर्ज नहीं है।',unavailable:'वापसी अनुरोध उपलब्ध नहीं हैं।',newest:'नवीनतम अनुरोध',older:'पुराने अनुरोध',order:'ऑर्डर देखें',quantity:'मात्रा',reason:'कारण',loading:'वापसी अनुरोध जाँच रहे हैं…',back:'वापसी अनुरोधों पर लौटें',orderReference:'ऑर्डर',requestReference:'अनुरोध'}:{title:'Return requests',intro:'Your recorded item return requests. Return progress is not confirmation of a refund.',empty:'No return requests recorded.',unavailable:'Return requests are unavailable.',newest:'Newest requests',older:'Older requests',order:'View order',quantity:'Quantity',reason:'Reason',loading:'Checking return requests…',back:'Back to return requests',orderReference:'Order',requestReference:'Request'};
 export function returnHistoryRowCopy(row,language){return {reason:returnCopy(language).reasons[row.reason],status:returnReceiptMessage(row,language)};}

@@ -10,14 +10,19 @@ link back to the corresponding order. No return progress is represented
 as money returned, a shipment event or a refund approval. No external
 notifications are sent.
 
-A separately gated GET API and shared native client are prepared for the
-iOS/Android screen. The native gateway requires a verified bearer route
+A separately gated GET API and shared native client serve the iOS/Android
+Account Return requests screen. The native gateway requires a verified bearer route
 and the server requires the exact expected account; the client verifies
-the allowed Test API origin and returned account. The dedicated native
-UI and matching physical-device acceptance remain to be implemented;
-this revision does not advertise a new native screen. English website
-copy follows existing order pages; shared English/Hindi labels respect
-the one-language-at-a-time approach.
+the allowed Test API origin and returned account. The native Account entry is default-off and requires the exact Test
+project, opt-in flag and verified clean-build revision. It paginates
+through the same owner-only API and opens the exact order in the existing
+native order view, without a website handoff for a verified signed-in
+native account. History and selected detail are discarded on account or
+foreground changes; cancelled or late responses cannot repopulate the
+previous account's list. The controller independently re-verifies the
+session before and after reads. Matching live Test and physical-device
+acceptance remain pending. English website copy follows existing order
+pages; shared English/Hindi labels respect one language at a time.
 
 The additive read-only RPC and owner-history index are disposable
 loopback proposals, not a hosted migration. It explicitly filters to

@@ -199,3 +199,13 @@ test('parcel issue handoff opens in-app support only when enabled and drops refe
  f.props.screen='orders';f.ui.render();f.find('NativeBuyerOrders').props.onParcelSupport(target);f.ui.render();f.publish({userId:'another',reviewerHint:false});f.ui.render();assert.equal(f.find('NativeSupport').props.parcelTarget,undefined);
  }finally{f.ui.unmount();}
 });
+
+for(const platform of ['ios','android'])test('return history is opt-in, native for signed-in accounts and sign-in gated for guests '+platform,async()=>{
+ const f=mount(platform,{userId:'customer',reviewerHint:false});await f.settle();
+ assert.equal(f.row('Return requests'),undefined);
+ f.props.screen='return-history';f.ui.render();assert.equal(f.find('NativeReturnHistory'),undefined);
+ f.props.screen=null;f.props.returnHistory=true;f.ui.render();f.press('Return requests');
+ assert.ok(f.find('NativeReturnHistory'));assert.equal(f.find('NativeReturnHistory').props.language,'en');assert.deepEqual(f.opened,[]);
+ f.publish(null);await f.settle();assert.equal(f.find('NativeReturnHistory'),undefined);assert.ok(f.row('Sign in'));
+ f.press('Sign in');assert.ok(f.find('NativeSignIn'));f.ui.unmount();
+});
