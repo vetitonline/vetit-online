@@ -7,10 +7,12 @@ on:
     paths:
       - '.github/workflows/test-published-fixtures.yml'
       - 'scripts/check-test-published-fixtures.mjs'
+      - 'scripts/check-test-fixture-filter-boundaries.mjs'
       - 'scripts/test-fixture-photo.mjs'
       - 'scripts/check-test-runtime.mjs'
       - 'scripts/test-build-revision.mjs'
       - 'tests/test-published-fixtures.test.mjs'
+      - 'tests/test-fixture-filter-boundaries.test.mjs'
       - 'supabase/test-project/fixtures/marketplace-acceptance-20261228.json'
       - 'supabase/test-project/fixtures/images/**'
       - 'src/lib/api/test-runtime-status.js'
@@ -43,4 +45,4 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Verify exact fixture checks against synthetic HTTP only
-        run: node --test tests/test-published-fixtures.test.mjs
+        run: node --test tests/test-published-fixtures.test.mjs tests/test-fixture-filter-boundaries.test.mjs
