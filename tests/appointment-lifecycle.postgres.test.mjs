@@ -906,7 +906,13 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
       const quote=v=>v===null?'null':typeof v==='number'||typeof v==='boolean'?String(v):"'"+v.replaceAll("'","''")+"'";
       return rpc(actor,'vetit_record_return_evidence',[a.order,a.item,a.request,a.actor,a.reason,a.quantity,a.at,a.reference,a.inspectionPolicy,a.disposition,a.decisionPolicy,a.outcome,a.confirmed].map(quote).join(','),claims);
     };
-    assert.deepEqual(await evidenceRead(charlie),{state:'pending'});
+    const pendingEvidence=await evidenceRead(charlie);
+    assert.deepEqual(pendingEvidence,{state:'pending',requestId:first.requestId,orderId:order,orderItemId:item,reportedReason:'damaged',quantityReceived:2,
+     inspectionReference:staffProgress.inspectionReference,inspectionPolicyReference:staffProgress.inspectionPolicyReference,
+     inspectionDisposition:staffProgress.inspectionDisposition,inspectedAt:staffProgress.inspection.recordedAt,decisionPolicyReference:staffProgress.decisionPolicyReference,mayReview:true});
+    assert.deepEqual(await evidenceRead(owner),{...pendingEvidence,mayReview:false});
+    assert.deepEqual(await evidenceRead(charlie,{...staffProgress,orderItemId:bad}),{state:'not_found'});
+    assert.doesNotMatch(JSON.stringify(pendingEvidence),/reviewerId|customerProfileId|decision_actor_id|staff_actor_id/);
     assert.deepEqual(await evidenceRead(alice),{state:'not_found'});
     assert.deepEqual(await evidenceRead(charlie,staffProgress,administrator),{state:'restricted'});
     assert.deepEqual(await evidenceRead(charlie,staffProgress,{app_metadata:{vetit_admin:true,vetit_return_evidence:'true'}}),{state:'restricted'});
@@ -942,6 +948,9 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     await sql(`update public.fulfilments set delivered_at=now()-interval '1 day' where id='${delivered}'`);
     assert.equal((await progress(bob,thirdArranged,'inspect',{detail:'specialist_review',reference:'RETURN-INSPECTION-3'})).state,'recorded');
     const specialist=(await queue(owner,administrator)).rows.find(r=>r.requestId===third.requestId);
+    assert.equal((await evidenceRead(owner,specialist)).mayReview,false);
+    assert.equal((await evidenceRead(bob,specialist)).mayReview,false);
+    assert.equal((await evidenceRead(charlie,specialist)).mayReview,true);
     assert.deepEqual(await attest(owner,specialist),{state:'restricted'});
     assert.deepEqual(await attest(bob,specialist),{state:'restricted'});
     assert.deepEqual(await attest(charlie,specialist),{state:'manual_review_required'});

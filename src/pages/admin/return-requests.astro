@@ -6,6 +6,7 @@ import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc'
 import {allowTestReturnIntake,returnCopy,returnQueueFilterQuery,normalizeReturnQueueStage,returnQueueHref,returnQueueStages,returnQueueStage,type ReturnQueueStage,reviewReturnForm,allowTestReturnDecisions,decideReturnForm,returnReceiptMessage,allowTestReturnProgress,recordReturnProgressForm,type ReturnQueue} from '../../lib/buyer/return-intake.js';
 import {returnSafetyEnabled,returnSafetyCopy,returnSafetyLane} from '../../lib/commerce/return-policy-screening.js';
 import {allowTestReturnWorkload,normalizeReturnWorkload,type ReturnWorkload} from '../../lib/buyer/return-workload.js';
+import {allowTestReturnEvidence,canReviewReturnEvidence,returnEvidenceHref} from '../../lib/buyer/return-evidence.js';
 import {readBoundedBody} from '../../lib/api/read-bounded-body';
 export const prerender=false;
 Astro.response.headers.set('Cache-Control','private, no-store');
@@ -19,6 +20,7 @@ const workloadEnabled=allowTestReturnWorkload(import.meta.env.PUBLIC_SUPABASE_UR
 const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
 if(enabled&&auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
 const staff=auth.state==='authenticated'&&[true,'true'].includes(auth.user.app_metadata?.vetit_admin);
+const evidenceEnabled=allowTestReturnEvidence(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_INTAKE,import.meta.env.VETIT_TEST_RETURN_DECISIONS,import.meta.env.VETIT_TEST_RETURN_PROGRESS,import.meta.env.VETIT_TEST_RETURN_SAFETY,import.meta.env.VETIT_TEST_RETURN_EVIDENCE)&&canReviewReturnEvidence(auth);
 let queue:ReturnQueue|null=null,workload:ReturnWorkload|null=null,uncertain=false,stage:ReturnQueueStage='all';
 if(Astro.request.method==='POST'&&enabled&&staff){
  const result=Astro.url.searchParams.has('progress')
@@ -101,6 +103,7 @@ const safetyEnabled=returnSafetyEnabled(import.meta.env.PUBLIC_SUPABASE_URL,impo
  </form>}
 {row.arrangement&&<div class="seller-panel"><p><strong>Instructions recorded as issued:</strong> {row.arrangement.method==='collection_instructions'?'Collection instructions':'Drop-off instructions'} · {new Date(row.arrangement.recordedAt).toLocaleString('en-IN')}</p><p>Instruction evidence: {row.instructionReference}. This is not a carrier pickup confirmation.</p></div>}
 {row.inspection&&<div class="seller-panel"><p><strong>Physical receipt and inspection recorded:</strong> {row.inspection.quantityReceived} units · {new Date(row.inspection.recordedAt).toLocaleString('en-IN')}</p><p>Disposition: {row.inspectionDisposition==='stock_review_candidate'?'Candidate for separate stock review':row.inspectionDisposition==='do_not_restock'?'Do not restock':'Specialist review required'}</p><p>Inspection evidence: {row.inspectionReference} · Policy reference: {row.inspectionPolicyReference}. No refund or restock performed.</p></div>}
+{evidenceEnabled&&row.inspection&&!row.own&&<p><a class="button button-secondary small-button" href={returnEvidenceHref(row)}>Open evidence review</a></p>}
 {progressEnabled&&row.decision?.outcome==='arrange_return'&&!row.own&&!uncertain&&!row.inspection&&row.recordedDeliveredQuantity>=row.quantity&&auth.state==='authenticated'&&
  <form method="post" action="/admin/return-requests?progress=1" class="seller-form">
   <input type="hidden" name="expectedActor" value={auth.user.id}/><input type="hidden" name="requestId" value={row.requestId}/><input type="hidden" name="orderId" value={row.orderId}/><input type="hidden" name="orderItemId" value={row.orderItemId}/>

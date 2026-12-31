@@ -78,14 +78,25 @@ grant execute on function vetit_return_intake.evidence_json(uuid) to vetit_retur
 
 create function public.vetit_return_evidence(p_order uuid,p_item uuid,p_request uuid) returns jsonb
 language plpgsql stable security definer set search_path='' set row_security=on as $$
+declare receipt jsonb; snapshot jsonb;
 begin
  if not vetit_return_intake.evidence_staff() then return jsonb_build_object('state','restricted');end if;
  if p_order is null or p_item is null or p_request is null then return jsonb_build_object('state','invalid_request');end if;
  if not exists(select 1 from vetit_return_intake.requests r where r.request_id=p_request and r.order_id=p_order and r.order_item_id=p_item)
  then return jsonb_build_object('state','not_found');end if;
- if not exists(select 1 from vetit_return_intake.inspections i where i.request_id=p_request)
- then return jsonb_build_object('state','not_available');end if;
- return coalesce(vetit_return_intake.evidence_json(p_request),jsonb_build_object('state','pending'));
+ receipt:=vetit_return_intake.evidence_json(p_request);
+ if receipt is not null then return receipt;end if;
+ -- Exact pending snapshot from the database, never from URL fields or a
+ -- currently visible queue page. Only expose a boolean about independence.
+ select jsonb_build_object('state','pending','requestId',r.request_id,'orderId',r.order_id,'orderItemId',r.order_item_id,
+  'reportedReason',r.reason,'quantityReceived',i.quantity_received,'inspectionReference',i.inspection_reference,
+  'inspectionPolicyReference',i.policy_reference,'inspectionDisposition',i.disposition,'inspectedAt',i.recorded_at,
+  'decisionPolicyReference',d.policy_reference,'mayReview',d.decision_actor_id<>auth.uid() and i.staff_actor_id<>auth.uid())
+ into snapshot from vetit_return_intake.requests r join vetit_return_intake.decisions d using(request_id)
+ join vetit_return_intake.inspections i using(request_id)
+ where r.request_id=p_request and d.reason='policy_eligible' and r.quantity=i.quantity_received
+  and i.recorded_at>=d.decided_at and i.recorded_at<=now();
+ return coalesce(snapshot,jsonb_build_object('state','not_available'));
 end $$;
 
 create function public.vetit_record_return_evidence(p_order uuid,p_item uuid,p_request uuid,p_expected_actor uuid,

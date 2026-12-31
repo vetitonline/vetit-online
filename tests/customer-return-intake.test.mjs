@@ -253,6 +253,7 @@ test('new return queue stage contracts validate exact filter, cursor and durable
 import ts from 'typescript';
 import * as safety from '../src/lib/commerce/return-policy-screening.js';
 import * as workloadModule from '../src/lib/buyer/return-workload.js';
+import * as evidenceModule from '../src/lib/buyer/return-evidence.js';
 test('new return queue stage admin route uses filtered RPC only after staff validation; retains cursor and refuses wrong stage',async()=>{
  const source=readFileSync(new URL('../src/pages/admin/return-requests.astro',import.meta.url),'utf8');
  const front=source.match(/^---\n([\s\S]*?)\n---/)[1].replaceAll('import.meta.env','env');
@@ -263,7 +264,7 @@ test('new return queue stage admin route uses filtered RPC only after staff vali
  async function run(query='',{admin=true,enabled=true,wrong=false,summaryEnabled=false,summaryFailure=null,method='GET'}={}){
   const calls=[],request=new Request(origin+'/admin/return-requests'+query,{method,headers:{origin,'content-type':'text/plain'}});
   const Astro={request,url:new URL(request.url),cookies:{},response:{status:200,headers:{set(){}}}};
-  const deps={'../../lib/buyer/return-intake.js':R,'../../lib/commerce/return-policy-screening.js':safety,'../../lib/buyer/return-workload.js':workloadModule,
+  const deps={'../../lib/buyer/return-intake.js':R,'../../lib/commerce/return-policy-screening.js':safety,'../../lib/buyer/return-workload.js':workloadModule,'../../lib/buyer/return-evidence.js':evidenceModule,
    '../../lib/supabase/api-auth':{authenticateApiRequest:async()=>({state:'authenticated',user:{id:actor,app_metadata:{vetit_admin:admin}},supabase:{}})},
    '../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(_db,name,args)=>{calls.push({name,args});
     if(name==='vetit_return_intake_workload'){

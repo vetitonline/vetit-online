@@ -29,6 +29,8 @@ type ProposedCommerceRpcs = {
   vetit_return_intake_queue_stage:{args:import('../buyer/return-intake.js').ReturnCursor&{p_stage:Exclude<import('../buyer/return-intake.js').ReturnQueueStage,'all'>};returns:unknown};
   vetit_my_return_history:{args:import('../buyer/return-history.js').ReturnHistoryCursor;returns:unknown};
   vetit_return_intake_workload:{args:Record<string,never>;returns:unknown};
+  vetit_return_evidence:{args:import('../buyer/return-evidence.js').ReturnEvidenceReadArgs;returns:unknown};
+  vetit_record_return_evidence:{args:import('../buyer/return-evidence.js').ReturnEvidenceWriteArgs;returns:unknown};
   vetit_return_intake_queue:{args:import('../buyer/return-intake.js').ReturnCursor;returns:unknown};
   vetit_community_read: {args:{p_query:import("../community/community.js").CommunityQuery};returns:unknown};
   vetit_community_command: {args:{p_command:import("../community/community.js").CommunityCommand};returns:unknown};

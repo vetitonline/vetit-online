@@ -24,13 +24,19 @@ returns policy or a requirement for staff review of all future routine returns.
 The dedicated no-login, no-BYPASSRLS owner cannot read payments or mutate orders,
 inventory, existing intake records or its own committed attestations. The
 customer's existing history does not expose staff evidence IDs or references.
-No UI or hosted feature flag is introduced here; the app does not call these
-test-only RPCs. No real reservation, repayment, refund, stock movement or payment
+A private staff page is available in source behind the separate default-off
+VETIT_TEST_RETURN_EVIDENCE flag, the Test origin and all workflow prerequisites.
+The queue links to the exact inspected request only for qualified staff. Each
+workspace reads one exact database snapshot; same-origin bounded POSTs require
+explicit confirmation, verified user identity and a matching immutable receipt.
+The server returns an independence boolean, not actor identities. A successful
+write redirects to a fresh read; uncertain writes require reopening the case.
+No hosted feature flags or migrations have been enabled. No real reservation, repayment, refund, stock movement or payment
 provider action is possible. Historical corroboration remains distinct from
 current delivery evidence, purchase-snapshot classification, accepted policy,
 payment capture, capacity and financial eligibility checks.
 
-Next: private staff workspace and separately authorized exact-contract mapping
+Next: separately authorized exact-contract mapping
 to the payment rehearsal, including current delivery and approved policy checks.
 Do not copy return evidence into payment tables or generate financial inspection
 IDs from these IDs without that explicit contract. Do not apply this disposable
