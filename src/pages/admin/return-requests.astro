@@ -5,6 +5,7 @@ import {authenticateApiRequest} from '../../lib/supabase/api-auth';
 import {callProposedCommerceRpc} from '../../lib/supabase/proposed-commerce-rpc';
 import {allowTestReturnIntake,returnCopy,returnQueueFilterQuery,normalizeReturnQueueStage,returnQueueHref,returnQueueStages,returnQueueStage,type ReturnQueueStage,reviewReturnForm,allowTestReturnDecisions,decideReturnForm,returnReceiptMessage,allowTestReturnProgress,recordReturnProgressForm,type ReturnQueue} from '../../lib/buyer/return-intake.js';
 import {returnSafetyEnabled,returnSafetyCopy,returnSafetyLane} from '../../lib/commerce/return-policy-screening.js';
+import {allowTestReturnWorkload,normalizeReturnWorkload,type ReturnWorkload} from '../../lib/buyer/return-workload.js';
 import {readBoundedBody} from '../../lib/api/read-bounded-body';
 export const prerender=false;
 Astro.response.headers.set('Cache-Control','private, no-store');
@@ -14,10 +15,11 @@ Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
 const enabled=allowTestReturnIntake(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_INTAKE);
 const decisionsEnabled=allowTestReturnDecisions(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_INTAKE,import.meta.env.VETIT_TEST_RETURN_DECISIONS);
 const progressEnabled=allowTestReturnProgress(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_INTAKE,import.meta.env.VETIT_TEST_RETURN_DECISIONS,import.meta.env.VETIT_TEST_RETURN_PROGRESS);
+const workloadEnabled=allowTestReturnWorkload(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_INTAKE,import.meta.env.VETIT_TEST_RETURN_DECISIONS,import.meta.env.VETIT_TEST_RETURN_PROGRESS,import.meta.env.VETIT_TEST_RETURN_SAFETY,import.meta.env.VETIT_TEST_RETURN_WORKLOAD);
 const auth=enabled?await authenticateApiRequest(Astro.request,Astro.cookies):{state:'unavailable' as const};
 if(enabled&&auth.state==='unauthenticated')return Astro.redirect('/admin/login',302);
 const staff=auth.state==='authenticated'&&[true,'true'].includes(auth.user.app_metadata?.vetit_admin);
-let queue:ReturnQueue|null=null,uncertain=false,stage:ReturnQueueStage='all';
+let queue:ReturnQueue|null=null,workload:ReturnWorkload|null=null,uncertain=false,stage:ReturnQueueStage='all';
 if(Astro.request.method==='POST'&&enabled&&staff){
  const result=Astro.url.searchParams.has('progress')
   ?await recordReturnProgressForm(Astro.request,auth,progressEnabled,readBoundedBody,async args=>{
@@ -43,6 +45,14 @@ else if(auth.state==='authenticated'){
   if(error)throw Error();queue=normalizeReturnQueueStage(data,stage);
  }catch{if(!uncertain)Astro.response.status=503;}
 }
+// Independent, optional read: a missing/stale summary never disables a
+// valid paginated queue, changes a request or runs for a mutation.
+if(workloadEnabled&&queue&&staff&&auth.state==='authenticated'&&Astro.request.method==='GET'){
+ try{
+  const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_return_intake_workload',{});
+  if(error)throw Error();workload=normalizeReturnWorkload(data);
+ }catch{/* show unavailable, never substitute current-page counts */}
+}
 const last=queue?.rows.at(-1),next=queue?.more&&last?returnQueueHref(stage,last):null;
 const copy=returnCopy('en'),safety=returnSafetyCopy('en');
 const safetyEnabled=returnSafetyEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_RETURN_SAFETY);
@@ -51,6 +61,16 @@ const safetyEnabled=returnSafetyEnabled(import.meta.env.PUBLIC_SUPABASE_URL,impo
 <body><div class="page-shell"><SiteHeader adminMode/><main class="product-showcase admin-page"><h1>Item return requests</h1>
 {enabled&&staff?<><p>Review the exact delivered item, quantity and applicable policy. A referral is not a return authorisation, inspection, pickup, refund or stock adjustment. Check order, payment, policy and existing return evidence before taking any separate action.</p>
 <p><a href="/admin/orders">Order overview</a> · <a href={returnQueueHref(stage)}>Refresh selected queue</a></p>
+{workloadEnabled&&Astro.request.method==='GET'&&(workload?<section class="seller-panel" aria-labelledby="return-workload-heading">
+ <h2 id="return-workload-heading">Return workload</h2>
+ <p><a href={returnQueueHref('all')} aria-current={stage==='all'?'page':undefined}>All recorded requests: <strong>{workload.total}</strong></a></p>
+ <nav aria-label="Return workflow stages"><ul class="return-workload-grid">{workload.stages.map(row=><li class="return-workload-item">
+  <a href={returnQueueHref(row.stage)} aria-current={stage===row.stage?'page':undefined}>{returnQueueStages[row.stage]}: <strong>{row.count}</strong></a>
+  {row.oldestRequestedAt&&<p>Oldest request: <time datetime={row.oldestRequestedAt}>{new Date(row.oldestRequestedAt).toLocaleString('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata',timeZoneName:'short'})}</time></p>}
+  {row.ownCount>0&&!['declined','inspected'].includes(row.stage)&&<p>Your own requests: {row.ownCount} — another staff member must handle these.</p>}
+ </li>)}</ul></nav>
+ <p>Counts cover all recorded requests, not only this page. They can change as staff work. They are not refund approvals or a count of payable refunds.</p>
+</section>:<p role="status">Return workload summary unavailable. Use the existing queue filters below.</p>)}
 <form method="get" action="/admin/return-requests" class="seller-form">
  <label>Workflow stage <select name="stage">{Object.entries(returnQueueStages).map(([key,label])=><option value={key} selected={stage===key}>{label}</option>)}</select></label>
  <button type="submit" class="button button-secondary small-button">Filter requests</button>
@@ -106,3 +126,10 @@ const safetyEnabled=returnSafetyEnabled(import.meta.env.PUBLIC_SUPABASE_URL,impo
 {row.decision?.outcome==='arrange_return'&&!row.inspection&&row.recordedDeliveredQuantity<row.quantity&&<p role="status">The recorded delivery evidence no longer supports the full return quantity. Refer this case to support; do not create a new instruction or inspection record.</p>}
 </li>)}</ul>:<p>No return requests in this stage on this page.</p>}{next&&<p><a href={next}>Next requests</a></p>}</>:<p role="alert">Return request queue unavailable.</p>}</>:<p role="alert">Return request queue unavailable or access denied.</p>}
 <p><a href="/admin">Return to administration</a></p></main></div></body></html>
+
+<style>
+ .return-workload-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;list-style:none;padding:0;margin:12px 0;}
+ .return-workload-item{border:1px solid #e8e1ed;border-radius:8px;padding:12px;min-width:0;}
+ .return-workload-item p{margin:6px 0 0;font-size:.9rem;}
+ .return-workload-item a[aria-current='page']{font-weight:700;text-decoration:underline;}
+</style>

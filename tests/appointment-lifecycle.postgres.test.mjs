@@ -800,6 +800,19 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     for(const invalid of [null,'all','refund_ready'])assert.equal((await stageQueue(owner,invalid)).state,'invalid_request');
     assert.equal((await stageQueue(owner,'inspected',administrator,classified.requestedAt)).state,'invalid_request');
     await assert.rejects(()=>sql("set role anon;select public.vetit_return_intake_queue_stage('inspected',null,null)"),/permission denied/);
+    await sql(await readFile(new URL('../supabase/test-project/customer-return-workload.proposal.sql',import.meta.url),'utf8'));
+    const workload=(actor,claims=administrator)=>rpc(actor,'vetit_return_intake_workload','',claims);
+    const beforeWorkload=await workload(owner);
+    assert.equal(beforeWorkload.state,'available');assert.equal(beforeWorkload.total,3);
+    assert.deepEqual(Object.fromEntries(beforeWorkload.stages.map(r=>[r.stage,r.count])),{awaiting_review:0,support_review:0,awaiting_decision:0,awaiting_instructions:0,awaiting_inspection:1,inspected:1,declined:1});
+    assert.ok(beforeWorkload.stages.every(r=>r.ownCount===0&&(r.count?typeof r.oldestRequestedAt==='string':r.oldestRequestedAt===null)));
+    assert.equal((await workload(alice)).stages.reduce((n,r)=>n+r.ownCount,0),2);
+    assert.deepEqual(await workload(alice,{}),{state:'restricted'});
+    assert.deepEqual(await workload(owner,fake),{state:'restricted'});
+    assert.deepEqual(await workload(owner,{...administrator,is_anonymous:true}),{state:'restricted'});
+    for(const role of ['anon','service_role'])await assert.rejects(()=>sql(`set role ${role};select public.vetit_return_intake_workload()`),/permission denied/);
+    assert.doesNotMatch(JSON.stringify(beforeWorkload),/requestId|orderId|customer_profile_id|PRIVATE_RETURN_ADDRESS/);
+
     assert.equal((await read(alice)).rows[0].request.currentCategorySlug,undefined);
     assert.equal((await queue(alice)).state,'restricted');
     await assert.rejects(()=>sql(`set role authenticated;select vetit_return_intake.current_category_slug('${order}','${item}')`),/permission denied/);
@@ -839,6 +852,13 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
         const page=await stageQueue(owner,stage);assert.deepEqual(page.rows.map(r=>r.requestId),['d5100000-0000-4000-8000-'+String(n).padStart(12,'0')]);
       }
       assert.doesNotMatch(JSON.stringify(initialStage),/customer_profile_id|reviewer_profile_id|PRIVATE_RETURN_ADDRESS/);
+      const fullWorkload=await workload(owner);
+      assert.equal(fullWorkload.total,32);
+      assert.deepEqual(Object.fromEntries(fullWorkload.stages.map(r=>[r.stage,r.count])),{awaiting_review:26,support_review:1,awaiting_decision:1,awaiting_instructions:1,awaiting_inspection:1,inspected:1,declined:1});
+      assert.equal(fullWorkload.stages.find(r=>r.stage==='awaiting_review').oldestRequestedAt,'2026-12-27T10:00:00.000000Z');
+      assert.equal((await workload(alice)).stages.reduce((n,r)=>n+r.ownCount,0),31);
+      assert.equal(fullWorkload.stages.find(r=>r.stage==='awaiting_review').count,initialStage.rows.length+secondStage.rows.length);
+
       assert.equal(await sql(`select count(*) from public.payments where order_id='${queueOrder}'`),'0');
     } finally {
       if(seededQueue)await sql(`begin;
@@ -849,6 +869,7 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
         delete from public.orders where id='${queueOrder}';
         commit;`);
     }
+    assert.deepEqual(await workload(owner),beforeWorkload);
   });
   if(fullMarketplace) await t.test('exact variant return policy candidates: independent review, stale catalogue, safe scope and immutable history',async()=>{
     await sql(await readFile(new URL('../supabase/test-project/product-return-policies.proposal.sql',import.meta.url),'utf8'));
