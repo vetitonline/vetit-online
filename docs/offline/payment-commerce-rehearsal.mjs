@@ -18,7 +18,7 @@ import {createTestCheckoutBinding} from '../../src/lib/payments/payment-checkout
 import {createPaidTestOrder} from '../../src/lib/payments/paid-test-order.server.js';
 import {createTestRefundLedger} from '../../src/lib/payments/test-refund-ledger.server.js';
 import {createTestCancellation} from '../../src/lib/payments/test-cancellation.server.js';
-import {createTestProductReturn} from '../../src/lib/payments/test-product-return.server.js';
+import {createTestProductReturn,routineReturnMarketDay} from '../../src/lib/payments/test-product-return.server.js';
 import {createTestPayableChargeAuthority} from '../../src/lib/commerce/payable-charge-authority.server.js';
 import {createTestPayableCheckoutHost} from '../../src/lib/payments/payable-checkout-host.server.js';
 import {requestPreparedPayableContext} from '../../src/lib/commerce/payable-prepare-client.js';
@@ -27,7 +27,7 @@ import {createLockedReturnPolicyRegistryReader} from '../../src/lib/payments/ret
 import {readReview,readCatalogue,createLockedCheckout} from './payment-commerce-readers.mjs';
 
 const names=['payment-commerce-baseline.sql','authoritative-inventory.sql','authoritative-reservations.sql','payment-event-inbox.sql',
- 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-aware-expiry.sql','payment-return-policy-acceptance.sql','payment-charge-authority.sql','payment-order-observation.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-recovery-capture.sql','payment-recovery-resolution.sql','payment-notification-auth-baseline.sql','payment-return-policy-registry-baseline.sql','../../supabase/test-project/product-return-policies.proposal.sql','../../supabase/test-project/product-return-policy-releases.proposal.sql','../../supabase/test-project/customer-payment-notifications.proposal.sql'];
+ 'payment-checkout-bindings.sql','payment-order-receipts.sql','payment-aware-expiry.sql','payment-return-policy-acceptance.sql','payment-charge-authority.sql','payment-order-observation.sql','payment-refund-ledger.sql','payment-cancellation-ledger.sql','payment-return-ledger.sql','payment-recovery-capture.sql','payment-recovery-resolution.sql','payment-notification-auth-baseline.sql','payment-return-policy-registry-baseline.sql','payment-return-capacity-budget.sql','../../supabase/test-project/product-return-policies.proposal.sql','../../supabase/test-project/product-return-policy-releases.proposal.sql','../../supabase/test-project/customer-payment-notifications.proposal.sql'];
 const sql=names.map(name=>readFileSync(new URL(name,import.meta.url),'utf8'));
 for(const [i,name] of names.entries()){
  if(name.startsWith('payment-')||name.endsWith('customer-payment-notifications.proposal.sql'))assert.ok(sql[i].indexOf("current_database() <> 'vetit_payment_inbox_scratch'")>=0);
@@ -84,7 +84,7 @@ async function run(){
  }
  const category=randomUUID(),sensitiveCategory=randomUUID(),actor=randomUUID(),policyReviewer=randomUUID();
  async function as(role,uid,fn,commit=false){
-  assert.ok(['anon','authenticated','vetit_payment_notifier'].includes(role));
+  assert.ok(['anon','authenticated','service_role','vetit_payment_notifier'].includes(role));
   const c=await pool.connect();
   try{await c.query('begin');await c.query('set local role '+role);await c.query("select set_config('request.jwt.claim.sub',$1,true)",[uid??'']);const result=await fn(c);await c.query(commit?'commit':'rollback');return result;}
   catch(e){await c.query('rollback');throw e;}finally{c.release();}
@@ -318,15 +318,19 @@ async function run(){
   await q("update public.fulfilments set status='delivered',carrier='Synthetic carrier',tracking_reference='SYNTHETIC',shipped_at=now(),delivered_at=now() where order_id=$1",[placed.orderId]);
   const item=await row('select id from public.order_items where order_id=$1',[placed.orderId]);
   const key={providerOrderId:b.providerOrderId,orderItemId:item.id,requestId:randomUUID()};
-  const deliveredAt=await row('select delivered_at from public.fulfilments where order_id=$1',[placed.orderId]);
-  const deliveredAtMs=new Date(deliveredAt.delivered_at).getTime();
   const linked=await row(`select l.order_id,l.inventory_id,a.manifest_digest,a.accepted_at_ms,a.manifest from vetit_payments.order_return_policy_links l
    join vetit_payments.return_policy_acceptances a using(hold_attempt,manifest_digest) where l.order_item_id=$1`,[item.id]);
   assert.equal(linked.order_id,placed.orderId);assert.equal(linked.inventory_id,b.sku);assert.equal(linked.manifest_digest,b.acceptance.manifestDigest);
   assert.equal(Number(linked.accepted_at_ms),b.acceptance.acceptedAtMs);assert.equal(linked.manifest.lines[0].disclosureText,b.policy.disclosureText);
   assert.equal((await order.confirm(b.providerOrderId)).state,'already_confirmed');
   await assert.rejects(q('delete from vetit_payments.order_return_policy_links where order_item_id=$1',[item.id]),/immutable/);
-  const automaticReturns=createTestProductReturn({...cfg,readLockedRestockPolicy:async()=>null,readLockedAutomationEvidence:async(client,x)=>{
+  // Fixture-only evidence identities are stable for the synthetic request,
+  // never actual staff inspection evidence or a provider approval.
+  const syntheticInspections=new Map();
+  const readLockedAutomationEvidence=async(client,x)=>{
+   const {rows:[delivery]}=await client.query("select delivered_at from public.fulfilments where order_id=$1 and status='delivered'",[x.orderId]);
+   const deliveredAtMs=new Date(delivery?.delivered_at).getTime();
+   if(!syntheticInspections.has(x.requestId))syntheticInspections.set(x.requestId,randomUUID());
    const scope={orderItemId:x.orderItemId,listingId:x.listingId,variantId:x.variantId,businessId:x.businessId};
    const {rows:[inventory]}=await client.query('select id from public.inventory_levels where product_variant_id=$1 and business_id=$2 and stock_location is null',[x.variantId,x.businessId]);
    const [p]=inventory?await readPublished(client,[{inventoryId:inventory.id,listingId:x.listingId,variantId:x.variantId,sellerId:x.businessId,unitMinor:x.unitPriceMinor}]):[];
@@ -335,9 +339,16 @@ async function run(){
     // the immutable accepted order link instead. Only current review is read here.
     policy:{...scope,revision:'FORGED-POLICY',automationEnabled:false},
     currentReview:p&&{...scope,categorySlug:p.categorySlug,classification:p.classification,policyRevision:p.policyRevision,releaseId:p.releaseId,scopeToken:p.scopeToken,disclosureDigest:p.disclosureDigest,automationEnabled:p.automationEnabled,autoLimitMinor:p.autoLimitMinor},
-    inspection:{inspectionId:randomUUID(),requestId:x.requestId,orderItemId:x.orderItemId,quantityReceived:1,verified:true,verifiedReason:'changed_mind',disposition:'stock_review_candidate',recordedAtMs:x.nowMs},
+    inspection:{inspectionId:syntheticInspections.get(x.requestId),requestId:x.requestId,orderItemId:x.orderItemId,quantityReceived:1,verified:true,verifiedReason:'changed_mind',disposition:'stock_review_candidate',recordedAtMs:x.nowMs},
     risk:{requestId:x.requestId,state:'clear',checkedAtMs:x.nowMs,validUntilMs:x.nowMs+60000,dailyRemainingMinor:100000},merchandiseOnlyVerified:true};
-  }});
+  };
+  const automaticReturns=createTestProductReturn({...cfg,readLockedRestockPolicy:async()=>null,readLockedAutomationEvidence});
+  const capacityReturns=createTestProductReturn({...cfg,readLockedRestockPolicy:async()=>null,readLockedAutomationEvidence,capacityMode:'synthetic-rehearsal'});
+  const capacityOther=await seed('ReturnCapacityOther','capture',null,'ordinary'),capacityOrder=await order.confirm(capacityOther.providerOrderId);
+  assert.equal(capacityOrder.state,'confirmed_test_order');
+  await q("update public.fulfilments set status='delivered',carrier='Synthetic carrier',tracking_reference='SYNTHETIC',shipped_at=now(),delivered_at=now() where order_id=$1",[capacityOrder.orderId]);
+  const capacityItem=await row('select id from public.order_items where order_id=$1',[capacityOrder.orderId]);
+  const otherKey={providerOrderId:capacityOther.providerOrderId,orderItemId:capacityItem.id,requestId:randomUUID()};
   const counts=()=>row("select (select count(*)::int from vetit_payments.return_requests) returns,(select count(*)::int from vetit_payments.refund_requests) refunds,(select count(*)::int from public.inventory_movements) moves");
   const countsBefore=await counts();
   assert.equal((await automaticReturns.previewAutomatic(key)).policyRevision,b.policy.policyRevision);
@@ -349,6 +360,50 @@ async function run(){
   const sharedBatch=await automaticReturns.previewAutomaticBatch({requests:[key,{...key,requestId:randomUUID()}]});
   assert.equal(sharedBatch.summary.routineCandidates,0);
   assert.equal(sharedBatch.reasonCounts.reused_item_or_inspection_review,2);
+  assert.deepEqual(await counts(),countsBefore);
+  // Capacity holds reserve only a synthetic internal risk budget, not money.
+  assert.equal((await automaticReturns.holdRoutineCapacity(key)).reason,'routine_capacity_disabled');
+  assert.equal((await capacityReturns.holdRoutineCapacity(key)).reason,'routine_daily_limit_unconfigured');
+  await assert.rejects(capacityReturns.holdRoutineCapacity({...key,amountMinor:1}),/not confirmed/);
+  assert.equal((await capacityReturns.previewAutomatic(otherKey)).state,'routine_candidate');
+  const clock=Number((await row('select floor(extract(epoch from clock_timestamp())*1000)::bigint now_ms')).now_ms);
+  const day=routineReturnMarketDay(clock);
+  await q("insert into vetit_payments.routine_return_daily_limits(provider,environment,account_id,market_day,limit_minor,review_reference) values('razorpay','test',$1,$2,50000,'SYNTHETIC-CAP-REVIEW')",[accountId,day]);
+  // Two different captures and otherwise valid claims must compete on the
+  // same exact account/day lock. A single capacity hold can fit.
+  locker=await pool.connect();await locker.query('begin');
+  await locker.query("select market_day from vetit_payments.routine_return_daily_limits where provider='razorpay' and environment='test' and account_id=$1 and market_day=$2 for update",[accountId,day]);
+  waiting=[capacityReturns.holdRoutineCapacity(key),capacityReturns.holdRoutineCapacity(otherKey)];
+  const concurrent=Promise.all(waiting);concurrent.catch(()=>{});
+  const capacityDeadline=Date.now()+3000;
+  while((await row("select count(*)::int n from pg_stat_activity where application_name='vetit_combined_scratch' and wait_event_type='Lock'")).n<2){
+   if(Date.now()>capacityDeadline)throw Error('Expected independent captures waiting on daily capacity lock');
+   await new Promise(resolve=>setTimeout(resolve,25));
+  }
+  await locker.query('commit');locker.release();locker=null;
+  const capacityResults=await concurrent;waiting=[];
+  assert.deepEqual(capacityResults.map(x=>x.state).sort(),['capacity_held','manual_review']);
+  assert.equal(capacityResults.find(x=>x.state==='manual_review').reason,'routine_daily_capacity_exhausted');
+  assert.equal(capacityResults.find(x=>x.state==='capacity_held').executionApproved,false);
+  const winner=capacityResults[0].state==='capacity_held'?key:otherKey,loser=winner===key?otherKey:key;
+  assert.deepEqual(await capacityReturns.holdRoutineCapacity(winner),{state:'capacity_already_held',requestId:winner.requestId,executionApproved:false});
+  assert.equal((await capacityReturns.holdRoutineCapacity({...winner,requestId:randomUUID()})).reason,'routine_capture_or_item_held');
+  await assert.rejects(capacityReturns.holdRoutineCapacity({...loser,requestId:winner.requestId}),/not confirmed/);
+  assert.equal((await capacityReturns.holdRoutineCapacity(loser)).reason,'routine_daily_capacity_exhausted');
+  const held=await row('select count(*)::int n,coalesce(sum(amount_minor),0)::int amount from vetit_payments.routine_return_capacity_holds');
+  assert.deepEqual(held,{n:1,amount:50000});
+  assert.deepEqual(await row('select limit_minor::int,held_minor::int from vetit_payments.routine_return_daily_limits'),{limit_minor:50000,held_minor:50000});
+  // Even a direct disposable fixture insert cannot exceed the locked cap.
+  const loserOrder=loser===key?placed.orderId:capacityOrder.orderId;
+  await assert.rejects(q(`insert into vetit_payments.routine_return_capacity_holds(provider,environment,account_id,market_day,request_id,provider_order_id,order_id,order_item_id,inspection_id,quantity,amount_minor,policy_revision,held_at_ms)
+    values('razorpay','test',$1,$2,$3,$4,$5,$6,$7,1,50000,'SYNTHETIC-REVIEW',$8)`,[accountId,day,randomUUID(),loser.providerOrderId,loserOrder,loser.orderItemId,randomUUID(),clock]),/Routine return capacity exceeded/);
+  assert.equal((await q('insert into vetit_payments.routine_return_capacity_holds select * from vetit_payments.routine_return_capacity_holds on conflict do nothing')).rowCount,0);
+  await assert.rejects(q('update vetit_payments.routine_return_daily_limits set limit_minor=100000'),/immutable/);
+  await assert.rejects(q('delete from vetit_payments.routine_return_capacity_holds'),/immutable/);
+  await assert.rejects(q('update vetit_payments.routine_return_daily_limits set held_minor=0'),/immutable/);
+  for(const role of ['anon','authenticated','service_role'])for(const table of ['routine_return_daily_limits','routine_return_capacity_holds'])await assert.rejects(as(role,b.buyerId,c=>c.query('select * from vetit_payments.'+table)),e=>e.code==='42501');
+  assert.deepEqual(await row('select count(*)::int n,coalesce(sum(amount_minor),0)::int amount from vetit_payments.routine_return_capacity_holds'),held);
+  assert.equal((await row('select held_minor::int from vetit_payments.routine_return_daily_limits')).held_minor,held.amount);
   assert.deepEqual(await counts(),countsBefore);
   await approveRelease(await stageRelease(b.policy,b.policy.disclosureText+' Synthetic superseding release.'));
   assert.equal((await automaticReturns.previewAutomatic(key)).reason,'current_policy_review_required');

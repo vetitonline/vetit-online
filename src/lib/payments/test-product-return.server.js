@@ -11,7 +11,13 @@ const token=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
 const fail=()=>{throw Error('Test product return not confirmed');};
 const review=reason=>({state:'manual_review',reason});
 const where='provider=$1 and environment=$2 and account_id=$3';
-export function createTestProductReturn({pool,enabled=false,databaseMode,environment,accountId,readLockedRestockPolicy,readLockedAutomationEvidence}={}){
+// India launch-market calendar day, independent of the server timezone.
+export function routineReturnMarketDay(ms){
+ if(!Number.isSafeInteger(ms)||ms<0)fail();
+ const d=new Date(ms+19800000);if(!Number.isFinite(d.getTime()))fail();
+ const day=d.toISOString().slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(day))fail();return day;
+}
+export function createTestProductReturn({pool,enabled=false,databaseMode,environment,accountId,readLockedRestockPolicy,readLockedAutomationEvidence,capacityMode}={}){
  if(enabled!==true||databaseMode!=='disposable-test'||environment!=='test'||typeof accountId!=='string'||
     !/^acc_[A-Za-z0-9]{1,96}$/.test(accountId)||typeof pool?.connect!=='function'||typeof readLockedRestockPolicy!=='function')fail();
  const params=['razorpay','test',accountId];
@@ -78,11 +84,7 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
  // Read-only preview under the existing capture/order/item locks. The trusted
  // evidence reader must load accepted purchase policy, current SKU review,
  // actual inspection and risk state; never accept them from a caller.
- async function previewAutomatic(x){
-  if(!x||!validKey(x)||Object.keys(x).sort().join(',')!=='orderItemId,providerOrderId,requestId')fail();
-  if(typeof readLockedAutomationEvidence!=='function')return review('automation_evidence_unavailable');
-  return tx(async client=>{
-   const s=await read(client,x.providerOrderId,x.orderItemId);if(!s)return review('delivered_item_unavailable');
+ async function planLocked(client,s,x,checkedAt){
    if(s.requests.some(r=>r.request_id===x.requestId)||s.refunds.some(r=>r.request_id===x.requestId))return review('existing_return_or_refund');
    // A split delivery needs allocation-specific timing; don't extend an
    // earlier parcel's policy window using the latest parcel.
@@ -94,15 +96,66 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
    let policy;try{policy=await readPurchasedReturnPolicy(client,line,s.sku,s.b);}catch{return review('purchase_policy_unverified');}
    if(!policy)return review('purchase_policy_unverified');
    if(policy.classification!=='ordinary_nonregulated')return review('sensitive_or_unclassified');
-   const checkedAt=await now(client);
    let e;try{e=await readLockedAutomationEvidence(client,{...line,requestId:x.requestId,providerOrderId:x.providerOrderId,nowMs:checkedAt});}catch{return review('automation_evidence_unavailable');}
    if(!e||e.claim?.requestId!==x.requestId||e.claim.deliveredAtMs!==deliveryMs)return review('automation_evidence_unavailable');
    const remainingDeliveredQuantity=s.delivered-sum(s.requests.filter(r=>r.order_item_id===x.orderItemId),'quantity');
    const reserved=sum(s.requests,'refund_minor')+sum(s.refunds.filter(r=>r.reason!=='return_approved'),'amount_minor');
    const remainingMinor=Number(s.c.amount_minor)-reserved;
    if(!Number.isSafeInteger(reserved)||!Number.isSafeInteger(remainingMinor))return review('refund_budget_unavailable');
-   return planRoutineReturnRefund({line,claim:e.claim,policy,currentReview:e.currentReview,inspection:e.inspection,risk:e.risk,
-    payment:{scopeVerified:true,currencyCode:'INR',merchandiseOnlyVerified:e.merchandiseOnlyVerified===true,remainingMinor,remainingDeliveredQuantity},nowMs:checkedAt});
+   const evaluatedAt=await now(client);
+   const result=planRoutineReturnRefund({line,claim:e.claim,policy,currentReview:e.currentReview,inspection:e.inspection,risk:e.risk,
+    payment:{scopeVerified:true,currencyCode:'INR',merchandiseOnlyVerified:e.merchandiseOnlyVerified===true,remainingMinor,remainingDeliveredQuantity},nowMs:evaluatedAt});
+   return result.state==='routine_candidate'?{result,riskValidUntilMs:e.risk.validUntilMs}:result;
+ }
+ const exactKey=x=>x&&validKey(x)&&Object.keys(x).sort().join(',')==='orderItemId,providerOrderId,requestId';
+ async function previewAutomatic(x){
+  if(!exactKey(x))fail();
+  if(typeof readLockedAutomationEvidence!=='function')return review('automation_evidence_unavailable');
+  return tx(async client=>{
+   const s=await read(client,x.providerOrderId,x.orderItemId);if(!s)return review('delivered_item_unavailable');
+   const evaluated=await planLocked(client,s,x,await now(client));
+   return evaluated.result??evaluated;
+  });
+ }
+ // Disposable-only capacity rehearsal. Keys are not approval, amount or risk
+ // evidence. No payment ledger, stock, provider, or customer status write.
+ async function holdRoutineCapacity(x){
+  if(!exactKey(x))fail();
+  if(capacityMode!=='synthetic-rehearsal')return review('routine_capacity_disabled');
+  if(typeof readLockedAutomationEvidence!=='function')return review('automation_evidence_unavailable');
+  return tx(async client=>{
+   const s=await read(client,x.providerOrderId,x.orderItemId);if(!s)return review('delivered_item_unavailable');
+   const {rows:[existing]}=await client.query(`select * from vetit_payments.routine_return_capacity_holds where ${where} and request_id=$4`,[...params,x.requestId]);
+   if(existing){
+    if(existing.provider_order_id!==x.providerOrderId||existing.order_item_id!==x.orderItemId||existing.order_id!==s.receipt.order_id)fail();
+    // Historical receipt only. Never claim current policy/eligibility or a refund.
+    return {state:'capacity_already_held',requestId:x.requestId,executionApproved:false};
+   }
+   const day=routineReturnMarketDay(await now(client));
+   const dayKey=[...params,day];
+   const {rows:[budget]}=await client.query(`select limit_minor,held_minor from vetit_payments.routine_return_daily_limits where ${where} and market_day=$4 for update`,dayKey);
+   if(!budget)return review('routine_daily_limit_unconfigured');
+   const checkedAt=await now(client);
+   if(routineReturnMarketDay(checkedAt)!==day)return review('routine_budget_day_changed');
+   const {rows:conflicts}=await client.query(`select request_id from vetit_payments.routine_return_capacity_holds where ${where} and (provider_order_id=$4 or order_item_id=$5)`,[...params,x.providerOrderId,x.orderItemId]);
+   if(conflicts.length)return review('routine_capture_or_item_held');
+   const evaluated=await planLocked(client,s,x,checkedAt);
+   if(!evaluated.result)return evaluated;
+   const candidate=evaluated.result;
+   if(candidate.quantity>99)return review('quantity_requires_smaller_review');
+   const {rows:inspection}=await client.query(`select request_id from vetit_payments.routine_return_capacity_holds where ${where} and inspection_id=$4`,[...params,candidate.inspectionId]);
+   if(inspection.length)return review('routine_inspection_held');
+   const {rows:[usage]}=await client.query(`select coalesce(sum(amount_minor),0) as used_minor from vetit_payments.routine_return_capacity_holds where ${where} and market_day=$4`,dayKey);
+   const cap=Number(budget.limit_minor),used=Number(usage?.used_minor);
+   if(!positive(cap)||!Number.isSafeInteger(used)||used<0||used>cap||used!==Number(budget.held_minor))fail();
+   if(candidate.amountMinor>cap-used)return review('routine_daily_capacity_exhausted');
+   const heldAt=await now(client);
+   if(routineReturnMarketDay(heldAt)!==day)return review('routine_budget_day_changed');
+   if(heldAt>evaluated.riskValidUntilMs)return review('risk_review_required');
+   await write(client,`insert into vetit_payments.routine_return_capacity_holds(provider,environment,account_id,market_day,request_id,provider_order_id,order_id,order_item_id,inspection_id,quantity,amount_minor,policy_revision,held_at_ms)
+    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning request_id`,
+    [...dayKey,x.requestId,x.providerOrderId,s.receipt.order_id,x.orderItemId,candidate.inspectionId,candidate.quantity,candidate.amountMinor,candidate.policyRevision,heldAt]);
+   return {state:'capacity_held',requestId:x.requestId,executionApproved:false};
   });
  }
  // Approved item quantity and refundable merchandise amount come from an
@@ -176,5 +229,5 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
   });
  }
  // Only the internal disposable adapter may supply the exact request keys.
- return Object.freeze({approve,inspect,complete,previewAutomatic,previewAutomaticBatch:input=>previewRoutineReturnBatch(input,previewAutomatic)});
+ return Object.freeze({approve,inspect,complete,previewAutomatic,holdRoutineCapacity,previewAutomaticBatch:input=>previewRoutineReturnBatch(input,previewAutomatic)});
 }
