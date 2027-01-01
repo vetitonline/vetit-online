@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { executePostgresSql } from './appointment-postgres-runner.mjs';
 import { testAppointmentOperations } from './appointment-operations.postgres.mjs';
+import { verifyReturnEvidenceHandoff } from './return-evidence-handoff.postgres-cases.mjs';
 const enabled = process.env.VETIT_APPOINTMENT_DB_TESTS === '1';
 const fullMarketplace = process.env.VETIT_APPOINTMENT_FULL_MARKETPLACE_TESTS === '1';
 const owner = '10000000-0000-4000-8000-000000000001', alice = '10000000-0000-4000-8000-000000000002', bob = '10000000-0000-4000-8000-000000000003', charlie = '10000000-0000-4000-8000-000000000004', manager = '10000000-0000-4000-8000-000000000005';
@@ -958,6 +959,8 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     assert.equal(reviewOnly.state,'recorded');assert.equal(reviewOnly.outcome,'manual_review');
     assert.equal(reviewOnly.reportedReason,'other');assert.notEqual(reviewOnly.evidenceId,evidence.evidenceId);
     assert.equal(await sql('select count(*) from vetit_return_intake.evidence_reviews'),'2');
+    await verifyReturnEvidenceHandoff({sql,rpc,evidence,reviewOnly,owner,alice,bob,charlie,manager});
+    assert.deepEqual(await history(alice),aliceHistory);assert.deepEqual(await workload(owner),beforeWorkload);
     assert.doesNotMatch(JSON.stringify(await history(alice)),/evidenceId|claim_corroborated|manual_review|RETURN-INSPECTION-3/);
     for(const role of ['anon','service_role']){
       await assert.rejects(()=>sql(`set role ${role};select public.vetit_return_evidence(null,null,null)`),/permission denied/);
