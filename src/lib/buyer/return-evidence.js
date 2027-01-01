@@ -1,5 +1,5 @@
 // Private staff inspection evidence. No refund, stock or payment command.
-import {allowTestReturnProgress,returnReasons,returnInspectionDispositions} from './return-intake.js';
+import {allowTestReturnProgress,returnReasons,returnInspectionDispositions,ROUTINE_CONDITION_PROTOCOL} from './return-intake.js';
 import {returnSafetyEnabled} from '../commerce/return-policy-screening.js';
 import {orderId} from './order-contract.js';
 import {isSameOriginFormMutation} from '../api/request-security.js';
@@ -7,8 +7,11 @@ export const allowTestReturnEvidence=(origin,intake,decisions,progress,safety,ev
  allowTestReturnProgress(origin,intake,decisions,progress)&&returnSafetyEnabled(origin,safety)&&evidence==='true';
 export const canReviewReturnEvidence=auth=>auth?.state==='authenticated'&&auth.user?.is_anonymous!==true&&
  [true,'true'].includes(auth.user?.app_metadata?.vetit_admin)&&auth.user?.app_metadata?.vetit_return_evidence===true;
-export const canCorroborateReturnEvidence=v=>['damaged','wrong_item','not_as_described'].includes(v.reportedReason)&&
- returnInspectionDispositions.includes(v.inspectionDisposition)&&v.inspectionDisposition!=='specialist_review';
+// A distinct, versioned inspection attestation is required; an ordinary
+// stock-review or no-restock disposition is not change-of-mind proof.
+export const canCorroborateReturnEvidence=v=>v.reportedReason==='changed_mind'?
+ v.inspectionDisposition==='routine_condition_confirmed'&&v.inspectionPolicyReference===ROUTINE_CONDITION_PROTOCOL:
+ ['damaged','wrong_item','not_as_described'].includes(v.reportedReason)&&['stock_review_candidate','do_not_restock'].includes(v.inspectionDisposition);
 const exact=(v,keys)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const ref=v=>typeof v==='string'&&/^[A-Z0-9][A-Z0-9._-]{2,63}$/.test(v);
 const qty=v=>Number.isSafeInteger(v)&&v>=1&&v<=999;
@@ -37,6 +40,7 @@ export function returnEvidenceHref(row){
 function parseSnapshot(v){
  if(!returnReasons.includes(v.reportedReason)||!qty(v.quantityReceived)||!time(v.inspectedAt)||!ref(v.inspectionReference)||
   !ref(v.inspectionPolicyReference)||!ref(v.decisionPolicyReference)||!returnInspectionDispositions.includes(v.inspectionDisposition))throw Error('Invalid inspection evidence');
+ if(v.inspectionDisposition==='routine_condition_confirmed'&&(v.reportedReason!=='changed_mind'||v.inspectionPolicyReference!==ROUTINE_CONDITION_PROTOCOL))throw Error('Invalid routine condition attestation');
  return {...parseScope(v),reportedReason:v.reportedReason,quantityReceived:v.quantityReceived,inspectedAt:v.inspectedAt,
   inspectionReference:v.inspectionReference,inspectionPolicyReference:v.inspectionPolicyReference,inspectionDisposition:v.inspectionDisposition,decisionPolicyReference:v.decisionPolicyReference};
 }

@@ -6,7 +6,7 @@ import {normalizeReturnEvidence} from '../buyer/return-evidence.js';
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
 const exact=(x,keys)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const count=v=>Number.isSafeInteger(v)&&v>=0;
-const reasonSet=new Set(['damaged','wrong_item','not_as_described']);
+const reasonSet=new Set(['damaged','wrong_item','not_as_described','changed_mind']);
 // Round sub-millisecond records up, never authorize from a timestamp earlier
 // than the actual inspection or corroboration.
 function notBeforeMs(v){
@@ -47,6 +47,8 @@ export function mapCorroboratedReturnInspection({line,claim,policy,evidence,bind
     reviewedAt<inspectedAt||reviewedAt>nowMs||!count(risk?.checkedAtMs)||risk.checkedAtMs<reviewedAt)return null;
   return {inspectionId:binding.paymentInspectionId,requestId:claim.requestId,orderItemId:line.orderItemId,
    quantityReceived:r.quantityReceived,verified:true,verifiedReason:r.reportedReason,
-   disposition:r.inspectionDisposition,recordedAtMs:inspectedAt};
+   // Condition confirmation is not stock permission. The only mapped
+   // disposition is no-restock for the new routine condition lane.
+   disposition:claim.reason==='changed_mind'?'do_not_restock':r.inspectionDisposition,recordedAtMs:inspectedAt};
  }catch{return null;}
 }

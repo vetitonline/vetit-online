@@ -57,6 +57,14 @@ test('workspace and receipt are strict and precisely bound to all three IDs; tim
  for(const patch of [{reportedReason:'changed_mind'},{reportedReason:'other'},{inspectionDisposition:'specialist_review'}])assert.equal(E.canCorroborateReturnEvidence({...snapshot,...patch}),false);
  assert.equal(E.normalizeReturnEvidence({...receipt,reportedReason:'other',inspectionDisposition:'specialist_review',outcome:'manual_review'},args).outcome,'manual_review');
 });
+test('condition confirmation is narrow and cannot be substituted for generic inspection evidence',()=>{
+ const routine={...receipt,reportedReason:'changed_mind',inspectionDisposition:'routine_condition_confirmed',inspectionPolicyReference:intake.ROUTINE_CONDITION_PROTOCOL};
+ assert.deepEqual(E.normalizeReturnEvidence(routine,args),routine);
+ for(const patch of [{reportedReason:'damaged'},{inspectionPolicyReference:'WRONG-PROTOCOL'},{inspectionDisposition:'stock_review_candidate'},{inspectionDisposition:'do_not_restock'}]){
+  assert.equal(E.canCorroborateReturnEvidence({...routine,...patch}),false);
+  assert.throws(()=>E.normalizeReturnEvidence({...routine,...patch},args));
+ }
+});
 test('GET returns only the trusted scoped workspace and refuses disabled, unauthorized or malformed requests without RPC',async()=>{
  let calls=0;const invoke=async(kind,a)=>{calls++;assert.equal(kind,'read');assert.deepEqual(a,args);return{data:pending};};
  for(const a of authVariants)assert.equal((await execute(get(),a,true,invoke)).status,403);

@@ -16,10 +16,11 @@ create table vetit_return_intake.inspections(
  request_id uuid primary key references vetit_return_intake.arrangements(request_id) on delete restrict,
  staff_actor_id uuid not null references public.profiles(id) on delete restrict,
  quantity_received integer not null check(quantity_received between 1 and 999),
- disposition text not null check(disposition in ('stock_review_candidate','do_not_restock','specialist_review')),
+ disposition text not null check(disposition in ('stock_review_candidate','do_not_restock','specialist_review','routine_condition_confirmed')),
  inspection_reference text not null unique check(inspection_reference ~ '^[A-Z0-9][A-Z0-9._-]{2,63}$'),
  policy_reference text not null check(policy_reference ~ '^[A-Z0-9][A-Z0-9._-]{2,63}$'),
- recorded_at timestamptz not null default clock_timestamp()
+ recorded_at timestamptz not null default clock_timestamp(),
+ check(disposition<>'routine_condition_confirmed' or policy_reference='CM-CONDITION-TEST-V1')
 );
 alter table vetit_return_intake.arrangements enable row level security;
 alter table vetit_return_intake.inspections enable row level security;
@@ -36,12 +37,30 @@ create policy return_arrangement_insert on vetit_return_intake.arrangements for 
   select 1 from vetit_return_intake.requests r join vetit_return_intake.decisions d on d.request_id=r.request_id
   where r.request_id=arrangements.request_id and r.customer_profile_id<>auth.uid() and d.reason='policy_eligible'
    and arrangements.recorded_at>=d.decided_at and r.quantity<=vetit_return_intake.delivered_units(r.order_id,r.order_item_id)));
+-- Current category is a conservative source-side constraint, not proof of
+-- purchased policy. The payment planner still checks both purchase and current release.
+grant select(listing_id) on public.order_items to vetit_return_intake_runtime;
+grant select(id,category_id,business_id,kind) on public.listings to vetit_return_intake_runtime;
+grant select(id,slug,kind) on public.categories to vetit_return_intake_runtime;
+create policy routine_condition_listing_read on public.listings for select to vetit_return_intake_runtime
+ using(vetit_return_intake.staff() and exists(select 1 from public.order_items i where i.listing_id=listings.id and i.business_id=listings.business_id));
+create policy routine_condition_category_read on public.categories for select to vetit_return_intake_runtime using(vetit_return_intake.staff());
+create function vetit_return_intake.routine_condition_category_allowed(p_order uuid,p_item uuid) returns boolean
+language sql stable set search_path='' as $
+ select exists(select 1 from public.order_items i join public.listings l on l.id=i.listing_id and l.business_id=i.business_id and l.kind='product'
+ join public.categories c on c.id=l.category_id and c.kind in ('product','both')
+ where vetit_return_intake.staff() and i.order_id=p_order and i.id=p_item and c.slug in
+ ('pet-toys','pet-walking','aquatic-tanks','aquatic-filtration','bird-housing','bird-enrichment','small-animal-housing','herp-lighting','farm-equipment','equine-tack','poultry-housing','poultry-feeding-equipment'))
+$;
+revoke all on function vetit_return_intake.routine_condition_category_allowed(uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function vetit_return_intake.routine_condition_category_allowed(uuid,uuid) to vetit_return_intake_runtime;
 create policy return_inspection_insert on vetit_return_intake.inspections for insert to vetit_return_intake_runtime
  with check(vetit_return_intake.staff() and staff_actor_id=auth.uid() and exists(
   select 1 from vetit_return_intake.requests r join vetit_return_intake.decisions d on d.request_id=r.request_id
    join vetit_return_intake.arrangements a on a.request_id=r.request_id
   where r.request_id=inspections.request_id and r.customer_profile_id<>auth.uid() and d.reason='policy_eligible'
    and inspections.recorded_at>=a.recorded_at and inspections.quantity_received=r.quantity
+   and (inspections.disposition<>'routine_condition_confirmed' or (r.reason='changed_mind' and inspections.policy_reference='CM-CONDITION-TEST-V1' and vetit_return_intake.routine_condition_category_allowed(r.order_id,r.order_item_id)))
    and r.quantity<=vetit_return_intake.delivered_units(r.order_id,r.order_item_id)));
 create function vetit_return_intake.arrangement_json(p_request_id uuid) returns jsonb language sql stable set search_path='' as $$
  select jsonb_build_object('method',a.method,'recordedAt',a.recorded_at) from vetit_return_intake.arrangements a where a.request_id=p_request_id
@@ -85,7 +104,7 @@ begin
  if p_confirmed is distinct from true or p_order_id is null or p_item_id is null or p_request_id is null or p_quantity is null or p_quantity not between 1 and 999
  or p_expected_at is null or p_stage is null or p_stage not in ('arrange','inspect') or p_detail is null
  or (p_stage='arrange' and p_detail not in ('collection_instructions','dropoff_instructions'))
- or (p_stage='inspect' and p_detail not in ('stock_review_candidate','do_not_restock','specialist_review'))
+ or (p_stage='inspect' and p_detail not in ('stock_review_candidate','do_not_restock','specialist_review','routine_condition_confirmed'))
  or p_reference is null or p_reference !~ '^[A-Z0-9][A-Z0-9._-]{2,63}$' or p_policy_reference is null or p_policy_reference !~ '^[A-Z0-9][A-Z0-9._-]{2,63}$'
  then return jsonb_build_object('state','invalid_request');end if;
  perform pg_advisory_xact_lock(hashtextextended('vetit-return-intake:'||p_item_id::text,0));
@@ -94,6 +113,8 @@ begin
  select d.decided_at,d.policy_reference into approved_at,approved_policy from vetit_return_intake.decisions d where d.request_id=r.request_id and d.reason='policy_eligible';
  if not found then return jsonb_build_object('state','not_available');end if;
  if p_quantity<>r.quantity then return jsonb_build_object('state','conflict');end if;
+ if p_detail='routine_condition_confirmed' and (r.reason<>'changed_mind' or p_policy_reference<>'CM-CONDITION-TEST-V1' or not vetit_return_intake.routine_condition_category_allowed(r.order_id,r.order_item_id))
+ then return jsonb_build_object('state','invalid_request');end if;
  if p_stage='arrange' then
   if p_expected_at<>approved_at or p_policy_reference<>approved_policy then return jsonb_build_object('state','conflict');end if;
   select a.method,a.instruction_reference into existing_detail,existing_ref from vetit_return_intake.arrangements a where a.request_id=r.request_id;

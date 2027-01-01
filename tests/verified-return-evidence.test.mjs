@@ -63,6 +63,20 @@ test('a policy-eligible reason alone cannot yield a refund candidate',()=>{
  f.currentReview.releaseId=f.policy.releaseId;f.claim.reason='other';
  assert.deepEqual(assessRoutineReturnPolicy(f),{state:'manual_review',reason:'claim_requires_review'});
 });
+test('change-of-mind requires a distinct condition proof under the exact protocol and never maps to restock',()=>{
+ const f=fixture();f.claim.reason='changed_mind';f.policy.eligibleReasons=['changed_mind'];f.evidence.reportedReason='changed_mind';
+ for(const disposition of ['stock_review_candidate','do_not_restock','specialist_review','routine_condition_confirmed']){
+  f.evidence.inspectionDisposition=disposition;f.binding.evidenceDigest=corroborationDigest(f.evidence);
+  assert.equal(mapCorroboratedReturnInspection(f),null);
+ }
+ f.evidence.inspectionPolicyReference='CM-CONDITION-TEST-V1';f.binding.evidenceDigest=corroborationDigest(f.evidence);
+ assert.equal(mapCorroboratedReturnInspection(f)?.disposition,'do_not_restock');
+ assert.equal(plan(f).state,'routine_candidate');
+ f.policy.classification='sensitive_health';assert.equal(plan(f).reason,'sensitive_or_unclassified');
+ f.policy.classification='ordinary_nonregulated';f.currentReview.releaseId=id(99);assert.equal(plan(f).reason,'current_policy_review_required');
+ f.currentReview.releaseId=f.policy.releaseId;f.evidence.inspectionPolicyReference='UNAPPROVED-PROTOCOL';
+ f.binding.evidenceDigest=corroborationDigest(f.evidence);assert.equal(mapCorroboratedReturnInspection(f),null);
+});
 test('manual, pending, specialty, mismatched or mutated receipts cannot be mapped',()=>{
  for(const patch of [
   {state:'pending'},{outcome:'manual_review'},{inspectionDisposition:'specialist_review'},

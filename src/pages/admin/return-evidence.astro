@@ -22,7 +22,7 @@ if(result.redirectHref)return Astro.redirect(result.redirectHref,303);
 Astro.response.status=result.status;
 const workspace=result.workspace,copy=returnCopy('en');
 const formatDate=(v:string)=>new Date(v).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});
-const dispositionLabels={stock_review_candidate:'Candidate for separate stock review',do_not_restock:'Do not restock',specialist_review:'Specialist review required'};
+const dispositionLabels={stock_review_candidate:'Candidate for separate stock review',do_not_restock:'Do not restock',specialist_review:'Specialist review required',routine_condition_confirmed:'Routine condition confirmed — no restock'};
 const failureMessage=result.state==='conflict'?'The recorded evidence has changed or another review already exists. Reopen the return from the queue before taking any further action.':
  result.state==='manual_review_required'?'This case requires manual review. Reopen the return and check the evidence.':
  result.state==='not_available'?'No reviewable inspection is available for this return.':
@@ -56,6 +56,7 @@ const failureMessage=result.state==='conflict'?'The recorded evidence has change
 </section>:workspace.mayReview&&auth.state==='authenticated'?<section class="seller-panel" aria-labelledby="record-review">
  <h2 id="record-review">Record independent review</h2>
  <p>Check the real inspection evidence and original claim before recording an outcome. If the evidence is uncertain or needs specialist assessment, select manual review. Do not assess refund eligibility on this page.</p>
+ {workspace.reportedReason==='changed_mind'&&<p>Independently verify the condition evidence for the exact ordinary item and full quantity: complete, unused, undamaged, clean and safe to handle, with required packaging, seals and accessories intact. If any check is missing or uncertain, select manual review. Do not approve restocking.</p>}
  {!canCorroborateReturnEvidence(workspace)&&<p role="status">The recorded reason or specialist inspection requires manual review.</p>}
  <form method="post" action={returnEvidenceHref(workspace)} class="seller-form">
   <input type="hidden" name="expectedActor" value={auth.user.id}/>

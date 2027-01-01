@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {verifyAuthorizedMarketplacePaymentPair} from './authorized-marketplace-binding.postgres-cases.mjs';
 // These cases run only inside the existing fresh marketplace PostgreSQL test.
 // Uses its previously recorded staff evidence, never a copied fixture receipt.
-export async function verifyReturnEvidenceHandoff({sql,rpc,evidence,reviewOnly,owner,alice,bob,charlie,manager}){
+export async function verifyReturnEvidenceHandoff({sql,rpc,evidence,reviewOnly,routineEvidence,owner,alice,bob,charlie,manager}){
  await sql(await readFile(new URL('../supabase/test-project/customer-return-evidence-handoff.proposal.sql',import.meta.url),'utf8'));
  assert.equal(await sql("select count(*) from pg_roles where rolname in ('vetit_evidence_release_runtime','vetit_evidence_export_runtime','vetit_evidence_export_reader') and not rolcanlogin and not rolbypassrls and not rolsuper"),'3');
  const release={app_metadata:{vetit_admin:true,vetit_return_evidence_release:true}};
@@ -73,5 +73,21 @@ export async function verifyReturnEvidenceHandoff({sql,rpc,evidence,reviewOnly,o
  assert.equal(await sql('select count(*) from vetit_return_intake.evidence_handoff_authorizations'),'1');
  assert.equal(await sql('select count(*) from vetit_return_intake.evidence_handoff_withdrawals'),'1');
  await assert.rejects(()=>sql('delete from vetit_return_intake.evidence_handoff_withdrawals'),/immutable/);
+ },nextSource:async()=>{
+  const routineWorkspace=await workspace(manager,routineEvidence);assert.equal(routineWorkspace.state,'available');assert.equal(routineWorkspace.mayAuthorize,true);
+  const snapshot=routineWorkspace.corroboration;
+  assert.equal(snapshot.inspectionDisposition,'routine_condition_confirmed');
+  assert.deepEqual(await authorize(bob,{r:routineEvidence,snapshot,reference:'CM-HANDOFF-TEST'}),{state:'restricted'});
+  assert.deepEqual(await authorize(charlie,{r:routineEvidence,snapshot,reference:'CM-HANDOFF-TEST'}),{state:'restricted'});
+  assert.deepEqual(await authorize(manager,{r:routineEvidence,snapshot:{...snapshot,inspectionDisposition:'do_not_restock'},reference:'CM-HANDOFF-TEST'}),{state:'conflict'});
+  const approved=await authorize(manager,{r:routineEvidence,snapshot,reference:'CM-HANDOFF-TEST'});assert.equal(approved.state,'authorized');
+  const sourceEnvelope=await read({r:routineEvidence,authorization:approved.authorizationId});assert.deepEqual(sourceEnvelope.corroboration,snapshot);
+  return {sourceEnvelope,withdraw:async()=>{
+   const result=await rpc(manager,'vetit_withdraw_return_evidence_handoff',args(...keys(routineEvidence),approved.authorizationId,manager,'CM-HANDOFF-WITHDRAWN',true),release);
+   assert.equal(result.state,'withdrawn');
+   assert.equal(await read({r:routineEvidence,authorization:approved.authorizationId}),null);
+   assert.equal(await sql('select count(*) from vetit_return_intake.evidence_handoff_authorizations'),'2');
+   assert.equal(await sql('select count(*) from vetit_return_intake.evidence_handoff_withdrawals'),'2');
+  }};
  }});
 }

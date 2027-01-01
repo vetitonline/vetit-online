@@ -10,7 +10,7 @@ type EvidenceResponse={status:number;state:string;workspace?:ReturnEvidenceWorks
 type RpcResult={data:unknown;error?:unknown};
 export function allowTestReturnEvidence(origin:unknown,intake:unknown,decisions:unknown,progress:unknown,safety:unknown,evidence:unknown):boolean;
 export function canReviewReturnEvidence(auth:StaffAuth):boolean;
-export function canCorroborateReturnEvidence(v:Pick<ReturnEvidenceSnapshot,'reportedReason'|'inspectionDisposition'>):boolean;
+export function canCorroborateReturnEvidence(v:Pick<ReturnEvidenceSnapshot,'reportedReason'|'inspectionDisposition'|'inspectionPolicyReference'>):boolean;
 export function returnEvidenceQuery(params:URLSearchParams):ReturnEvidenceReadArgs;
 export function returnEvidenceHref(row:ReturnEvidenceScope):string;
 export function normalizeReturnEvidence(v:unknown,args:ReturnEvidenceReadArgs):ReturnEvidenceWorkspace;

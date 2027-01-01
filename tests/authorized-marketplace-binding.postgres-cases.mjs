@@ -7,8 +7,8 @@ import {createLockedAuthorizedMarketplaceBindingReader} from '../src/lib/payment
 import {createLockedSyntheticCorroborationReader} from '../src/lib/payments/return-evidence-binding-reader.server.js';
 import {corroborationDigest,mapCorroboratedReturnInspection} from '../src/lib/payments/verified-return-evidence.server.js';
 import {planRoutineReturnRefund} from '../src/lib/payments/return-automation.server.js';
-export async function verifyAuthorizedMarketplacePaymentPair({sourceEnvelope,withdraw}){
- if(process.env.VETIT_AUTHORIZED_EVIDENCE_BINDING_TESTS!=='1'){await withdraw();return;}
+export async function verifyAuthorizedMarketplacePaymentPair({sourceEnvelope,withdraw,nextSource}){
+ if(process.env.VETIT_AUTHORIZED_EVIDENCE_BINDING_TESTS!=='1'){await withdraw();if(nextSource)await (await nextSource()).withdraw();return;}
  const url=new URL(process.env.VETIT_APPOINTMENT_TEST_DATABASE_URL??'');
  if(!['postgres:','postgresql:'].includes(url.protocol)||url.hostname!=='127.0.0.1'||
   !/^\/vetit_disposable_marketplace_[a-z0-9_]+$/.test(url.pathname)||url.search||url.hash||url.password||!process.env.PGPASSWORD)
@@ -19,11 +19,6 @@ export async function verifyAuthorizedMarketplacePaymentPair({sourceEnvelope,wit
  const pool=new pg.Pool({...poolOptions,connectionString:paymentURL.toString()}),
   sourcePool=new pg.Pool({...poolOptions,connectionString:url.toString()});
  const q=(sql,args=[])=>pool.query(sql,args);
- const e=sourceEnvelope.corroboration,sourceInstanceId=sourceEnvelope.sourceInstanceId,accountId='acc_AuthorizedProof',providerOrderId='order_AuthorizedProof';
- const proposalId=randomUUID(),inspectionId=randomUUID(),releaseId=randomUUID(),revision='RETURN-PROOF',scopeToken='a'.repeat(64),disclosureDigest='b'.repeat(64);
- const payload=[proposalId,sourceInstanceId,sourceEnvelope.authorizationId,sourceEnvelope.sourceReceiptFingerprint,accountId,providerOrderId,e.orderId,e.orderItemId,
-  e.requestId,e.evidenceId,corroborationDigest(e),inspectionId,revision,releaseId,scopeToken,disclosureDigest];
- const insert="insert into vetit_payments.return_evidence_binding_proposals(proposal_id,source_instance_id,source_authorization_id,source_receipt_fingerprint,provider,environment,account_id,provider_order_id,order_id,order_item_id,request_id,evidence_id,evidence_digest,payment_inspection_id,policy_revision,release_id,scope_token,disclosure_digest) values($1,$2,$3,$4,'razorpay','test',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)";
  async function asRole(role,work){
   assert.ok(['vetit_evidence_binding_proposer','vetit_evidence_binding_reviewer'].includes(role));
   const c=await pool.connect();
@@ -36,10 +31,17 @@ export async function verifyAuthorizedMarketplacePaymentPair({sourceEnvelope,wit
   await q("do $guard$ begin if current_database()<>'vetit_payment_inbox_scratch' or host(inet_server_addr()) is distinct from '127.0.0.1' or to_regnamespace('vetit_payments') is not null then raise exception 'Fresh paired payment database required';end if;end $guard$;");
   await q("create schema vetit_payments;create table public.orders(id uuid primary key);create table public.order_items(id uuid primary key,order_id uuid not null references public.orders(id),currency_code text not null);"+
    "create table vetit_payments.order_receipts(provider text not null,environment text not null,account_id text not null,provider_order_id text not null,order_id uuid not null references public.orders(id),primary key(provider,environment,account_id,provider_order_id));");
+  await q(await readFile(new URL('../docs/offline/payment-return-evidence-bindings.sql',import.meta.url),'utf8'));
+  async function verifyOne({sourceEnvelope,withdraw},expected){
+ const e=sourceEnvelope.corroboration,sourceInstanceId=sourceEnvelope.sourceInstanceId,accountId='acc_AuthorizedProof',providerOrderId='order_AuthorizedProof'+expected;
+ const proposalId=randomUUID(),inspectionId=randomUUID(),releaseId=randomUUID(),revision='RETURN-PROOF',scopeToken='a'.repeat(64),disclosureDigest='b'.repeat(64);
+ const payload=[proposalId,sourceInstanceId,sourceEnvelope.authorizationId,sourceEnvelope.sourceReceiptFingerprint,accountId,providerOrderId,e.orderId,e.orderItemId,
+  e.requestId,e.evidenceId,corroborationDigest(e),inspectionId,revision,releaseId,scopeToken,disclosureDigest];
+ const insert="insert into vetit_payments.return_evidence_binding_proposals(proposal_id,source_instance_id,source_authorization_id,source_receipt_fingerprint,provider,environment,account_id,provider_order_id,order_id,order_item_id,request_id,evidence_id,evidence_digest,payment_inspection_id,policy_revision,release_id,scope_token,disclosure_digest) values($1,$2,$3,$4,'razorpay','test',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)";
+
   await q('insert into public.orders(id) values($1)',[e.orderId]);
   await q("insert into public.order_items(id,order_id,currency_code) values($1,$2,'INR')",[e.orderItemId,e.orderId]);
   await q("insert into vetit_payments.order_receipts values('razorpay','test',$1,$2,$3)",[accountId,providerOrderId,e.orderId]);
-  await q(await readFile(new URL('../docs/offline/payment-return-evidence-bindings.sql',import.meta.url),'utf8'));
   const config={enabled:true,databaseMode:'disposable-test',environment:'test',accountId,sourceInstanceId,sourceDatabaseName,sourcePool};
   const read=createLockedAuthorizedMarketplaceBindingReader(config);
   const legacy=createLockedSyntheticCorroborationReader(config);
@@ -75,12 +77,20 @@ export async function verifyAuthorizedMarketplacePaymentPair({sourceEnvelope,wit
   const inspection=mapCorroboratedReturnInspection({line,claim,policy,evidence:mapped.corroboration,binding:mapped.inspectionBinding,risk,providerOrderId,accountId,nowMs});
   assert.equal(inspection?.inspectionId,inspectionId);
   const payment={scopeVerified:true,currencyCode:'INR',merchandiseOnlyVerified:true,remainingMinor:100000,remainingDeliveredQuantity:e.quantityReceived};
-  assert.deepEqual(planRoutineReturnRefund({line,claim,policy,currentReview,inspection,risk,payment,nowMs}),{state:'manual_review',reason:'reason_not_approved_for_automation'});
+  const decision=planRoutineReturnRefund({line,claim,policy,currentReview,inspection,risk,payment,nowMs});
+  if(e.reportedReason==='changed_mind'){
+   assert.equal(inspection.disposition,'do_not_restock');
+   assert.deepEqual(decision,{state:'routine_candidate',requestId:e.requestId,orderItemId:e.orderItemId,quantity:e.quantityReceived,amountMinor:e.quantityReceived*1000,policyRevision:revision,inspectionId});
+   assert.equal(planRoutineReturnRefund({line,claim,policy:{...policy,classification:'sensitive_health'},currentReview,inspection,risk,payment,nowMs}).reason,'sensitive_or_unclassified');
+  }else assert.deepEqual(decision,{state:'manual_review',reason:'reason_not_approved_for_automation'});
   await withdraw();
   assert.equal(await locked(),null); // same immutable approved binding, now revoked at source
-  assert.equal((await q('select count(*)::int n from vetit_payments.return_evidence_binding_proposals')).rows[0].n,1);
-  assert.equal((await q('select count(*)::int n from vetit_payments.return_evidence_binding_approvals')).rows[0].n,1);
-  assert.equal((await q('select count(*)::int n from public.orders')).rows[0].n,1);
-  console.log('Paired marketplace authorization and payment binding: approved exact source, existing policy gate, fresh withdrawal and replay protection passed.');
+  assert.equal((await q('select count(*)::int n from vetit_payments.return_evidence_binding_proposals')).rows[0].n,expected);
+  assert.equal((await q('select count(*)::int n from vetit_payments.return_evidence_binding_approvals')).rows[0].n,expected);
+  assert.equal((await q('select count(*)::int n from public.orders')).rows[0].n,expected);
+  console.log('Paired marketplace authorization: '+e.reportedReason+' exact condition/reason, policy gate, fresh withdrawal and replay protection passed.');
+  }
+  await verifyOne({sourceEnvelope,withdraw},1);
+  if(nextSource)await verifyOne(await nextSource(),2);
  }finally{await Promise.allSettled([pool.end(),sourcePool.end()]);}
 }

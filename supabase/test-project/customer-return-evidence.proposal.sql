@@ -33,13 +33,15 @@ create table vetit_return_intake.evidence_reviews(
  quantity_received integer not null check(quantity_received between 1 and 999),
  inspection_reference text not null,
  inspection_policy_reference text not null,
- inspection_disposition text not null check(inspection_disposition in ('stock_review_candidate','do_not_restock','specialist_review')),
+ inspection_disposition text not null check(inspection_disposition in ('stock_review_candidate','do_not_restock','specialist_review','routine_condition_confirmed')),
  inspected_at timestamptz not null,
  decision_policy_reference text not null,
  outcome text not null check(outcome in ('claim_corroborated','manual_review')),
  reviewed_at timestamptz not null default clock_timestamp(),
  check(reviewed_at>=inspected_at),
- check(outcome<>'claim_corroborated' or (reported_reason in ('damaged','wrong_item','not_as_described') and inspection_disposition<>'specialist_review'))
+ check(inspection_disposition<>'routine_condition_confirmed' or (reported_reason='changed_mind' and inspection_policy_reference='CM-CONDITION-TEST-V1')),
+ check(outcome<>'claim_corroborated' or ((reported_reason in ('damaged','wrong_item','not_as_described') and inspection_disposition in ('stock_review_candidate','do_not_restock'))
+  or (reported_reason='changed_mind' and inspection_disposition='routine_condition_confirmed' and inspection_policy_reference='CM-CONDITION-TEST-V1')))
 );
 alter table vetit_return_intake.evidence_reviews enable row level security;
 revoke all on vetit_return_intake.evidence_reviews from public,anon,authenticated,service_role,vetit_return_intake_runtime;
@@ -112,7 +114,7 @@ begin
   or p_inspection_reference is null or p_inspection_reference !~ '^[A-Z0-9][A-Z0-9._-]{2,63}$'
   or p_inspection_policy is null or p_inspection_policy !~ '^[A-Z0-9][A-Z0-9._-]{2,63}$'
   or p_decision_policy is null or p_decision_policy !~ '^[A-Z0-9][A-Z0-9._-]{2,63}$'
-  or p_inspection_disposition is null or p_inspection_disposition not in ('stock_review_candidate','do_not_restock','specialist_review')
+  or p_inspection_disposition is null or p_inspection_disposition not in ('stock_review_candidate','do_not_restock','specialist_review','routine_condition_confirmed')
   or p_outcome is null or p_outcome not in ('claim_corroborated','manual_review')
  then return jsonb_build_object('state','invalid_request');end if;
  perform pg_advisory_xact_lock(hashtextextended('vetit-return-intake:'||p_item::text,0));
@@ -130,7 +132,8 @@ begin
  then return jsonb_build_object('state','conflict');end if;
  if r.decision_reason<>'policy_eligible' or r.recorded_at<r.decided_at or r.recorded_at>clock_timestamp()
  then return jsonb_build_object('state','not_available');end if;
- if p_outcome='claim_corroborated' and (r.reason not in ('damaged','wrong_item','not_as_described') or r.disposition='specialist_review')
+ if p_outcome='claim_corroborated' and not ((r.reason in ('damaged','wrong_item','not_as_described') and r.disposition in ('stock_review_candidate','do_not_restock'))
+  or (r.reason='changed_mind' and r.disposition='routine_condition_confirmed' and r.inspection_policy='CM-CONDITION-TEST-V1'))
  then return jsonb_build_object('state','manual_review_required');end if;
  select reviewer_id,outcome into prior from vetit_return_intake.evidence_reviews where request_id=p_request;
  if found then

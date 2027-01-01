@@ -757,6 +757,7 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     await sql(`update public.fulfilments set delivered_at=null where id='${delivered}'`);
     assert.equal((await progress(owner,arranged,'inspect')).state,'not_available');
     await sql(`update public.fulfilments set delivered_at=now()-interval '1 day' where id='${delivered}'`);
+    assert.equal((await progress(owner,arranged,'inspect',{detail:'routine_condition_confirmed',policy:'CM-CONDITION-TEST-V1'})).state,'invalid_request');
     const inspectedRace=await Promise.all([progress(owner,arranged,'inspect'),progress(owner,arranged,'inspect',{detail:'stock_review_candidate'})]);
     assert.equal(inspectedRace.filter(x=>x.state==='recorded').length,1);assert.equal(inspectedRace.filter(x=>x.state==='conflict').length,1);
     const winner=inspectedRace.find(x=>x.state==='recorded');
@@ -959,9 +960,47 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     assert.equal(reviewOnly.state,'recorded');assert.equal(reviewOnly.outcome,'manual_review');
     assert.equal(reviewOnly.reportedReason,'other');assert.notEqual(reviewOnly.evidenceId,evidence.evidenceId);
     assert.equal(await sql('select count(*) from vetit_return_intake.evidence_reviews'),'2');
-    // The specialist inspection above intentionally changed the older queue/history snapshot.
+    // A separate real source workflow records the new condition-specific
+    // attestation, not a reused generic inspection or an injected receipt.
+    const routineOrder='d2000000-0000-4000-8000-000000000099',routineItem='d3000000-0000-4000-8000-000000000099',routineParcel='d4000000-0000-4000-8000-000000000099';
+    await sql(`begin;
+      insert into public.orders(id,customer_profile_id,market_code,order_status,currency_code,subtotal_minor,total_minor,delivery_address_snapshot)
+      values ('${routineOrder}','${alice}','IN','fulfilled','INR',1000,1000,'{}');
+      insert into public.order_items(id,order_id,listing_id,business_id,product_variant_id,title_snapshot,quantity,unit_price_minor,currency_code)
+      values ('${routineItem}','${routineOrder}','${returnProduct}','${business}','${returnVariant}','Routine condition test',1,1000,'INR');
+      insert into public.fulfilments(id,order_id,business_id,status,shipped_at,delivered_at)
+      values ('${routineParcel}','${routineOrder}','${business}','delivered',now()-interval '2 days',now()-interval '1 day');
+      insert into public.fulfilment_items(fulfilment_id,order_item_id,quantity_shipped) values ('${routineParcel}','${routineItem}',1);
+      commit;`);
+    const routine=await send(alice,routineOrder,routineItem,1,'changed_mind');assert.equal(routine.state,'requested');
+    assert.equal((await rpc(owner,'vetit_review_item_return',`'${routineOrder}','${routineItem}','${routine.requestId}','refer_for_return_validation'`,administrator)).state,'reviewed');
+    const routineReady=(await read(alice,routineOrder)).rows[0].request;
+    assert.equal((await decide(owner,routineReady)).state,'decided');
+    const routineApproved=(await read(alice,routineOrder)).rows[0].request;
+    assert.equal((await progress(owner,routineApproved,'arrange',{reference:'ROUTINE-INSTRUCTIONS-99'})).state,'recorded');
+    const routineArranged=(await read(alice,routineOrder)).rows[0].request;
+    const condition={detail:'routine_condition_confirmed',reference:'ROUTINE-INSPECTION-99',policy:'CM-CONDITION-TEST-V1'};
+    assert.equal((await progress(bob,routineArranged,'inspect',condition)).state,'invalid_request'); // unclassified
+    await sql(`update public.categories set slug='pet-health' where id='${returnCategory}'`);
+    assert.equal((await progress(bob,routineArranged,'inspect',condition)).state,'invalid_request'); // sensitive
+    await sql(`update public.categories set slug='pet-toys' where id='${returnCategory}'`);
+    assert.equal((await progress(bob,routineArranged,'inspect',{...condition,policy:'WRONG-PROTOCOL'})).state,'invalid_request');
+    const routineInspected=await progress(bob,routineArranged,'inspect',condition);assert.equal(routineInspected.state,'recorded');
+    assert.deepEqual(await progress(bob,routineArranged,'inspect',condition),routineInspected);
+    assert.equal((await progress(bob,routineArranged,'inspect',{...condition,detail:'stock_review_candidate'})).state,'conflict');
+    assert.deepEqual(await attest(owner,routineInspected),{state:'restricted'});
+    assert.deepEqual(await attest(bob,routineInspected),{state:'restricted'});
+    assert.deepEqual(await attest(charlie,routineInspected,{disposition:'stock_review_candidate'}),{state:'conflict'});
+    const routineEvidence=await attest(charlie,routineInspected);
+    assert.equal(routineEvidence.outcome,'claim_corroborated');assert.equal(routineEvidence.reportedReason,'changed_mind');
+    assert.equal(routineEvidence.inspectionDisposition,'routine_condition_confirmed');
+    assert.deepEqual(await evidenceRead(charlie,routineInspected),routineEvidence);
+    assert.equal(await sql(`select count(*) from public.payments where order_id='${routineOrder}'`),'0');
+    assert.equal(await sql(`select count(*) from public.inventory_movements where related_order_item_id='${routineItem}'`),'0');
+    // The specialist and routine inspections above intentionally changed the older queue/history snapshot.
     const beforeHandoffHistory=await history(alice),beforeHandoffWorkload=await workload(owner);
-    await verifyReturnEvidenceHandoff({sql,rpc,evidence,reviewOnly,owner,alice,bob,charlie,manager});
+    await verifyReturnEvidenceHandoff({sql,rpc,evidence,reviewOnly,routineEvidence,owner,alice,bob,charlie,manager});
+    await sql(`update public.categories set slug='disposable-return-products' where id='${returnCategory}'`);
     assert.deepEqual(await history(alice),beforeHandoffHistory);assert.deepEqual(await workload(owner),beforeHandoffWorkload);
     assert.doesNotMatch(JSON.stringify(await history(alice)),/evidenceId|claim_corroborated|manual_review|RETURN-INSPECTION-3/);
     for(const role of ['anon','service_role']){

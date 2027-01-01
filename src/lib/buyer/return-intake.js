@@ -4,7 +4,8 @@ import {readJsonBody} from '../api/json-body.js';
 import {isSameOriginMutation,isSameOriginFormMutation} from '../api/request-security.js';
 export const returnReasons=['damaged','wrong_item','not_as_described','changed_mind','other'];
 export const returnArrangementMethods=['collection_instructions','dropoff_instructions'];
-export const returnInspectionDispositions=['stock_review_candidate','do_not_restock','specialist_review'];
+export const ROUTINE_CONDITION_PROTOCOL='CM-CONDITION-TEST-V1';
+export const returnInspectionDispositions=['stock_review_candidate','do_not_restock','specialist_review','routine_condition_confirmed'];
 export const returnDecisionReasons=['policy_eligible','policy_ineligible','previously_resolved'];
 export const returnDecisionOutcome=reason=>reason==='policy_eligible'?'arrange_return':'declined';
 export const returnDispositions=['refer_for_return_validation','support_review'];
@@ -52,6 +53,7 @@ function staffProgress(v,receipt){
  const a=receipt.arrangement,i=receipt.inspection;
  if(a&&!policyReference(v.instructionReference)||!a&&v.instructionReference!==undefined)throw Error('Invalid instruction reference');
  if(i&&(!policyReference(v.inspectionReference)||!policyReference(v.inspectionPolicyReference)||!returnInspectionDispositions.includes(v.inspectionDisposition))||!i&&['inspectionReference','inspectionPolicyReference','inspectionDisposition'].some(k=>v[k]!==undefined))throw Error('Invalid staff inspection');
+ if(i&&v.inspectionDisposition==='routine_condition_confirmed'&&(receipt.reason!=='changed_mind'||v.inspectionPolicyReference!==ROUTINE_CONDITION_PROTOCOL))throw Error('Invalid routine condition attestation');
  return {...(a?{instructionReference:v.instructionReference}:{}),...(i?{inspectionReference:v.inspectionReference,inspectionPolicyReference:v.inspectionPolicyReference,inspectionDisposition:v.inspectionDisposition}:{})};
 }
 export function normalizeReturnQueue(v){
@@ -167,6 +169,7 @@ export async function recordReturnProgressForm(request,auth,enabled,readBody,inv
   if(f.size!==keys.length||!keys.every(k=>f.getAll(k).length===1)||f.get('confirmed')!=='yes'||!time(f.get('expectedAt'))||! /^[1-9]\d{0,2}$/.test(f.get('quantity'))||!policyReference(f.get('reference'))||!policyReference(f.get('policyReference')))throw Error();
   const stage=f.get('stage'),detail=f.get('detail');
   if(stage==='arrange'?!returnArrangementMethods.includes(detail):stage==='inspect'?!returnInspectionDispositions.includes(detail):true)throw Error();
+  if(detail==='routine_condition_confirmed'&&f.get('policyReference')!==ROUTINE_CONDITION_PROTOCOL)throw Error();
   if(f.get('expectedActor')!==auth.user.id)return result(401,'restricted');
   args={p_order_id:orderId(f.get('orderId')),p_item_id:orderId(f.get('orderItemId')),p_request_id:orderId(f.get('requestId')),p_expected_actor:orderId(auth.user.id),p_quantity:Number(f.get('quantity')),p_expected_at:f.get('expectedAt'),p_stage:stage,p_detail:detail,p_reference:f.get('reference'),p_policy_reference:f.get('policyReference'),p_confirmed:true};
  }catch{return result(400,'invalid_request');}
@@ -177,7 +180,8 @@ export async function recordReturnProgressForm(request,auth,enabled,readBody,inv
   if(['conflict','not_available'].includes(data?.state))return result(409,data.state);
   if(data?.state==='invalid_request')return result(400,'invalid_request');
   const r=normalizeReturnReceipt(data,args.p_order_id,args.p_item_id),audit=staffProgress(data,r);
-  if(data?.state!=='recorded'||r.requestId!==args.p_request_id||r.quantity!==args.p_quantity||r.decision?.outcome!=='arrange_return')throw Error();
+  if(data?.state!=='recorded'||r.requestId!==args.p_request_id||r.quantity!==args.p_quantity||r.decision?.outcome!=='arrange_return'||
+   args.p_detail==='routine_condition_confirmed'&&r.reason!=='changed_mind')throw Error();
   if(args.p_stage==='arrange'?(r.decision.decidedAt!==args.p_expected_at||r.arrangement?.method!==args.p_detail||audit.instructionReference!==args.p_reference||data.decisionPolicyReference!==args.p_policy_reference):
    (r.arrangement?.recordedAt!==args.p_expected_at||r.inspection?.quantityReceived!==args.p_quantity||audit.inspectionDisposition!==args.p_detail||audit.inspectionReference!==args.p_reference||audit.inspectionPolicyReference!==args.p_policy_reference))throw Error();
   return result(200,'recorded');
