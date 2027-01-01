@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {verifyAuthorizedMarketplacePaymentPair} from './authorized-marketplace-binding.postgres-cases.mjs';
 // These cases run only inside the existing fresh marketplace PostgreSQL test.
 // Uses its previously recorded staff evidence, never a copied fixture receipt.
 export async function verifyReturnEvidenceHandoff({sql,rpc,evidence,reviewOnly,owner,alice,bob,charlie,manager}){
@@ -63,6 +64,7 @@ export async function verifyReturnEvidenceHandoff({sql,rpc,evidence,reviewOnly,o
  assert.deepEqual(await withdraw(alice),{state:'not_found'});
  assert.deepEqual(await withdraw(bob,'HANDOFF-WITHDRAWN',missing),{state:'not_found'});
  assert.deepEqual(await withdraw(bob,'HANDOFF-WITHDRAWN',approved.authorizationId,false),{state:'invalid_request'});
+ await verifyAuthorizedMarketplacePaymentPair({sourceEnvelope:result,withdraw:async()=>{
  const withdrawn=await withdraw(bob);assert.equal(withdrawn.state,'withdrawn');assert.deepEqual(await withdraw(bob),withdrawn);
  assert.deepEqual(await withdraw(manager),{state:'conflict'});
  assert.equal(await read({authorization:approved.authorizationId}),null);
@@ -71,4 +73,5 @@ export async function verifyReturnEvidenceHandoff({sql,rpc,evidence,reviewOnly,o
  assert.equal(await sql('select count(*) from vetit_return_intake.evidence_handoff_authorizations'),'1');
  assert.equal(await sql('select count(*) from vetit_return_intake.evidence_handoff_withdrawals'),'1');
  await assert.rejects(()=>sql('delete from vetit_return_intake.evidence_handoff_withdrawals'),/immutable/);
+ }});
 }

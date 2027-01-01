@@ -20,12 +20,12 @@ export function createLockedSyntheticCorroborationReader({enabled=false,database
     "select p.*,floor(extract(epoch from p.proposed_at)*1000)::bigint proposed_at_ms,floor(extract(epoch from a.reviewed_at)*1000)::bigint reviewed_at_ms "+
     "from vetit_payments.return_evidence_binding_proposals p join vetit_payments.return_evidence_binding_approvals a using(proposal_id,evidence_digest) "+
     "where p.provider='razorpay' and p.environment='test' and p.account_id=$1 and p.provider_order_id=$2 "+
-    "and p.order_id=$3 and p.order_item_id=$4 and p.request_id=$5 and p.source_instance_id=$6 "+
+    "and p.order_id=$3 and p.order_item_id=$4 and p.request_id=$5 and p.source_instance_id=$6 and p.source_authorization_id is null "+
     "and p.proposed_by='vetit_evidence_binding_proposer' and a.reviewed_by='vetit_evidence_binding_reviewer' and a.reviewed_at>=p.proposed_at",
     [accountId,x.providerOrderId,x.orderId,x.orderItemId,x.requestId,sourceInstanceId]);
    if(result.rows.length!==1)return null;
    const b=result.rows[0],proposed=Number(b.proposed_at_ms),reviewed=Number(b.reviewed_at_ms);
-   if(!count(proposed)||!count(reviewed)||reviewed<proposed||reviewed>x.nowMs||
+   if(!count(proposed)||!count(reviewed)||reviewed<proposed||reviewed>x.nowMs||b.source_authorization_id!=null||b.source_receipt_fingerprint!=null||
      b.source_instance_id!==sourceInstanceId||b.account_id!==accountId||b.provider_order_id!==x.providerOrderId||
      b.order_id!==x.orderId||b.order_item_id!==x.orderItemId||b.request_id!==x.requestId||!uuid(b.evidence_id)||!uuid(b.payment_inspection_id)||
      [b.evidence_id,b.request_id,b.order_id,b.order_item_id,b.proposal_id,b.source_instance_id].includes(b.payment_inspection_id))return null;

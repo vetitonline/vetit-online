@@ -358,6 +358,14 @@ async function run(){
   // corroborated mode must not silently fall back to it or hold money/capacity.
   assert.equal((await corroboratedPreview.previewAutomatic(key)).reason,'inspection_review_required');
   assert.equal((await corroboratedPreview.holdRoutineCapacity(key)).reason,'routine_capacity_disabled');
+  // A current marketplace authorization is mandatory in the new mode. The
+  // earlier synthetic inspection would otherwise be eligible for changed mind.
+  let marketplaceReads=0;
+  const noMarketplaceAuthorization=createTestProductReturn({...cfg,readLockedRestockPolicy:async()=>null,readLockedAutomationEvidence,
+   automationEvidenceMode:'authorized-marketplace-preview-rehearsal',readLockedAuthorizedMarketplaceEvidence:async()=>{marketplaceReads++;return null;}});
+  assert.equal((await noMarketplaceAuthorization.previewAutomatic(key)).reason,'inspection_review_required');
+  assert.equal(marketplaceReads,1);
+  assert.equal((await noMarketplaceAuthorization.holdRoutineCapacity(key)).reason,'routine_capacity_disabled');
   assert.deepEqual(await counts(),countsBefore);
   await rehearseReturnEvidenceBinding({pool,pg,password,accountId,orderId:placed.orderId,key,policy:b.policy,
    preview:async read=>{

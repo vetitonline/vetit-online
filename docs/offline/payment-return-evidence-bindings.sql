@@ -10,6 +10,10 @@ create role vetit_evidence_binding_reader nologin noinherit nobypassrls;
 create table vetit_payments.return_evidence_binding_proposals(
  proposal_id uuid primary key,
  source_instance_id uuid not null,
+ -- Null pair is the historical synthetic fixture; populated pair is the
+ -- separate marketplace authorization. Approval binds the whole immutable proposal.
+ source_authorization_id uuid unique,
+ source_receipt_fingerprint text check(source_receipt_fingerprint ~ '^[0-9a-f]{64}$'),
  provider text not null check(provider='razorpay'),
  environment text not null check(environment='test'),
  account_id text not null check(account_id ~ '^acc_[A-Za-z0-9]{1,96}$'),
@@ -29,6 +33,8 @@ create table vetit_payments.return_evidence_binding_proposals(
  unique(proposal_id,evidence_digest),
  foreign key(provider,environment,account_id,provider_order_id)
   references vetit_payments.order_receipts(provider,environment,account_id,provider_order_id),
+ check((source_authorization_id is null)=(source_receipt_fingerprint is null)),
+ check(source_authorization_id is null or source_authorization_id not in(source_instance_id,proposal_id,evidence_id,payment_inspection_id,request_id,order_id,order_item_id)),
  check(evidence_id not in(order_id,order_item_id,request_id)),
  check(payment_inspection_id not in(proposal_id,source_instance_id,evidence_id,order_id,order_item_id,request_id))
 );
@@ -65,7 +71,7 @@ revoke all on vetit_payments.return_evidence_binding_proposals,vetit_payments.re
 grant usage on schema vetit_payments to vetit_evidence_binding_proposer,vetit_evidence_binding_reviewer,vetit_evidence_binding_reader;
 alter table vetit_payments.return_evidence_binding_proposals enable row level security;
 alter table vetit_payments.return_evidence_binding_approvals enable row level security;
-grant insert(proposal_id,source_instance_id,provider,environment,account_id,provider_order_id,order_id,order_item_id,request_id,evidence_id,evidence_digest,payment_inspection_id,policy_revision,release_id,scope_token,disclosure_digest)
+grant insert(proposal_id,source_instance_id,source_authorization_id,source_receipt_fingerprint,provider,environment,account_id,provider_order_id,order_id,order_item_id,request_id,evidence_id,evidence_digest,payment_inspection_id,policy_revision,release_id,scope_token,disclosure_digest)
  on vetit_payments.return_evidence_binding_proposals to vetit_evidence_binding_proposer;
 create policy evidence_proposal_insert on vetit_payments.return_evidence_binding_proposals for insert to vetit_evidence_binding_proposer
  with check(proposed_by=current_user);

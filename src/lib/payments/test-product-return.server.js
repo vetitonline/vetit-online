@@ -18,11 +18,13 @@ export function routineReturnMarketDay(ms){
  const d=new Date(ms+19800000);if(!Number.isFinite(d.getTime()))fail();
  const day=d.toISOString().slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(day))fail();return day;
 }
-export function createTestProductReturn({pool,enabled=false,databaseMode,environment,accountId,readLockedRestockPolicy,readLockedAutomationEvidence,capacityMode,automationEvidenceMode='synthetic-rehearsal'}={}){
+export function createTestProductReturn({pool,enabled=false,databaseMode,environment,accountId,readLockedRestockPolicy,readLockedAutomationEvidence,readLockedAuthorizedMarketplaceEvidence,capacityMode,automationEvidenceMode='synthetic-rehearsal'}={}){
  if(enabled!==true||databaseMode!=='disposable-test'||environment!=='test'||typeof accountId!=='string'||
     !/^acc_[A-Za-z0-9]{1,96}$/.test(accountId)||typeof pool?.connect!=='function'||typeof readLockedRestockPolicy!=='function')fail();
- if(!['synthetic-rehearsal','corroborated-preview-rehearsal'].includes(automationEvidenceMode)||
-    (automationEvidenceMode==='corroborated-preview-rehearsal'&&capacityMode!==undefined))fail();
+ if(!['synthetic-rehearsal','corroborated-preview-rehearsal','authorized-marketplace-preview-rehearsal'].includes(automationEvidenceMode)||
+    (automationEvidenceMode!=='synthetic-rehearsal'&&capacityMode!==undefined)||
+    (automationEvidenceMode==='authorized-marketplace-preview-rehearsal'&&typeof readLockedAuthorizedMarketplaceEvidence!=='function')||
+    (automationEvidenceMode!=='authorized-marketplace-preview-rehearsal'&&readLockedAuthorizedMarketplaceEvidence!==undefined))fail();
  const params=['razorpay','test',accountId];
  async function tx(work){
   const client=await pool.connect();let committed=false;
@@ -105,11 +107,20 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
    const reserved=sum(s.requests,'refund_minor')+sum(s.refunds.filter(r=>r.reason!=='return_approved'),'amount_minor');
    const remainingMinor=Number(s.c.amount_minor)-reserved;
    if(!Number.isSafeInteger(reserved)||!Number.isSafeInteger(remainingMinor))return review('refund_budget_unavailable');
+   // For the marketplace mode, source authority must be independently re-read
+   // within every locked assessment. Never use synthetic or caller-provided evidence.
+   let mapped=e;
+   if(automationEvidenceMode==='authorized-marketplace-preview-rehearsal'){
+    try{mapped=await readLockedAuthorizedMarketplaceEvidence(client,{...line,requestId:x.requestId,providerOrderId:x.providerOrderId,nowMs:await now(client)});}
+    catch{return review('automation_evidence_unavailable');}
+    if(!mapped)return review('inspection_review_required');
+   }
    const evaluatedAt=await now(client);
-   // Opt-in mapping is preview-only and never falls back to a synthetic inspection.
-   const inspection=automationEvidenceMode==='corroborated-preview-rehearsal'?
-    mapCorroboratedReturnInspection({line,claim:e.claim,policy,evidence:e.corroboration,binding:e.inspectionBinding,
+   // Opt-in mappings are preview-only and never fall back to a synthetic inspection.
+   const inspection=automationEvidenceMode!=='synthetic-rehearsal'?
+    mapCorroboratedReturnInspection({line,claim:e.claim,policy,evidence:mapped.corroboration,binding:mapped.inspectionBinding,
      risk:e.risk,providerOrderId:x.providerOrderId,accountId,nowMs:evaluatedAt}):e.inspection;
+   if(automationEvidenceMode==='authorized-marketplace-preview-rehearsal'&&!inspection)return review('inspection_review_required');
    const result=planRoutineReturnRefund({line,claim:e.claim,policy,currentReview:e.currentReview,inspection,risk:e.risk,
     payment:{scopeVerified:true,currencyCode:'INR',merchandiseOnlyVerified:e.merchandiseOnlyVerified===true,remainingMinor,remainingDeliveredQuantity},nowMs:evaluatedAt});
    return result.state==='routine_candidate'?{result,riskValidUntilMs:e.risk.validUntilMs}:result;
@@ -168,7 +179,7 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
  // Approved item quantity and refundable merchandise amount come from an
  // authorized upstream staff decision. Shipping/tax/fee adjustments need review.
  async function approve(x){
-  if(automationEvidenceMode==='corroborated-preview-rehearsal')fail();
+  if(automationEvidenceMode!=='synthetic-rehearsal')fail();
   if(!validKey(x)||!uuid(x.actorId)||!positive(x.quantity)||x.quantity>99||!positive(x.refundMinor))fail();
   return tx(async client=>{
    const s=await read(client,x.providerOrderId,x.orderItemId);if(!s)return review('delivered_item_unavailable');
@@ -192,7 +203,7 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
  // Inspection is an explicit trusted human receipt; condition is not inferred.
  // Only a locked, approved policy for sealed, nonregulated goods allows restock.
  async function inspect(x){
-  if(automationEvidenceMode==='corroborated-preview-rehearsal')fail();
+  if(automationEvidenceMode!=='synthetic-rehearsal')fail();
   if(!validKey(x)||!uuid(x.actorId)||!uuid(x.inspectionId)||!positive(x.receivedQuantity)||
      !['restock','no_restock'].includes(x.disposition)||!token(x.policyRevision))fail();
   return tx(async client=>{
@@ -214,7 +225,7 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
   });
  }
  async function complete(x){
-  if(automationEvidenceMode==='corroborated-preview-rehearsal')fail();
+  if(automationEvidenceMode!=='synthetic-rehearsal')fail();
   if(!validKey(x))fail();
   return tx(async client=>{
    const s=await read(client,x.providerOrderId,x.orderItemId);if(!s)return review('delivered_item_unavailable');

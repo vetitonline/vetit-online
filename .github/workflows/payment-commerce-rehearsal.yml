@@ -121,6 +121,8 @@ on:
       - 'supabase/test-project/customer-return-evidence-handoff.proposal.sql'
       - 'tests/return-evidence-handoff.postgres-cases.mjs'
       - 'tests/authorized-marketplace-evidence.test.mjs'
+      - 'tests/authorized-marketplace-binding-reader.test.mjs'
+      - 'tests/authorized-marketplace-binding.postgres-cases.mjs'
       - 'src/lib/buyer/return-evidence.*'
       - 'src/pages/admin/return-evidence.astro'
       - 'tests/return-evidence-staff.test.mjs'
@@ -509,7 +511,7 @@ jobs:
       - name: Web order and checkout page script regression
         run: node --test tests/marketplace-pages.test.mjs
       - name: Item return intake web, API and native component contracts
-        run: node --test tests/authorized-marketplace-evidence.test.mjs tests/return-evidence-binding-reader.test.mjs tests/verified-return-evidence.test.mjs tests/return-evidence-staff.test.mjs tests/return-history.test.mjs tests/return-workload.test.mjs tests/return-batch-review.test.mjs tests/return-capacity-budget.test.mjs tests/customer-return-intake.test.mjs tests/return-policy-screening.test.mjs tests/product-return-policy.test.mjs tests/return-policy-acceptance.test.mjs tests/return-policy-release.test.mjs tests/payable-policy-api.test.mjs tests/payable-policy-client.test.mjs tests/payable-policy-panel.test.mjs tests/payable-checkout-router.test.mjs tests/payable-checkout-host.test.mjs tests/guarded-checkout-flow.test.mjs tests/guarded-checkout-context.test.mjs tests/checkout-attempt-status.test.mjs tests/checkout-status-panel.test.mjs tests/checkout-language-review.test.mjs
+        run: node --test tests/authorized-marketplace-binding-reader.test.mjs tests/authorized-marketplace-evidence.test.mjs tests/return-evidence-binding-reader.test.mjs tests/verified-return-evidence.test.mjs tests/return-evidence-staff.test.mjs tests/return-history.test.mjs tests/return-workload.test.mjs tests/return-batch-review.test.mjs tests/return-capacity-budget.test.mjs tests/customer-return-intake.test.mjs tests/return-policy-screening.test.mjs tests/product-return-policy.test.mjs tests/return-policy-acceptance.test.mjs tests/return-policy-release.test.mjs tests/payable-policy-api.test.mjs tests/payable-policy-client.test.mjs tests/payable-policy-panel.test.mjs tests/payable-checkout-router.test.mjs tests/payable-checkout-host.test.mjs tests/guarded-checkout-flow.test.mjs tests/guarded-checkout-context.test.mjs tests/checkout-attempt-status.test.mjs tests/checkout-status-panel.test.mjs tests/checkout-language-review.test.mjs
       - name: Seller stock health and reviewed threshold contracts
         run: node --test tests/seller-stock-health.test.mjs tests/seller-bulk-stock.test.mjs
       - name: Private care reminder contracts and native components
@@ -568,6 +570,8 @@ jobs:
           "$pg_bin/pg_ctl" -D "$cluster/data" -l "$cluster/postgres.log" -o "-h 127.0.0.1 -p 53673 -k $cluster" -w start
           trap '"$pg_bin/pg_ctl" -D "$cluster/data" -m fast -w stop' EXIT
           "$pg_bin/createdb" -h 127.0.0.1 -p 53673 -U vetit_test vetit_disposable_marketplace_ci
+          "$pg_bin/createdb" -h 127.0.0.1 -p 53673 -U vetit_test vetit_payment_inbox_scratch
+          export VETIT_AUTHORIZED_EVIDENCE_BINDING_TESTS=1
           export VETIT_APPOINTMENT_TEST_DATABASE_URL="postgresql://vetit_test@127.0.0.1:53673/vetit_disposable_marketplace_ci"
           export VETIT_TEST_PSQL="$pg_bin/psql"
           export VETIT_APPOINTMENT_DB_TESTS=1 VETIT_APPOINTMENT_FULL_MARKETPLACE_TESTS=1 VETIT_APPOINTMENT_OPERATIONS_TESTS=1
