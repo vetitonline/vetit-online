@@ -311,6 +311,7 @@ on:
       - 'src/lib/seller/workspace.*'
       - 'src/lib/seller/operations*.js'
       - 'src/lib/seller/fulfilment-actions.js'
+      - 'src/lib/seller/fulfilment-queue.*'
       - 'src/lib/seller/dispatch-address.*'
       - 'src/pages/api/seller/dispatch-address.ts'
       - 'src/components/seller/DispatchAddress.astro'
@@ -482,7 +483,7 @@ jobs:
       - name: Offline regression and fixture checks
         run: |
           node --test tests/payment-inbox-durability.test.mjs tests/payment-aware-expiry.test.mjs tests/synthetic-test-order-orchestrator.test.mjs tests/unconfirmed-order-recovery.test.mjs tests/expired-capture-recovery.test.mjs tests/refunded-hold-resolution.test.mjs tests/payable-checkout.test.mjs tests/payable-charge-authority.test.mjs tests/razorpay-payment-foundation.test.mjs tests/buyer-order-history.test.mjs tests/catalogue-assistant.test.mjs tests/global-locales.test.mjs
-          node --test tests/seller-operations.test.mjs tests/seller-operations-native.test.mjs tests/seller-fulfilment-actions.test.mjs
+          node --test tests/seller-operations.test.mjs tests/seller-operations-native.test.mjs tests/seller-fulfilment-actions.test.mjs tests/seller-operations-queue.test.mjs
           node --test tests/appointment-payment-inbox.test.mjs tests/appointment-refund.test.mjs tests/appointment-capture.test.mjs tests/appointment-finance.test.mjs tests/appointment-notifications.test.mjs tests/customer-appointments.test.mjs tests/appointment-client.test.mjs tests/appointment-slots.test.mjs tests/service-booking.test.mjs
           node --test tests/service-discovery.test.mjs tests/service-client.test.mjs tests/service-search.test.mjs
           node docs/offline/payment-commerce-rehearsal.mjs --check-fixtures
@@ -499,7 +500,7 @@ jobs:
         run: |
           set -euo pipefail
           test ! -e node_modules
-          npm install --prefix "$RUNNER_TEMP/vetit-pg" --ignore-scripts --no-audit --no-fund --no-save --package-lock=false pg@8.16.3 typescript@6.0.3
+          npm install --prefix "$RUNNER_TEMP/vetit-pg" --ignore-scripts --no-audit --no-fund --no-save --package-lock=false pg@8.16.3 typescript@6.0.3 @supabase/supabase-js@2.117.3
           ln -s "$RUNNER_TEMP/vetit-pg/node_modules" node_modules
       - name: Customer date calendar route and browser regression
         run: node --test tests/customer-slot-calendar.test.mjs

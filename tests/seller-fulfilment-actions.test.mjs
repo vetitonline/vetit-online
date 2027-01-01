@@ -58,7 +58,7 @@ test('native double submit does not duplicate; server acknowledgement reloads cu
  let writes=0,reads=0,done;
  const f=native({read:async()=>dashboard(++reads<=2?'packed':'shipped'),write:async(input)=>{writes++;assert.equal(input.expectedActorId,actor);assert.equal(input.nextStatus,'shipped');await new Promise(resolve=>{done=resolve;});}});
  await f.controller.load();const pending=f.controller.advance(action);while(!done)await new Promise(resolve=>setImmediate(resolve));await f.controller.advance(action);assert.equal(writes,1);done();await pending;
- assert.equal(f.states.at(-1).data.fulfilments.rows[0].status,'shipped');assert.equal(reads,3);f.controller.dispose();
+ assert.equal(f.states.at(-1).data.fulfilments.rows[0].status,'shipped');assert.equal(reads,4);f.controller.dispose();
 });
 test('ambiguous mutation clears data and requires explicit reload; account changes suppress late result',async()=>{
  let writes=0;const f=native({write:async()=>{writes++;throw Error('network');}});await f.controller.load();await f.controller.advance(action);assert.deepEqual(f.states.at(-1),{phase:'uncertain'});await f.controller.advance(action);assert.equal(writes,1);f.controller.dispose();

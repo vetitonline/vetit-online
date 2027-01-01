@@ -1,0 +1,12 @@
+export type FulfilmentView='all'|'outstanding'|'pending'|'packed'|'shipped'|'delivered'|'cancelled';
+export type FulfilmentPageQuery={kind:'page';view:FulfilmentView;beforeAt:string|null;beforeId:string|null};
+export type FulfilmentQuery=FulfilmentPageQuery|{kind:'exact';fulfilmentId:string};
+export const FULFILMENT_VIEWS:readonly FulfilmentView[];
+export function parseFulfilmentQuery(params:URLSearchParams,options?:{ignoreOther?:boolean}):FulfilmentQuery|null;
+export function fulfilmentQueryParams(q?:FulfilmentQuery|null):URLSearchParams;
+export function firstFulfilmentPage(view?:FulfilmentView):FulfilmentPageQuery;
+export function olderFulfilmentPage(q:FulfilmentQuery|null|undefined,section:{state:string;rows:{created_at:string;id:string}[];more:boolean}):FulfilmentPageQuery|null;
+export function exactFulfilment(id:string):FulfilmentQuery;
+export function fulfilmentStatuses(view:FulfilmentView):string[]|null;
+export function assertFulfilmentPage<T>(section:T,q?:FulfilmentQuery|null):T;
+export function fulfilmentViewLabel(view:FulfilmentView,language?:string):string;

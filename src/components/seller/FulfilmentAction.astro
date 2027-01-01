@@ -23,6 +23,7 @@ const next=nextFulfilmentStatus(status);
 <script>
  import { requestForwardFulfilment, nextFulfilmentStatus,normalizeForwardFulfilment } from '../../lib/seller/fulfilment-actions.js';
  import {requestSellerOperations} from '../../lib/seller/operations-client.js';
+ import {exactFulfilment} from '../../lib/seller/fulfilment-queue.js';
  import {reviewedShipment,verifiedShipmentOutcome,type ReviewedShipment} from '../../lib/seller/packing-list.js';
  let busy=false;
  const forms=Array.from(document.querySelectorAll<HTMLFormElement>('[data-fulfilment-action]'));
@@ -46,7 +47,7 @@ const next=nextFulfilmentStatus(status);
     await Promise.race([(async()=>{
       const reviewed:ReviewedShipment=JSON.parse(form.dataset.reviewed??'null');
       const command=normalizeForwardFulfilment({fulfilmentId:form.dataset.id??'',expectedActorId:form.dataset.actor??'',expectedStatus:form.dataset.current??'',nextStatus:next,confirmed:true,carrier:next==='shipped'?String(fields.get('carrier')??''):null,trackingReference:next==='shipped'?String(fields.get('trackingReference')??''):null});
-      const opts={baseUrl:location.origin,expectedUserId:command.expectedActorId,signal:controller.signal};
+      const opts={baseUrl:location.origin,expectedUserId:command.expectedActorId,signal:controller.signal,fulfilmentQuery:exactFulfilment(command.fulfilmentId)};
       const fresh=await requestSellerOperations(opts);
       if(controller.signal.aborted||reviewed.id!==command.fulfilmentId||reviewed.status!==command.expectedStatus||!reviewedShipment(fresh,reviewed))throw Error('Shipment changed');
       await requestForwardFulfilment(command,opts);

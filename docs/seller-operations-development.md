@@ -116,3 +116,44 @@ The prepared initial product pilot includes a deliberately zero-stock Large litt
 The revised, still **unapproved** `seller-initial-stock.proposal.sql` retains the original role and stock constraints, and refuses anonymous Auth identities. It preserves the nonzero-delta constraint on `inventory_movements`: a zero initialization records a private `vetit_initial_stock.zero_initializations` audit event in the same transaction as creating the exact default-location stock row; a positive initialization keeps the established movement entry. There is no direct table access for anon, authenticated or service_role and RLS is enabled. No existing movement may be rewritten and no reservations or orders are created. The audit event stores the stock, business and variant identifiers, actor profile (nullable upon separately authorized profile deletion) and exact recorded revision; its retention must be included in the reviewed privacy and operations policy. The previous positive-only source remains in Git history, not as a second active feature.
 
 The existing focused seller-initial-stock suite (12 checks) passed locally, including zero/positive confirmation, invalid input, real web form script, iOS/Android component harness, account-scoped API and controller with exact readback. The new isolated loopback PostgreSQL workflow is intended to execute the actual revised stock and existing buyer availability proposals against the relevant synthetic schema and original inventory constraints, including missing-versus-zero, audit failure rollback, positive movement, role boundaries and duplicate refusal. No live database, feature flag, payment, production deployment, or physical device testing occurred. Until the PostgreSQL rehearsal passes and fresh verified Test recovery, schema and authorized release scope are approved, this remains development-only and the flag stays off. Recheck legacy direct RPC permissions before enablement as previously required.
+
+## Seller fulfilment workload queue — 1 January 2027
+
+The previous seller operations workspace returned at most 25 most recent
+fulfilments with no next page. Follow-up of an older pending/packed/shipped
+parcel could therefore be blocked even with correct records and permissions.
+The same web and native workspace now provides all/outstanding and each
+recorded status filter, bounded 25-row descending pages keyed by exact
+creation timestamp (including PostgreSQL microseconds) and UUID, and a first
+page link. The default view remains all fulfilments. There is no total-count
+claim, automatic carrier event, or automatic dispatch. New rows after the
+cursor are seen when returning to the first page; concurrent status changes
+may change filter membership, so refresh before acting.
+
+The authenticated existing read endpoint accepts only the typed filter/cursor
+or exact parcel ID. New scoped requests require the verified expected user
+header. Business membership and RLS remain authoritative; callers cannot
+choose business IDs or supply a raw database filter. The only query expression
+is server-constructed from a validated, double-quoted timestamp and UUID.
+Private no-store/no-referrer responses, field projection, and bounded packing
+list queries are preserved. The web/native queue can open one exact parcel
+separately if the bounded page packing-list projection is unavailable; an
+unavailable allocation still prevents a status update. Both action paths
+re-read the exact selected parcel before sending the existing explicitly
+confirmed transition, then verify the exact status afterwards even if it
+leaves the selected queue. Native refreshes the selected page after that
+confirmation, distinguishing a verified change with unavailable queue refresh
+from an uncertain mutation. Account changes/background clear the private
+controller; no automatic retry, permission expansion, or database DDL.
+
+Local evidence: 38 affected seller operations/fulfilment/initial-stock checks
+passed; eight new queue checks passed, including 100 synthetic parcels with
+35 outstanding across pages, same-time cursor ties and microsecond boundaries,
+foreign-business denial, scoped request/receipt refusal, exact post-transition
+readback, web form and iOS/Android component harness, and the project's actual
+Supabase client URL encoding against mocked fetch (no network). The existing
+isolated commerce workflow includes the new suite. This is not real Test
+PostgREST/RLS, scale or physical-phone acceptance. At populated acceptance,
+verify the current authenticated membership, actual query plan/index suitability
+and the exact multi-page response; no extra index or database change is
+authorized merely by synthetic workload size.

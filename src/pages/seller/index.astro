@@ -17,9 +17,11 @@ import {allowTestDispatchAddress,canRevealDispatchAddress} from '../../lib/selle
 import FulfilmentAction from '../../components/seller/FulfilmentAction.astro';
 import { allowTestFulfilmentActions } from '../../lib/seller/fulfilment-actions.js';
 import { readSellerOperations } from '../../lib/seller/operations.js';
+import {FULFILMENT_VIEWS,firstFulfilmentPage,olderFulfilmentPage,fulfilmentQueryParams,parseFulfilmentQuery,fulfilmentViewLabel,exactFulfilment,type FulfilmentQuery} from '../../lib/seller/fulfilment-queue.js';
 
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 Astro.response.headers.set('Vary', 'Cookie, Authorization');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
 let dashboard = null;
 let loadFailed = false;
 if (!getSupabasePublicConfig()) {
@@ -45,7 +47,12 @@ const workCount = filterSellerProducts(dashboard?.products ?? [],{...filters,sta
 const reviewCount = filterSellerProducts(dashboard?.products ?? [],{...filters,status:'submitted'}).length;
 const catalogueFilterLink=(status:string)=>'/seller?'+new URLSearchParams({...filters,status}).toString()+'#seller-catalogue';
 const initialStockActions=allowTestInitialStock(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_INITIAL_STOCK_ACTIONS);
-const operations = dashboard?.user ? await readSellerOperations(dashboard.supabase, dashboard.memberships,initialStockActions) : null;
+let fulfilmentQuery:FulfilmentQuery|null=null, fulfilmentQueryError=false;
+try{fulfilmentQuery=parseFulfilmentQuery(query,{ignoreOther:true});}
+catch{fulfilmentQueryError=true;Astro.response.status=400;}
+const operations = dashboard?.user&&!fulfilmentQueryError ? await readSellerOperations(dashboard.supabase, dashboard.memberships,initialStockActions,fulfilmentQuery) : null;
+const queueLink=(scope:FulfilmentQuery)=>{const p=new URLSearchParams({q:filters.query,status:filters.status,business:filters.business});for(const [k,v] of fulfilmentQueryParams(scope))p.set(k,v);return '/seller?'+p.toString()+'#seller-operations';};
+const nextFulfilments=operations?olderFulfilmentPage(fulfilmentQuery,operations.fulfilments):null;
 const inventoryActions = allowTestInventoryActions(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_INVENTORY_ACTIONS);
 const dispatchAddress=allowTestDispatchAddress(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_DISPATCH_ADDRESS);
 const forwardActions = allowTestFulfilmentActions(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_FULFILMENT_ACTIONS);
@@ -95,6 +102,7 @@ const businessNames = new Map((dashboard?.businesses ?? []).map(business => [bus
         </article>)}</div> : dashboard.products.length ? <p>No products match these filters.<a href="/seller#seller-catalogue">Clear filters</a></p> : <div class="seller-empty"><h3>No products yet</h3><p>Product drafts are visible only to your business until Vetit reviews and publishes them.</p>{draftBusinesses.length ? <ul>{draftBusinesses.map(business => <li><a href={`/seller/products/new?business=${business.id}`}>Create first product draft — {business.display_name}</a></li>)}</ul> : <p>None of your active businesses grants you catalogue management access. Contact your business owner or administrator if you need to add products.</p>}</div>}
       </section> : null}
       <p class="seller-security-note">Vetit’s database policies check your signed-in account and active business membership on every seller operation. A seller profile never grants Vetit administrator access.</p>
+      {fulfilmentQueryError&&<section id="seller-operations" class="seller-panel"><p role="alert">Invalid fulfilment filter or page.</p><a href="/seller#seller-operations">Return to the fulfilment queue</a></section>}
       {operations && <section id="seller-operations" class="seller-panel">
         <h2>Inventory and fulfilment</h2>
         {stockHealthEnabled(import.meta.env.PUBLIC_SUPABASE_URL,import.meta.env.VETIT_TEST_STOCK_HEALTH)&&<p><a class="button button-secondary" href="/seller/stock-health">Stock health and low-stock thresholds</a></p>}
@@ -108,17 +116,25 @@ const businessNames = new Map((dashboard?.businesses ?? []).map(business => [bus
           {operations.inventory.more && <p>Showing the 25 most recently updated stock records.</p>}
         </> : <p>{operations.inventory.state === 'restricted' ? 'An operations role is required to see stock.' : 'Stock records could not be loaded.'}</p>}
         {operations.initialStock&&dashboard?.user&&<section><h3>Set initial stock</h3>{operations.initialStock.state==='available'?operations.initialStock.rows.length?<ul>{operations.initialStock.rows.map(candidate=><li><InitialStock candidate={candidate} actorId={dashboard.user!.id}/></li>)}</ul>:<p>No eligible variants without default stock.</p>:<p>Initial stock options are unavailable.</p>}{operations.initialStock.more&&<p>First 25 eligible variants. Refresh after setting stock to see more.</p>}</section>}
-        <h3>Recent fulfilments</h3>
+        <h3>Fulfilment queue</h3>
+        {operations.fulfilments.state!=='restricted'&&<form method="get" action="/seller#seller-operations" class="seller-business-form" aria-label="Filter fulfilments">
+          <input type="hidden" name="q" value={filters.query}/><input type="hidden" name="status" value={filters.status}/><input type="hidden" name="business" value={filters.business}/>
+          <label>Shipment status<select name="fulfilmentView">{FULFILMENT_VIEWS.map(view=><option value={view} selected={(fulfilmentQuery?.kind==='page'?fulfilmentQuery.view:'all')===view}>{fulfilmentViewLabel(view)}</option>)}</select></label>
+          <button type="submit" class="button button-secondary small-button">Filter fulfilments</button>
+        </form>}
+        {fulfilmentQuery?.kind==='exact'&&<p><a href={queueLink(firstFulfilmentPage())}>Back to fulfilment queue</a></p>}
         {!forwardActions && <p>Shipment status updates are not enabled in this environment.</p>}
         {operations.fulfilments.state === 'available' ? <>
           {operations.fulfilments.rows.length ? <ul>{operations.fulfilments.rows.map(row => <li>
             Order {row.order_id} · {businessNames.get(row.business_id) ?? 'Business'} · {row.status}{row.carrier && <> · {row.carrier}</>}{row.tracking_reference && <> · Tracking: {row.tracking_reference}</>}
+            {fulfilmentQuery?.kind!=='exact'&&row.packing_list.state==='unavailable'&&<p><a href={queueLink(exactFulfilment(row.id))}>Review this parcel separately</a></p>}
             <h4>Packing list</h4>
             {row.packing_list.state==='available' ? <ul>{row.packing_list.items.map(item=><li>{item.title} · {item.sku ?? item.variantId ?? 'Base product'} · Qty {item.quantity}</li>)}</ul> : <p>{row.packing_list.state==='unallocated'?'No items allocated to this shipment yet.':'Packing list unavailable; refresh to verify.'}</p>}
             {dispatchAddress && dashboard?.user && canRevealDispatchAddress(row) && <DispatchAddress fulfilmentId={row.id} actorId={dashboard.user.id}/>}
             {forwardActions && dashboard?.user && row.packing_list.state==='available' && <FulfilmentAction shipment={row} actorId={dashboard.user.id} />}
-          </li>)}</ul> : <p>No fulfilments are recorded for your businesses.</p>}
-          {operations.fulfilments.more && <p>Showing the 25 most recent fulfilments.</p>}
+          </li>)}</ul> : <p>No fulfilments match this page and filter.</p>}
+          {nextFulfilments && <p><a class="button button-secondary" href={queueLink(nextFulfilments)}>Older fulfilments</a></p>}
+          {fulfilmentQuery?.kind==='page'&&fulfilmentQuery.beforeAt&&<p><a href={queueLink(firstFulfilmentPage(fulfilmentQuery.view))}>First page</a></p>}
         </> : <p>{operations.fulfilments.state === 'restricted' ? 'An operations role is required to see fulfilments.' : 'Fulfilments could not be loaded.'}</p>}
       </section>}
     </>}
