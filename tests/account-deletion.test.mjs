@@ -80,6 +80,11 @@ for(const platform of ['ios','android'])test('actual native component requires e
  assert.equal(ui.button('Withdraw pending request').props.disabled,true);
  ui.input(mod.deletionCopy('en').withdrawConfirmation,WITHDRAW_CONFIRMATION);ui.button('Withdraw pending request').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Request withdrawn/);assert.equal(calls,5);
  assert.equal(ui.button('Submit account deletion request').props.disabled,true);ui.input(mod.deletionCopy('en').confirmation,DELETION_CONFIRMATION);ui.button('Submit account deletion request').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),new RegExp(renewed.requestId));assert.equal(calls,7);
+ current={...renewed,review:{revision:1,stage:'in_review',reason:'none',recordedAt:renewed.requestedAt}};
+ ui.button('Check status').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Staff review is in progress/);
+ current={...renewed,review:{revision:2,stage:'followup_required',reason:'retention_review',recordedAt:renewed.requestedAt}};
+ ui.button('Check status').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Further review is required/);
+ assert.equal(ui.button('Withdraw pending request').props.disabled,true);
  ui.appState('background');assert.doesNotMatch(ui.text(),new RegExp(renewed.requestId));ui.unmount();
 });
 test('actual browser page script performs confirmation and receipt readback, clears hidden-page data',async()=>{
@@ -95,6 +100,10 @@ test('actual browser page script performs confirmation and receipt readback, cle
  form.handlers.submit({preventDefault(){}});await drainNativeTasks();assert.match(status.textContent,/Awaiting review/);assert.match(reference.textContent,new RegExp(requestId));assert.equal(calls,3);assert.equal(form.hidden,false);assert.equal(button.disabled,true);assert.equal(button.textContent,'Withdraw pending request');
  input.value=WITHDRAW_CONFIRMATION;input.handlers.input();form.handlers.submit({preventDefault(){}});await drainNativeTasks();assert.match(status.textContent,/Request withdrawn/);assert.equal(calls,5);assert.equal(button.disabled,true);
  input.value=DELETION_CONFIRMATION;input.handlers.input();form.handlers.submit({preventDefault(){}});await drainNativeTasks();assert.match(reference.textContent,new RegExp(renewed.requestId));assert.equal(calls,7);
+ current={...renewed,review:{revision:1,stage:'in_review',reason:'none',recordedAt:renewed.requestedAt}};
+ elements.get('deletion-refresh').handlers.click();await drainNativeTasks();assert.match(status.textContent,/Staff review is in progress/);
+ current={...renewed,review:{revision:2,stage:'followup_required',reason:'retention_review',recordedAt:renewed.requestedAt}};
+ elements.get('deletion-refresh').handlers.click();await drainNativeTasks();assert.match(status.textContent,/Further review is required/);
  document.hidden=true;events.visibilitychange();assert.equal(reference.textContent,'');
  assert.match(source,/login\?next=%2Faccount-deletion/);assert.match(source,/noindex,nofollow/);
 });
@@ -131,4 +140,22 @@ test('withdrawal requires explicit current reference and exact readback before a
  await host.withdraw(WITHDRAW_CONFIRMATION);await host.submit(DELETION_CONFIRMATION);assert.equal(calls.length,3);
  badReadback=false;await host.load();assert.deepEqual(states.at(-1).value,withdrawn);
  await host.submit(DELETION_CONFIRMATION);assert.deepEqual(states.at(-1).value,renewed);assert.equal(calls.length,6);host.dispose();
+});
+
+test('staff progress form and receipt enforce exact request, revision, actor and permitted review state',()=>{
+ const data={expectedActor:actor,requestId,expectedRevision:'0',stage:'in_review',reason:'none'};
+ const args=mod.deletionReviewForm(new URLSearchParams(data),actor);
+ assert.deepEqual(args,{p_request_id:requestId,p_expected_revision:0,p_stage:'in_review',p_reason:'none'});
+ for(const invalid of [{...data,expectedActor:other},{...data,expectedRevision:'20'},{...data,expectedRevision:'01'},{...data,stage:'deleted'},{...data,accountId:other},{...data,stage:'followup_required'},{...data,reason:'private message'}])assert.throws(()=>mod.deletionReviewForm(new URLSearchParams(invalid),actor));
+ const duplicate=new URLSearchParams(data);duplicate.append('requestId',other);assert.throws(()=>mod.deletionReviewForm(duplicate,actor));
+ const review={revision:1,stage:'in_review',reason:'none',recordedAt:receipt.requestedAt};
+ assert.deepEqual(mod.normalizeDeletionReviewReceipt({state:'recorded',requestId,review:{...review,reviewerId:other}},args),{state:'recorded',requestId,review});
+ assert.throws(()=>mod.normalizeDeletionReviewReceipt({state:'recorded',requestId:other,review},args));
+ assert.throws(()=>mod.normalizeDeletionReviewReceipt({state:'recorded',requestId,review:{...review,revision:2}},args));
+ assert.deepEqual(normalizeDeletionStatus({...receipt,review:{...review,reviewerId:other}},actor),{...receipt,review});
+ assert.throws(()=>normalizeDeletionStatus({...receipt,review:{...review,stage:'deleted'}},actor));
+ assert.throws(()=>normalizeDeletionStatus({...withdrawn,review},actor));
+ assert.deepEqual(normalizeDeletionQueue({state:'available',rows:[{...receipt,review}],more:false}).rows[0].review,review);
+ const admin=read('src/pages/admin/account-deletion-requests.astro');
+ assert.match(admin,/vetit_privacy_reviewer/);assert.match(admin,/isSameOriginFormMutation/);assert.match(admin,/vetit_admin_record_deletion_review/);
 });

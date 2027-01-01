@@ -95,6 +95,7 @@ type ProposedCommerceRpcs = {
   vetit_my_deletion_request_status: { args:Record<string,never>; returns:unknown };
   vetit_request_account_deletion: { args:{p_confirmation:string;p_previous_request_id:string|null}; returns:unknown };
   vetit_withdraw_account_deletion: { args:{p_request_id:string;p_confirmation:string}; returns:unknown };
+  vetit_admin_record_deletion_review: { args:import('../legal/account-deletion.js').DeletionReviewArgs; returns:unknown };
   vetit_admin_deletion_request_queue: { args:{p_after_at:string|null;p_after_id:string|null}; returns:unknown };
   vetit_buyer_cancellation_status: { args:{p_order_id:string}; returns:unknown };
   vetit_request_order_cancellation: { args:{p_order_id:string;p_reason:string}; returns:unknown };

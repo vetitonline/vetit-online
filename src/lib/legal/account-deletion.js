@@ -7,16 +7,37 @@ export const allowTestDeletionIntake=(origin,flag)=>origin===TEST_SUPABASE_ORIGI
 export const allowNativeTestDeletionIntake=(origin,flag,revision)=>allowTestDeletionIntake(origin,flag)&&typeof revision==='string'&&/^[a-f0-9]{40}$/.test(revision);
 const uuid=v=>{if(typeof v!=='string'||! /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v))throw Error('Invalid identifier');return v.toLowerCase();};
 export const deletionTimestamp=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(v)&&Number.isFinite(Date.parse(v));
+export const DELETION_FOLLOWUP_REASONS=['identity_verification','active_commitments','retention_review','other_review'];
+export const DELETION_REVIEW_LABELS={identity_verification:'Identity verification',active_commitments:'Outstanding commitments',retention_review:'Data retention review',other_review:'Other privacy review'};
+function normalizeReview(r){
+ if(!r||!Number.isInteger(r.revision)||r.revision<1||r.revision>20||!deletionTimestamp(r.recordedAt)||
+ !(r.stage==='in_review'&&r.reason==='none'||r.stage==='followup_required'&&DELETION_FOLLOWUP_REASONS.includes(r.reason)))throw Error('Invalid review');
+ return {revision:r.revision,stage:r.stage,reason:r.reason,recordedAt:r.recordedAt};
+}
+export function deletionReviewForm(params,expectedActor){
+ if(!(params instanceof URLSearchParams)||params.size!==5||new Set(params.keys()).size!==5||
+ [...params.keys()].some(k=>!['expectedActor','requestId','expectedRevision','stage','reason'].includes(k))||
+ uuid(params.get('expectedActor'))!==uuid(expectedActor)||!/^(?:0|[1-9]|1[0-9])$/.test(params.get('expectedRevision')??''))throw Error('Invalid review form');
+ const p_stage=params.get('stage'),p_reason=params.get('reason');
+ if(!(p_stage==='in_review'&&p_reason==='none'||p_stage==='followup_required'&&DELETION_FOLLOWUP_REASONS.includes(p_reason)))throw Error('Invalid review form');
+ return {p_request_id:uuid(params.get('requestId')),p_expected_revision:Number(params.get('expectedRevision')),p_stage,p_reason};
+}
+export function normalizeDeletionReviewReceipt(value,args){
+ if(!['recorded','already_recorded'].includes(value?.state)||uuid(value.requestId)!==args.p_request_id)throw Error('Review not confirmed');
+ const review=normalizeReview(value.review);
+ if(review.revision!==args.p_expected_revision+1||review.stage!==args.p_stage||review.reason!==args.p_reason)throw Error('Review not confirmed');
+ return {state:value.state,requestId:args.p_request_id,review};
+}
 function receipt(value){
  if(!deletionTimestamp(value?.requestedAt))throw Error('Invalid receipt');
- return{accountId:uuid(value.accountId),requestId:uuid(value.requestId),requestedAt:value.requestedAt};
+ return{accountId:uuid(value.accountId),requestId:uuid(value.requestId),requestedAt:value.requestedAt,...(value.review===undefined?{}:{review:normalizeReview(value.review)})};
 }
 export function normalizeDeletionStatus(value,expectedUserId){
  const actor=uuid(expectedUserId);
  if(uuid(value?.accountId)!==actor)throw Error('Account mismatch');
  if(value.state==='not_requested')return{state:'not_requested',accountId:actor};
  if(value.state==='requested')return{state:'requested',...receipt(value)};
- if(value.state==='withdrawn'&&deletionTimestamp(value.withdrawnAt))return{state:'withdrawn',...receipt(value),withdrawnAt:value.withdrawnAt};
+ if(value.state==='withdrawn'&&value.review===undefined&&deletionTimestamp(value.withdrawnAt))return{state:'withdrawn',...receipt(value),withdrawnAt:value.withdrawnAt};
  throw Error('Invalid status');
 }
 export function normalizeDeletionQueue(value){
@@ -91,13 +112,14 @@ export function createDeletionWorkspace({baseUrl,getIdentity,render,request=requ
   async function work(){
    const before=await readIdentity();if(expected&&before.userId!==expected)throw Error('Account changed');
    const opts={baseUrl,expectedUserId:before.userId,accessToken:before.accessToken,signal:controller.signal};
-   const result=normalizeDeletionStatus(await request({...opts,submit:action==='request',...(previous?{previousRequestId:previous}:{}),...(target?{withdrawRequestId:target}:{})}),before.userId);
+   let result=normalizeDeletionStatus(await request({...opts,submit:action==='request',...(previous?{previousRequestId:previous}:{}),...(target?{withdrawRequestId:target}:{})}),before.userId);
    if(!valid())throw Error();
    if(mutating){
     if(action==='request'&&(result.state!=='requested'||result.requestId===previous)||action==='withdraw'&&(result.state!=='withdrawn'||result.requestId!==target))throw Error();
     const mid=await readIdentity();if(mid.userId!==before.userId)throw Error();
     const verified=normalizeDeletionStatus(await request({...opts,accessToken:mid.accessToken,submit:false}),before.userId);
     if(!valid()||verified.state!==result.state||verified.requestId!==result.requestId||verified.requestedAt!==result.requestedAt||verified.withdrawnAt!==result.withdrawnAt)throw Error();
+    result=verified;
    }
    const after=await readIdentity();if(after.userId!==before.userId)throw Error();return{owner:before.userId,result};
   }
@@ -110,5 +132,5 @@ export function createDeletionWorkspace({baseUrl,getIdentity,render,request=requ
  return{load:()=>run('read'),submit:confirmation=>run('request',confirmation),withdraw:confirmation=>run('withdraw',confirmation),clear(){stop();if(!disposed)render({phase:'idle'});},dispose(){disposed=true;stop();}};
 }
 export const deletionCopy=language=>language==='hi'?{
- title:'खाता हटाने का अनुरोध',notice:'यह टेस्ट अनुरोध केवल समीक्षा के लिए दर्ज होगा। इससे खाता या डेटा अभी नहीं हटेगा।',confirmation:'पुष्टि के लिए REQUEST DELETION टाइप करें।',submit:'खाता हटाने का अनुरोध भेजें',withdrawConfirmation:'पुष्टि के लिए WITHDRAW REQUEST टाइप करें।',withdraw:'अनुरोध वापस लें',withdrawn:'अनुरोध वापस लिया गया। खाता या डेटा नहीं हटाया गया है। आप नया अनुरोध कर सकते हैं।',received:'अनुरोध दर्ज किया गया। समीक्षा बाकी है; खाता या डेटा अभी नहीं हटाया गया है।',loading:'अनुरोध की स्थिति जाँच रहे हैं…',sending:'अनुरोध भेज रहे हैं…',unavailable:'स्थिति उपलब्ध नहीं है। फिर से स्थिति जाँचें।',uncertain:'अनुरोध की पुष्टि नहीं हुई। फिर से भेजने से पहले स्थिति जाँचें।',refresh:'स्थिति जाँचें'
-}:{title:'Request account deletion',notice:'This Test request is recorded for review only. It does not delete your account or data now.',confirmation:'Type REQUEST DELETION to confirm.',submit:'Submit account deletion request',withdrawConfirmation:'Type WITHDRAW REQUEST to confirm withdrawal.',withdraw:'Withdraw pending request',withdrawn:'Request withdrawn. Your account and data have not been deleted. You may make a new request.',received:'Request received. Awaiting review; your account and data have not been deleted.',loading:'Checking request status…',sending:'Submitting change…',unavailable:'Status unavailable. Check status again.',uncertain:'Request not confirmed. Check status before trying again.',refresh:'Check status'};
+ title:'खाता हटाने का अनुरोध',notice:'यह टेस्ट अनुरोध केवल समीक्षा के लिए दर्ज होगा। इससे खाता या डेटा अभी नहीं हटेगा।',confirmation:'पुष्टि के लिए REQUEST DELETION टाइप करें।',submit:'खाता हटाने का अनुरोध भेजें',withdrawConfirmation:'पुष्टि के लिए WITHDRAW REQUEST टाइप करें।',withdraw:'अनुरोध वापस लें',withdrawn:'अनुरोध वापस लिया गया। खाता या डेटा नहीं हटाया गया है। आप नया अनुरोध कर सकते हैं।',received:'अनुरोध दर्ज किया गया। समीक्षा बाकी है; खाता या डेटा अभी नहीं हटाया गया है।',reviewing:'कर्मचारी आपके अनुरोध की समीक्षा कर रहे हैं। खाता या डेटा अभी नहीं हटाया गया है।',followup:'आपके अनुरोध की आगे समीक्षा आवश्यक है। खाता या डेटा अभी नहीं हटाया गया है।',loading:'अनुरोध की स्थिति जाँच रहे हैं…',sending:'अनुरोध भेज रहे हैं…',unavailable:'स्थिति उपलब्ध नहीं है। फिर से स्थिति जाँचें।',uncertain:'अनुरोध की पुष्टि नहीं हुई। फिर से भेजने से पहले स्थिति जाँचें।',refresh:'स्थिति जाँचें'
+}:{title:'Request account deletion',notice:'This Test request is recorded for review only. It does not delete your account or data now.',confirmation:'Type REQUEST DELETION to confirm.',submit:'Submit account deletion request',withdrawConfirmation:'Type WITHDRAW REQUEST to confirm withdrawal.',withdraw:'Withdraw pending request',withdrawn:'Request withdrawn. Your account and data have not been deleted. You may make a new request.',received:'Request received. Awaiting review; your account and data have not been deleted.',reviewing:'Staff review is in progress. Your account and data have not been deleted.',followup:'Further review is required. Your account and data have not been deleted.',loading:'Checking request status…',sending:'Submitting change…',unavailable:'Status unavailable. Check status again.',uncertain:'Request not confirmed. Check status before trying again.',refresh:'Check status'};

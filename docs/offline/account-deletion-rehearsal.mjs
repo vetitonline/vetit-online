@@ -10,10 +10,10 @@ async function run(){
  const {default:pg}=await import('pg');const pool=new pg.Pool({host:'127.0.0.1',port:53672,user:'vetit_test',database:'vetit_payment_inbox_scratch',password,max:4,statement_timeout:8000,connectionTimeoutMillis:3000});
  const q=(sql,args=[])=>pool.query(sql,args),row=async(sql,args=[])=>(await q(sql,args)).rows[0];
  const a=randomUUID(),b=randomUUID(),staff=randomUUID();
- async function as(role,uid,admin,fn,commit=false){
+ async function as(role,uid,admin,fn,commit=false,override={}){
   const c=await pool.connect();try{
    await c.query('begin');assert.ok(['anon','authenticated','vetit_privacy_intake_writer'].includes(role));await c.query('set local role '+role);
-   await c.query("select set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claims',$2,true)",[uid??'',JSON.stringify({app_metadata:{vetit_admin:admin},user_metadata:{vetit_admin:true}})]);
+   await c.query("select set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claims',$2,true)",[uid??'',JSON.stringify({app_metadata:{vetit_admin:admin,vetit_privacy_reviewer:admin},user_metadata:{vetit_admin:true,vetit_privacy_reviewer:true},...override})]);
    const result=await fn(c);await c.query(commit?'commit':'rollback');return result;
   }catch(e){await c.query('rollback');throw e;}finally{c.release();}
  }
@@ -21,6 +21,7 @@ async function run(){
  const submit=(uid,confirmation='REQUEST DELETION',admin=false,previous=null)=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_request_account_deletion($1,$2) r',[confirmation,previous])).rows[0].r,true);
  const withdraw=(uid,id,confirmation='WITHDRAW REQUEST',admin=false)=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_withdraw_account_deletion($1,$2) r',[id,confirmation])).rows[0].r,true);
  const queue=(uid,admin=false,afterAt=null,afterId=null)=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_admin_deletion_request_queue($1,$2) r',[afterAt,afterId])).rows[0].r);
+ const review=(uid,id,rev=0,stage='in_review',reason='none',admin=true,override={})=>as('authenticated',uid,admin,async c=>(await c.query('select public.vetit_admin_record_deletion_review($1,$2,$3,$4) r',[id,rev,stage,reason])).rows[0].r,true,override);
  try{
   assert.deepEqual(await row("select current_database() name,host(inet_server_addr()) host"),{name:'vetit_payment_inbox_scratch',host:'127.0.0.1'});
   assert.equal((await row("select count(*)::int n from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p','v','m','f','S')")).n,0);
@@ -41,11 +42,37 @@ async function run(){
   const initial=await queue(staff,true);assert.deepEqual(initial,{state:'available',more:false,rows:[{accountId:a,requestId:first.requestId,requestedAt:first.requestedAt}]});
   assert.doesNotMatch(JSON.stringify(initial),/private-synthetic|email|confirmation/);
   assert.deepEqual(await queue(staff,true,first.requestedAt,null),{state:'invalid_request'});
+  assert.deepEqual(await review(b,first.requestId,0,'in_review','none',false),{state:'restricted'});
+  assert.deepEqual(await review(staff,first.requestId,0,'in_review','none',true,{app_metadata:{vetit_admin:true}}),{state:'restricted'});
+  assert.deepEqual(await review(staff,first.requestId,0,'in_review','none',true,{is_anonymous:true}),{state:'restricted'});
+  assert.deepEqual(await review(a,first.requestId),{state:'restricted'});
+  assert.deepEqual(await review(staff,first.requestId,0,'deleted','none'),{state:'invalid_request'});
+  assert.deepEqual(await review(staff,first.requestId,0,'followup_required','retention_review'),{state:'invalid_request'});
+  const [opened,openRetry]=await Promise.all([review(staff,first.requestId),review(staff,first.requestId)]);
+  assert.deepEqual([opened.state,openRetry.state].sort(),['already_recorded','recorded']);
+  assert.deepEqual(opened.review,openRetry.review);assert.equal(opened.review.revision,1);
+  assert.deepEqual(await status(a),{...first,review:opened.review});
+  assert.deepEqual(Object.keys(opened.review).sort(),['reason','recordedAt','revision','stage']);
+  assert.deepEqual(await status(b),{state:'not_requested',accountId:b});
+  assert.deepEqual((await queue(staff,true)).rows[0].review,opened.review);
+  assert.deepEqual(await review(staff,first.requestId,0,'followup_required','active_commitments'),{state:'stale'});
+  const followup=await review(staff,first.requestId,1,'followup_required','active_commitments');
+  assert.equal(followup.state,'recorded');assert.equal(followup.review.revision,2);
+  assert.deepEqual((await status(a)).review,followup.review);
+  assert.deepEqual(await review(staff,first.requestId,2,'followup_required','retention_review'),{state:'invalid_request'});
+  const resumed=await review(staff,first.requestId,2);assert.equal(resumed.review.revision,3);
+  await assert.rejects(as('authenticated',a,false,c=>c.query('select * from vetit_privacy_intake.deletion_reviews')),e=>e.code==='42501');
+  await assert.rejects(as('vetit_privacy_intake_writer',staff,true,c=>c.query('delete from vetit_privacy_intake.deletion_reviews')),e=>e.code==='42501');
+  await assert.rejects(as('vetit_privacy_intake_writer',staff,true,c=>c.query("update vetit_privacy_intake.deletion_reviews set reason='retention_review'")),e=>e.code==='42501');
+  await assert.rejects(as('anon',a,false,c=>c.query("select public.vetit_admin_record_deletion_review($1,0,'in_review','none')",[first.requestId])),e=>e.code==='42501');
   assert.deepEqual(await withdraw(b,first.requestId),{state:'stale'});
   assert.deepEqual(await withdraw(staff,first.requestId,'WITHDRAW REQUEST',true),{state:'stale'});
   assert.deepEqual(await withdraw(a,first.requestId,'DELETE'),{state:'invalid_request'});
   assert.deepEqual(await withdraw(a,null),{state:'invalid_request'});
-  const [withdrawn,withdrawRetry]=await Promise.all([withdraw(a,first.requestId),withdraw(a,first.requestId)]);
+  const [withdrawn,withdrawRetry,racingReview]=await Promise.all([withdraw(a,first.requestId),withdraw(a,first.requestId),review(staff,first.requestId,3,'followup_required','other_review')]);
+  assert.ok(['recorded','stale'].includes(racingReview.state));
+  assert.equal(withdrawn.review,undefined);
+  assert.deepEqual(await review(staff,first.requestId,3,'followup_required','other_review'),{state:'stale'});
   assert.equal(withdrawn.state,'withdrawn');assert.equal(withdrawn.requestId,first.requestId);assert.equal(withdrawn.requestedAt,first.requestedAt);
   assert.deepEqual(withdrawn,withdrawRetry);assert.deepEqual(await status(a),withdrawn);
   assert.deepEqual(await queue(staff,true),{state:'available',rows:[],more:false});
@@ -54,6 +81,8 @@ async function run(){
   assert.equal(renewed.state,'requested');assert.notEqual(renewed.requestId,first.requestId);assert.deepEqual(renewed,renewRetry);
   assert.deepEqual(await withdraw(a,first.requestId),{state:'stale'});assert.deepEqual(await submit(a),{state:'stale'});
   assert.deepEqual(await status(a),renewed);
+  assert.equal(renewed.review,undefined);
+  assert.deepEqual(await review(staff,first.requestId),{state:'stale'});
   assert.deepEqual(await queue(staff,true),{state:'available',more:false,rows:[{accountId:a,requestId:renewed.requestId,requestedAt:renewed.requestedAt}]});
   await assert.rejects(as('vetit_privacy_intake_writer',a,false,c=>c.query('insert into vetit_privacy_intake.deletion_requests(account_id,generation,previous_request_id) values($1,3,$2)',[a,renewed.requestId])),e=>e.code==='23503');
   await assert.rejects(as('vetit_privacy_intake_writer',b,false,c=>c.query('insert into vetit_privacy_intake.deletion_withdrawals(account_id,request_id) values($1,$2)',[a,renewed.requestId])),e=>e.code==='42501');
@@ -78,6 +107,8 @@ async function run(){
   assert.equal((await row('select state from public.synthetic_transactions where id=$1',[transaction])).state,'paid');
   const role=await row("select rolcanlogin,rolbypassrls,rolsuper,pg_has_role('authenticated','vetit_privacy_intake_writer','MEMBER') member from pg_roles where rolname='vetit_privacy_intake_writer'");
   assert.deepEqual(role,{rolcanlogin:false,rolbypassrls:false,rolsuper:false,member:false});
+  assert.equal((await row('select count(*)::int n from vetit_privacy_intake.deletion_reviews')).n,racingReview.state==='recorded'?4:3);
+  console.log('Account deletion staff review: independent qualified reviewer, exact-generation immutable progress, review/withdraw race, stale denial, no Auth or financial changes passed.');
   console.log('Account deletion intake: owner isolation, immutable concurrent receipt/withdrawal/renewal, stale action denial, bounded pending staff queue, no Auth/transaction access or mutation passed.');
  }finally{await pool.end();}
 }

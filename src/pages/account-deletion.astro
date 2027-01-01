@@ -55,7 +55,7 @@ if(workspace){
    receipt.hidden=false;
    receipt.textContent='Request reference: '+state.value.requestId+' · '+new Date(state.value.requestedAt).toLocaleString('en-IN')+(state.value.state==='withdrawn'?' · Withdrawn: '+new Date(state.value.withdrawnAt).toLocaleString('en-IN'):'');
   }
-  status.textContent=state.phase==='ready'?(state.value.state==='requested'?copy.received:state.value.state==='withdrawn'?copy.withdrawn:'No request recorded.'):state.phase==='loading'?copy.loading:state.phase==='submitting'?copy.sending:state.phase==='uncertain'?copy.uncertain:state.phase==='unavailable'?copy.unavailable:'';
+  status.textContent=state.phase==='ready'?(state.value.state==='requested'?(state.value.review?.stage==='in_review'?copy.reviewing:state.value.review?.stage==='followup_required'?copy.followup:copy.received):state.value.state==='withdrawn'?copy.withdrawn:'No request recorded.'):state.phase==='loading'?copy.loading:state.phase==='submitting'?copy.sending:state.phase==='uncertain'?copy.uncertain:state.phase==='unavailable'?copy.unavailable:'';
  };
  const host=createDeletionWorkspace({baseUrl:location.origin,render,getIdentity:async signal=>{
   const response=await fetch('/api/moderation-session',{credentials:'same-origin',redirect:'error',cache:'no-store',signal});

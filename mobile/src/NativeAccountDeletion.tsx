@@ -18,7 +18,7 @@ export function NativeAccountDeletion({session,apiBaseUrl,testApiOrigin,language
  },[session,apiBaseUrl,testApiOrigin]);
  const ready=state.phase==='ready',withdrawing=ready&&state.value.state==='requested',busy=state.phase==='loading'||state.phase==='submitting';
  const phrase=withdrawing?WITHDRAW_CONFIRMATION:DELETION_CONFIRMATION,prompt=withdrawing?copy.withdrawConfirmation:copy.confirmation;
- const message=state.phase==='ready'?(state.value.state==='requested'?copy.received:state.value.state==='withdrawn'?copy.withdrawn:language==='hi'?'कोई अनुरोध दर्ज नहीं है।':'No request recorded.'):state.phase==='loading'?copy.loading:state.phase==='submitting'?copy.sending:state.phase==='uncertain'?copy.uncertain:state.phase==='unavailable'?copy.unavailable:'';
+ const message=state.phase==='ready'?(state.value.state==='requested'?(state.value.review?.stage==='in_review'?copy.reviewing:state.value.review?.stage==='followup_required'?copy.followup:copy.received):state.value.state==='withdrawn'?copy.withdrawn:language==='hi'?'कोई अनुरोध दर्ज नहीं है।':'No request recorded.'):state.phase==='loading'?copy.loading:state.phase==='submitting'?copy.sending:state.phase==='uncertain'?copy.uncertain:state.phase==='unavailable'?copy.unavailable:'';
  return <View style={styles.panel}>
   <Text accessibilityRole="header" style={styles.title}>{copy.title}</Text><Text style={styles.body}>{copy.notice}</Text>
   <Text style={styles.body} accessibilityLiveRegion="polite">{message}</Text>
