@@ -4,7 +4,7 @@ import {sameAppointmentInstant} from '../services/appointment-slots.js';
 
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 const fail=()=>{throw Error('Initial stock is not confirmed.');};
-const quantity=v=>typeof v==='number'&&stockCountInput(String(v))===v&&v>0;
+const quantity=v=>typeof v==='number'&&stockCountInput(String(v))===v;
 export const allowTestInitialStock=(url,flag)=>url===TEST_SUPABASE_ORIGIN&&flag==='true';
 export function normalizeInitialStockCandidate(row){
  if(!row||!uuid(row.businessId)||!uuid(row.variantId)||typeof row.title!=='string'||!row.title.trim()||row.title.length>240||

@@ -20,11 +20,12 @@ const available=rows=>({state:'available',rows,more:false});
 const before={apiVersion:1,inventoryActions:true,forwardActions:false,inventory:available([]),fulfilments:available([]),initialStock:available([candidate])};
 const after={...before,inventory:available([row]),initialStock:available([])};
 const source=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
-test('initial stock has separate Test flag, positive quantity and assigned variant identity',()=>{
+test('initial stock has separate Test flag, explicit zero or positive quantity and assigned variant identity',()=>{
  assert.equal(initial.allowTestInitialStock(TEST_SUPABASE_ORIGIN,'true'),true);
  assert.equal(initial.allowTestInitialStock(TEST_SUPABASE_ORIGIN,'false'),false);
  assert.equal(initial.allowTestInitialStock('https://aaqnglzqcfdytythqzju.supabase.co','true'),false);
- for(const n of [0,-1,0.5,10000001,'10'])assert.throws(()=>initial.prepareInitialStock(candidate,actor,n));
+ assert.equal(initial.prepareInitialStock(candidate,actor,0).quantityOnHand,0);
+ for(const n of [null,undefined,-1,0.5,10000001,'0','10'])assert.throws(()=>initial.prepareInitialStock(candidate,actor,n));
  assert.throws(()=>initial.prepareInitialStock({...candidate,businessId:'bad'},actor,10));
  assert.equal(initial.reviewedInitialStock(before,command),true);
  assert.equal(initial.reviewedInitialStock({...before,initialStock:available([{...candidate,businessId:other}])},command),false);
@@ -49,16 +50,17 @@ test('initial stock receipt and readback match exact row, default location and z
 test('initial stock HTTP route only calls create RPC with separate flag and verified actor',async()=>{
  const ts=(await import('typescript')).default;
  const output=ts.transpileModule(source('src/pages/api/seller/inventory.ts').replaceAll('import.meta.env','env'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const env={PUBLIC_SUPABASE_URL:TEST_SUPABASE_ORIGIN,VETIT_TEST_INITIAL_STOCK_ACTIONS:'true',VETIT_TEST_INVENTORY_ACTIONS:'false'},exports={};let writes=0,code=null,who=actor;
- const mods={'../../../lib/seller/initial-stock.js':initial,'../../../lib/seller/inventory-actions.js':stock,'../../../lib/api/json-body.js':{readJsonBody},'../../../lib/api/request-security.js':{isSameOriginMutation},'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>({state:'authenticated',user:{id:who},supabase:{}})},'../../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(_client,name,args)=>{writes++;assert.equal(name,'initialize_seller_inventory');assert.deepEqual(args,{p_business_id:businessId,p_variant_id:variantId,p_quantity_on_hand:10});return code?{error:{code,message:'private'},data:null}:{error:null,data:receipt};}}};
+ const env={PUBLIC_SUPABASE_URL:TEST_SUPABASE_ORIGIN,VETIT_TEST_INITIAL_STOCK_ACTIONS:'true',VETIT_TEST_INVENTORY_ACTIONS:'false'},exports={};let writes=0,code=null,who=actor,expected=command;
+ const mods={'../../../lib/seller/initial-stock.js':initial,'../../../lib/seller/inventory-actions.js':stock,'../../../lib/api/json-body.js':{readJsonBody},'../../../lib/api/request-security.js':{isSameOriginMutation},'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>({state:'authenticated',user:{id:who},supabase:{}})},'../../../lib/supabase/proposed-commerce-rpc':{callProposedCommerceRpc:async(_client,name,args)=>{writes++;assert.equal(name,'initialize_seller_inventory');assert.deepEqual(args,{p_business_id:businessId,p_variant_id:variantId,p_quantity_on_hand:expected.quantityOnHand});return code?{error:{code,message:'private'},data:null}:{error:null,data:{...receipt,quantityOnHand:expected.quantityOnHand}};}}};
  new Function('require','exports','env',output)(name=>mods[name],exports,env);
  const post=(body=command,headers={})=>exports.POST({request:new Request(origin+'/api/seller/inventory',{method:'POST',headers:{origin,'content-type':'application/json','x-vetit-expected-user':actor,...headers},body:JSON.stringify(body)}),cookies:{}});
  const res=await post();assert.equal(res.status,200);assert.deepEqual((await res.json()).receipt,receipt);
- code='23505';const conflict=await post();assert.equal(conflict.status,409);assert.doesNotMatch(await conflict.text(),/private/);
+ expected=initial.prepareInitialStock(candidate,actor,0);const zero=await post(expected);assert.equal(zero.status,200);assert.equal((await zero.json()).receipt.quantityOnHand,0);
+ expected=command;code='23505';const conflict=await post();assert.equal(conflict.status,409);assert.doesNotMatch(await conflict.text(),/private/);
  assert.equal((await post({...command,expectedActorId:other})).status,401);
  assert.equal((await post(command,{origin:'https://wrong.example.invalid'})).status,403);
  env.VETIT_TEST_INITIAL_STOCK_ACTIONS='false';env.VETIT_TEST_INVENTORY_ACTIONS='true';assert.equal((await post()).status,503);
- who=other;assert.equal((await post()).status,401);assert.equal(writes,2);
+ who=other;assert.equal((await post()).status,401);assert.equal(writes,3);
 });
 test('initial stock transport is account-bound and never retries conflict',async()=>{
  let calls=0;const options={baseUrl:origin,accessToken:'signed-token',fetchImpl:async(url,opts)=>{calls++;assert.equal(url,origin+'/api/seller/inventory');assert.equal(opts.headers['x-vetit-expected-user'],actor);assert.equal(opts.credentials,'omit');assert.deepEqual(JSON.parse(opts.body),command);return Response.json({apiVersion:1,state:'initialized',receipt});}};
@@ -75,27 +77,31 @@ test('shared native controller checks current eligibility, serializes and verifi
   assert.equal(writes,['success','unverified'].includes(mode)?1:0);assert.equal(states.at(-1).phase,['success','disabled'].includes(mode)?'ready':'uncertain');host.dispose();
  }
 });
-test('actual native form requires positive quantity, explicit review and confirmation',()=>{
- const changes=[];const ui=mountNativeComponent('NativeInitialStock.tsx','NativeInitialStock',{candidate,language:'en',onConfirm:n=>changes.push(n)},{'../../src/lib/seller/inventory-actions.js':stock});
- ui.input('Initial stock quantity','0');assert.equal(ui.button('Review initial stock').props.disabled,true);
- ui.input('Initial stock quantity','10');ui.button('Review initial stock').props.onPress();ui.render();assert.match(ui.text(),/Confirm new default stock/);assert.deepEqual(changes,[]);
- ui.button('Back to edit').props.onPress();ui.render();ui.button('Review initial stock').props.onPress();ui.render();ui.button('Create stock record').props.onPress();ui.render();assert.deepEqual(changes,[10]);ui.unmount();
+test('actual native form requires an explicit quantity, review and confirmation on iOS and Android',()=>{
+ for(const OS of ['ios','android']){
+ const changes=[];const ui=mountNativeComponent('NativeInitialStock.tsx','NativeInitialStock',{candidate,language:'en',onConfirm:n=>changes.push(n)},{'../../src/lib/seller/inventory-actions.js':stock},{Platform:{OS}});
+ for(const invalid of ['', '-1', '0.5']){ui.input('Initial stock quantity',invalid);assert.equal(ui.button('Review initial stock').props.disabled,true);}
+ ui.input('Initial stock quantity','0');assert.equal(ui.button('Review initial stock').props.disabled,false);ui.button('Review initial stock').props.onPress();ui.render();assert.match(ui.text(),/out of stock/);assert.deepEqual(changes,[]);ui.button('Create stock record').props.onPress();ui.render();assert.deepEqual(changes,[0]);
+ ui.input('Initial stock quantity','10');ui.button('Review initial stock').props.onPress();ui.render();assert.match(ui.text(),/Confirm new default stock/);assert.deepEqual(changes,[0]);
+ ui.button('Back to edit').props.onPress();ui.render();ui.button('Review initial stock').props.onPress();ui.render();ui.button('Create stock record').props.onPress();ui.render();assert.deepEqual(changes,[0,10]);ui.unmount();
+ }
 });
 test('actual web form does not write before review; stale candidates and wrong readback require refresh',async()=>{
  const ts=(await import('typescript')).default;
  const code=source('src/components/seller/InitialStock.astro').split('<script>')[1].split('</script>')[0];
  const output=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const element=(values={})=>({...values,events:{},addEventListener(name,fn){this.events[name]=fn;},emit(name){return this.events[name]({preventDefault(){}});}});
- for(const mode of ['success','stale','unverified']){
-  const input=element({value:'0'}),review=element(),apply=element(),back=element(),panel=element(),summary=element(),result=element(),refresh=element({hidden:true});
+ for(const mode of ['success','stale','unverified','zero']){
+  const quantity=mode==='zero'?0:10,expected=initial.prepareInitialStock(candidate,actor,quantity),expectedReceipt={...receipt,quantityOnHand:quantity},expectedAfter={...after,inventory:available([{...row,quantity_on_hand:quantity}])};
+  const input=element({value:''}),review=element(),apply=element(),back=element(),panel=element(),summary=element(),result=element(),refresh=element({hidden:true});
   const nodes={'[data-review]':review,'[data-apply]':apply,'[data-back]':back,'[data-confirmation]':panel,'[data-summary]':summary,'[data-result]':result,'[data-refresh]':refresh};
   const form=element({dataset:{candidate:JSON.stringify(candidate),actor},elements:{namedItem:()=>input},querySelector:key=>nodes[key],querySelectorAll:()=>[review,apply,back]});
   let reads=0,writes=0,reloads=0;
-  const mods={'../../lib/seller/inventory-actions.js':stock,'../../lib/seller/initial-stock.js':{...initial,requestInitialStock:async c=>{writes++;assert.deepEqual(c,command);return receipt;}},'../../lib/seller/operations-client.js':{requestSellerOperations:async()=>++reads===1?(mode==='stale'?after:before):mode==='unverified'?before:after}};
+  const mods={'../../lib/seller/inventory-actions.js':stock,'../../lib/seller/initial-stock.js':{...initial,requestInitialStock:async c=>{writes++;assert.deepEqual(c,expected);return expectedReceipt;}},'../../lib/seller/operations-client.js':{requestSellerOperations:async()=>++reads===1?(mode==='stale'?expectedAfter:before):mode==='unverified'?before:expectedAfter}};
   new Function('require','exports','document','location',output)(name=>mods[name],{},{querySelectorAll:()=>[form],documentElement:{dataset:{}}},{origin,reload:()=>reloads++});
   await form.emit('submit');assert.equal(writes,0);review.emit('click');assert.equal(panel.hidden,true);
-  input.value='10';input.emit('input');review.emit('click');assert.equal(panel.hidden,false);assert.match(summary.textContent,/10 on hand/);back.emit('click');await form.emit('submit');assert.equal(writes,0);
-  review.emit('click');let task=form.emit('submit');await form.emit('submit');await task;assert.equal(writes,mode==='stale'?0:1);assert.equal(reloads,mode==='success'?1:0);assert.equal(refresh.hidden,mode==='success');
+  input.value=String(quantity);input.emit('input');review.emit('click');assert.equal(panel.hidden,false);assert.match(summary.textContent,new RegExp(quantity+' on hand'));if(quantity===0)assert.match(summary.textContent,/out of stock/);back.emit('click');await form.emit('submit');assert.equal(writes,0);
+  review.emit('click');let task=form.emit('submit');await form.emit('submit');await task;assert.equal(writes,mode==='stale'?0:1);assert.equal(reloads,['success','zero'].includes(mode)?1:0);assert.equal(refresh.hidden,['success','zero'].includes(mode));
  }
 });
 test('SQL candidate only lists eligible missing default rows and inserts atomically without updating existing stock',()=>{
@@ -104,7 +110,10 @@ test('SQL candidate only lists eligible missing default rows and inserts atomica
  assert.match(sql,/limit 26/);assert.match(sql,/membership_status='active' and m.member_role in \('owner','admin','fulfillment_manager'\)/);
  assert.match(sql,/on conflict \(business_id,product_variant_id,stock_location\) do nothing returning \* into stock;[\s\S]*23505[\s\S]*insert into public.inventory_movements/);
  assert.doesNotMatch(sql,/update public.inventory_levels|delete from public.inventory_levels/);
- assert.match(sql,/revoke all on function public.initialize_seller_inventory[^;]+from public,anon,authenticated;[\s\S]*grant execute on function public.initialize_seller_inventory[^;]+to authenticated;/);
+ assert.match(sql,/revoke all on function public.initialize_seller_inventory[^;]+from public,anon,authenticated,service_role;[\s\S]*grant execute on function public.initialize_seller_inventory[^;]+to authenticated;/);
+ assert.match(sql,/if p_quantity_on_hand=0 then[\s\S]*insert into vetit_initial_stock\.zero_initializations[\s\S]*else[\s\S]*insert into public.inventory_movements/);
+ assert.match(sql,/alter table vetit_initial_stock\.zero_initializations enable row level security/);
+ assert.match(sql,/revoke all on table vetit_initial_stock\.zero_initializations from public,anon,authenticated,service_role/);
  assert.match(source('.env.example'),/VETIT_TEST_INITIAL_STOCK_ACTIONS=false/);
 });
 test('actual shared seller screen renders creation only for server-provided eligible variants',async()=>{
@@ -124,4 +133,15 @@ test('operations response forwards the separate flag only after verifying the ex
  assert.equal((await sellerOperationsResponse(request(other),auth,false,load,false,true)).status,401);assert.equal(calls,0);
  let res=await sellerOperationsResponse(request(actor),auth,false,load,true,true);assert.equal(seen,true);assert.deepEqual((await res.json()).initialStock,before.initialStock);
  res=await sellerOperationsResponse(request(actor),auth,false,load,true,false);assert.equal(seen,false);assert.equal((await res.json()).initialStock,undefined);
+});
+
+test('zero initial stock through the existing native controller requires exact zero receipt and current readback',async()=>{
+ const session={snapshot:()=>({userId:actor}),getSession:async()=>({userId:actor,accessToken:'token'}),subscribe:()=>()=>{}};
+ const zero=initial.prepareInitialStock(candidate,actor,0),zeroReceipt={...receipt,quantityOnHand:0},zeroAfter={...after,inventory:available([{...row,quantity_on_hand:0}])};
+ for(const mode of ['success','wrong_receipt','wrong_readback']){
+  let reads=0,writes=0;const states=[];
+  const host=createNativeSellerOperations({session,apiBaseUrl:origin,testApiOrigin:origin,render:s=>states.push(s),read:async()=>++reads<=2?before:mode==='wrong_readback'?after:zeroAfter,writeInitialStock:async c=>{writes++;assert.deepEqual(c,zero);return mode==='wrong_receipt'?receipt:zeroReceipt;}});
+  await host.load();await host.initializeStock({candidate,quantityOnHand:0});
+  assert.equal(writes,1);assert.equal(states.at(-1).phase,mode==='success'?'ready':'uncertain');host.dispose();
+ }
 });

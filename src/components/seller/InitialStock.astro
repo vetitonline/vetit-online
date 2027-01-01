@@ -5,7 +5,8 @@ const {candidate,actorId}=Astro.props;
 ---
 <details><summary>{candidate.title} · {candidate.sku??candidate.variantId} · {candidate.businessName}</summary>
  <form data-initial-stock data-candidate={JSON.stringify(candidate)} data-actor={actorId} class="seller-business-form">
-  <label>Initial quantity at default stock location<input name="quantity" type="number" min="1" max="10000000" step="1" required/></label>
+  <label>Initial quantity at default stock location<input name="quantity" type="number" min="0" max="10000000" step="1" required/></label>
+  <p>Enter 0 if this option is out of stock. No existing stock is changed.</p>
   <button type="button" data-review disabled>Review initial stock</button>
   <div data-confirmation hidden><p data-summary></p><button data-apply type="submit" disabled>Create stock record</button><button data-back type="button">Back to edit</button></div>
   <p data-result role="status" aria-live="polite"></p>
@@ -26,8 +27,8 @@ const {candidate,actorId}=Astro.props;
   clear();input.addEventListener('input',()=>{if(!busy)clear();});back.addEventListener('click',()=>{if(!busy)clear();});
   review.addEventListener('click',()=>{
    if(busy)return;
-   try{const n=stockCountInput(input.value);if(n===null)throw Error();command=prepareInitialStock(candidate,form.dataset.actor??'',n);summary.textContent='Create '+n+' on hand at the default location, reserved: 0. Existing stock cannot be replaced.';input.disabled=true;review.disabled=true;apply.disabled=false;panel.hidden=false;result.textContent='';}
-   catch{result.textContent='Enter a positive whole-number quantity.';}
+   try{const n=stockCountInput(input.value);if(n===null)throw Error();command=prepareInitialStock(candidate,form.dataset.actor??'',n);summary.textContent='Create '+n+' on hand at the default location, reserved: 0. '+(n===0?'This records the option as out of stock. ':'')+'Existing stock cannot be replaced.';input.disabled=true;review.disabled=true;apply.disabled=false;panel.hidden=false;result.textContent='';}
+   catch{result.textContent='Enter a whole-number quantity from 0 to 10,000,000.';}
   });
   refresh.addEventListener('click',event=>{event.preventDefault();location.reload();});
   form.addEventListener('submit',async event=>{
