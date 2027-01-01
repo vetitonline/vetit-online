@@ -1021,12 +1021,14 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
       await sql(`update public.categories set slug='pet-toys' where id='${returnCategory}'`);
       try{
        await verifyFullAuthorizedPaidReturn({sourceScope:{buyerId:alice,sellerId:business,listingId:returnProduct,variantId:returnVariant},createSourceEvidence:async paid=>{
-        const {orderId,orderItemId,fulfilmentId,quantity,unitPriceMinor,shippedAtMs,deliveredAtMs}=paid;
+        const {orderId,orderItemId,fulfilmentId,quantity,unitPriceMinor,shippedAtMs,deliveredAtMs,subtotalMinor,deliveryMinor,taxMinor,totalMinor}=paid;
         assert.equal(paid.buyerId,alice);assert.equal(paid.sellerId,business);assert.equal(paid.listingId,returnProduct);assert.equal(paid.variantId,returnVariant);
         assert.equal(quantity,2);assert.equal(unitPriceMinor,50000);
+        assert.equal(subtotalMinor,quantity*unitPriceMinor);assert.equal(totalMinor,subtotalMinor+deliveryMinor+taxMinor);
+        assert.ok([subtotalMinor,deliveryMinor,taxMinor,totalMinor].every(v=>Number.isSafeInteger(v)&&v>=0));
         await sql(`begin;
-          insert into public.orders(id,customer_profile_id,market_code,order_status,currency_code,subtotal_minor,total_minor,delivery_address_snapshot)
-          values ('${orderId}','${alice}','IN','fulfilled','INR',100000,105000,'{}');
+          insert into public.orders(id,customer_profile_id,market_code,order_status,currency_code,subtotal_minor,delivery_minor,tax_minor,total_minor,delivery_address_snapshot)
+          values ('${orderId}','${alice}','IN','fulfilled','INR',${subtotalMinor},${deliveryMinor},${taxMinor},${totalMinor},'{}');
           insert into public.order_items(id,order_id,listing_id,business_id,product_variant_id,title_snapshot,quantity,unit_price_minor,currency_code)
           values ('${orderItemId}','${orderId}','${returnProduct}','${business}','${returnVariant}','Paired paid return',${quantity},${unitPriceMinor},'INR');
           insert into public.fulfilments(id,order_id,business_id,status,shipped_at,delivered_at)

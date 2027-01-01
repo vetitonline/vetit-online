@@ -24,10 +24,13 @@ export async function verifyFullAuthorizedPaidReturn({sourceScope,createSourceEv
    const line=await row('select * from public.order_items where order_id=$1',[placed.orderId]);
    const parcel=await row('select id,shipped_at,delivered_at from public.fulfilments where order_id=$1',[placed.orderId]);
    const paidReceipt=await row('select created_at_ms from vetit_payments.order_receipts where order_id=$1',[placed.orderId]);
+   const amounts=await row('select subtotal_minor,delivery_minor,tax_minor,total_minor from public.orders where id=$1',[placed.orderId]);
    const deliveryMs=new Date(parcel.delivered_at).getTime(),shippingMs=new Date(parcel.shipped_at).getTime();
    const paymentLine={orderId:placed.orderId,orderItemId:line.id,buyerId:f.buyerId,sellerId:line.business_id,listingId:line.listing_id,
     variantId:line.product_variant_id,quantity:Number(line.quantity),unitPriceMinor:Number(line.unit_price_minor),fulfilmentId:parcel.id,
-    deliveredAtMs:deliveryMs,shippedAtMs:shippingMs,purchasedAtMs:Number(paidReceipt.created_at_ms)};
+    deliveredAtMs:deliveryMs,shippedAtMs:shippingMs,purchasedAtMs:Number(paidReceipt.created_at_ms),
+    subtotalMinor:Number(amounts.subtotal_minor),deliveryMinor:Number(amounts.delivery_minor),taxMinor:Number(amounts.tax_minor),totalMinor:Number(amounts.total_minor)};
+   assert.equal(paymentLine.totalMinor,paymentLine.subtotalMinor+paymentLine.deliveryMinor+paymentLine.taxMinor);
    assert.ok(paymentLine.purchasedAtMs<=shippingMs&&shippingMs<=deliveryMs);
    assert.deepEqual({buyerId:paymentLine.buyerId,sellerId:paymentLine.sellerId,listingId:paymentLine.listingId,variantId:paymentLine.variantId},sourceScope);
    assert.equal(paymentLine.quantity,2);assert.equal(paymentLine.unitPriceMinor,50000);
