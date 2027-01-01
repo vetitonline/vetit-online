@@ -123,6 +123,7 @@ on:
       - 'tests/authorized-marketplace-evidence.test.mjs'
       - 'tests/authorized-marketplace-binding-reader.test.mjs'
       - 'tests/authorized-marketplace-binding.postgres-cases.mjs'
+      - 'tests/authorized-paid-return.postgres-cases.mjs'
       - 'src/lib/buyer/return-evidence.*'
       - 'src/pages/admin/return-evidence.astro'
       - 'tests/return-evidence-staff.test.mjs'
@@ -571,6 +572,15 @@ jobs:
           trap '"$pg_bin/pg_ctl" -D "$cluster/data" -m fast -w stop' EXIT
           "$pg_bin/createdb" -h 127.0.0.1 -p 53673 -U vetit_test vetit_disposable_marketplace_ci
           "$pg_bin/createdb" -h 127.0.0.1 -p 53673 -U vetit_test vetit_payment_inbox_scratch
+          # The full paid-order fixture creates its own cluster-global roles.
+          # Run it against a second fresh cluster, never in the marketplace cluster.
+          paid_cluster="$(mktemp -d "$RUNNER_TEMP/vetit-paid-return-db.XXXXXX")"
+          printf '%s\n' "$PGPASSWORD" > "$paid_cluster/password"
+          "$pg_bin/initdb" -D "$paid_cluster/data" --username=vetit_test --auth-local=trust --auth-host=scram-sha-256 --pwfile="$paid_cluster/password"
+          "$pg_bin/pg_ctl" -D "$paid_cluster/data" -l "$paid_cluster/postgres.log" -o "-h 127.0.0.1 -p 53672 -k $paid_cluster" -w start
+          trap '"$pg_bin/pg_ctl" -D "$paid_cluster/data" -m fast -w stop; "$pg_bin/pg_ctl" -D "$cluster/data" -m fast -w stop' EXIT
+          "$pg_bin/createdb" -h 127.0.0.1 -p 53672 -U vetit_test vetit_payment_inbox_scratch
+          export VETIT_FULL_PAID_RETURN_TESTS=1 VETIT_PAYMENT_SCRATCH_PASSWORD="$PGPASSWORD"
           export VETIT_AUTHORIZED_EVIDENCE_BINDING_TESTS=1
           export VETIT_APPOINTMENT_TEST_DATABASE_URL="postgresql://vetit_test@127.0.0.1:53673/vetit_disposable_marketplace_ci"
           export VETIT_TEST_PSQL="$pg_bin/psql"

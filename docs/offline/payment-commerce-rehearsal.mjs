@@ -2,6 +2,7 @@
 // no actual provider calls. Only a fresh dedicated local PostgreSQL 15+ DB.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
 import {createHash,createHmac,randomUUID} from 'node:crypto';
 import {createPostgresTestPaymentInbox} from '../../src/lib/payments/payment-inbox-postgres.server.js';
 import {acceptRazorpayTestEvent} from '../../src/lib/payments/webhook-intake.server.js';
@@ -35,12 +36,19 @@ for(const [i,name] of names.entries()){
  assert.ok(!/^\s*\\/m.test(sql[i]),'Unexpanded psql directive');
  assert.ok(!/\b(?:drop\s+(?:schema|table|database)|truncate\s+table)\b/i.test(sql[i]),'Destructive fixture not permitted');
 }
-const args=process.argv.slice(2);
-if(args.length===1&&args[0]==='--check-fixtures')console.log('Combined fixture order and guards checked; no SQL executed.');
-else if(args.length)throw Error('Usage: node docs/offline/payment-commerce-rehearsal.mjs [--check-fixtures]');
-else await run();
-
-async function run(){
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+ const args=process.argv.slice(2);
+ if(args.length===1&&args[0]==='--check-fixtures')console.log('Combined fixture order and guards checked; no SQL executed.');
+ else if(args.length)throw Error('Usage: node docs/offline/payment-commerce-rehearsal.mjs [--check-fixtures]');
+ else await run();
+}
+// Reuse the exact full checkout/capture adapters and fixture installation in a
+// fresh, separate loopback payment cluster; skip unrelated financial scenarios.
+export async function runPairedPaidOrderRehearsal(verify){
+ if(process.env.VETIT_FULL_PAID_RETURN_TESTS!=='1'||typeof verify!=='function')throw Error('Paired paid-order rehearsal disabled');
+ return run(verify);
+}
+async function run(verifyPaired){
  const password=process.env.VETIT_PAYMENT_SCRATCH_PASSWORD;
  if(!password)throw Error('Set the dedicated disposable local password');
  const {default:pg}=await import('pg');
@@ -130,8 +138,12 @@ async function run(){
   assert.ok(Number.isFinite(Date.parse(r.createdAt)));
  };
 
- async function seed(suffix,mode='capture',expirySeconds=null,policyMode='legacy'){
-  const buyerId=randomUUID(),addressId=randomUUID(),holdAttempt=randomUUID(),sellerId=randomUUID(),listingId=randomUUID(),variantId=randomUUID(),sku=randomUUID();
+ async function seed(suffix,mode='capture',expirySeconds=null,policyMode='legacy',pairedScope){
+  // Explicit identities only in the opt-in paired test, never a provider/client input.
+  if(pairedScope&&(!verifyPaired||Object.keys(pairedScope).sort().join(',')!=='buyerId,listingId,sellerId,variantId'||
+   Object.values(pairedScope).some(v=>typeof v!=='string'||!(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/).test(v))))throw Error('Invalid paired fixture scope');
+  const {buyerId=randomUUID(),sellerId=randomUUID(),listingId=randomUUID(),variantId=randomUUID()}=pairedScope??{};
+  const addressId=randomUUID(),holdAttempt=randomUUID(),sku=randomUUID();
   const providerOrderId='order_'+suffix,paymentId='pay_'+suffix,revision='2026-12-22T10:00:00.123456Z';
   await q('insert into public.profiles values($1)',[buyerId]);
   await q("insert into public.businesses values($1,true,null,'verified')",[sellerId]);
@@ -272,6 +284,12 @@ async function run(){
   await q('alter table vetit_stock.authoritative_holds add foreign key(consumed_order_id) references public.orders(id)');
   await q("insert into public.markets values('IN','INR','active')");
   await q("insert into public.categories(id,kind,moderation_status,slug) values($1,'product','active','pet-toys'),($2,'product','active','pet-health')",[category,sensitiveCategory]);await q('insert into public.profiles values($1),($2)',[actor,policyReviewer]);
+  if(verifyPaired){
+   // The verifier receives only isolated server-side adapters and the seed
+   // function. No provider calls or money/stock return operation is permitted.
+   await verifyPaired({cfg,q,row,seed,order,readPublished,withdrawRelease,stock});
+   return;
+  }
   const a=await seed('Cancel');
   await status(a,'confirmation_pending');
   assert.deepEqual(await attemptStatus.read({holdAttempt:a.holdAttempt,buyerId:actor}),{state:'not_found'});

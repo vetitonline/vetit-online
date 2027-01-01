@@ -1013,6 +1013,60 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     await assert.rejects(()=>sql("set role vetit_return_evidence_runtime;select * from public.payments"),/permission denied/);
     assert.equal(await sql(`select count(*) from public.payments where order_id in ('${order}','${foreign}')`),'0');
     assert.equal(await sql(`select count(*) from public.inventory_movements where related_order_item_id in ('${item}','${foreignItem}','${bad}')`),'0');
+    // Run the full paid checkout in a separate fresh loopback cluster. Mirror
+    // only the synthetic paid order's exact IDs/line/delivery in this existing
+    // disposable marketplace, then exercise the real staff RPC workflow.
+    if(process.env.VETIT_FULL_PAID_RETURN_TESTS==='1'){
+      const {verifyFullAuthorizedPaidReturn}=await import('./authorized-paid-return.postgres-cases.mjs');
+      await sql(`update public.categories set slug='pet-toys' where id='${returnCategory}'`);
+      try{
+       await verifyFullAuthorizedPaidReturn({sourceScope:{buyerId:alice,sellerId:business,listingId:returnProduct,variantId:returnVariant},createSourceEvidence:async paid=>{
+        const {orderId,orderItemId,fulfilmentId,quantity,unitPriceMinor,shippedAtMs,deliveredAtMs}=paid;
+        assert.equal(paid.buyerId,alice);assert.equal(paid.sellerId,business);assert.equal(paid.listingId,returnProduct);assert.equal(paid.variantId,returnVariant);
+        assert.equal(quantity,2);assert.equal(unitPriceMinor,50000);
+        await sql(`begin;
+          insert into public.orders(id,customer_profile_id,market_code,order_status,currency_code,subtotal_minor,total_minor,delivery_address_snapshot)
+          values ('${orderId}','${alice}','IN','fulfilled','INR',100000,105000,'{}');
+          insert into public.order_items(id,order_id,listing_id,business_id,product_variant_id,title_snapshot,quantity,unit_price_minor,currency_code)
+          values ('${orderItemId}','${orderId}','${returnProduct}','${business}','${returnVariant}','Paired paid return',${quantity},${unitPriceMinor},'INR');
+          insert into public.fulfilments(id,order_id,business_id,status,shipped_at,delivered_at)
+          values ('${fulfilmentId}','${orderId}','${business}','delivered','${new Date(shippedAtMs).toISOString()}','${new Date(deliveredAtMs).toISOString()}');
+          insert into public.fulfilment_items(fulfilment_id,order_item_id,quantity_shipped) values ('${fulfilmentId}','${orderItemId}',${quantity});commit;`);
+        const submitted=await send(alice,orderId,orderItemId,1,'changed_mind');assert.equal(submitted.state,'requested');
+        assert.equal((await rpc(owner,'vetit_review_item_return',`'${orderId}','${orderItemId}','${submitted.requestId}','refer_for_return_validation'`,administrator)).state,'reviewed');
+        const ready=(await read(alice,orderId)).rows[0].request;assert.equal((await decide(owner,ready)).state,'decided');
+        const approved=(await read(alice,orderId)).rows[0].request;
+        assert.equal((await progress(owner,approved,'arrange',{reference:'PAID-CM-INSTRUCTIONS'})).state,'recorded');
+        const arranged=(await read(alice,orderId)).rows[0].request;
+        const inspected=await progress(bob,arranged,'inspect',{detail:'routine_condition_confirmed',reference:'PAID-CM-INSPECTION',policy:'CM-CONDITION-TEST-V1'});
+        assert.equal(inspected.state,'recorded');
+        assert.deepEqual(await attest(bob,inspected),{state:'restricted'});
+        const evidence=await attest(charlie,inspected);assert.equal(evidence.outcome,'claim_corroborated');
+        const release={app_metadata:{vetit_admin:true,vetit_return_evidence_release:true}};
+        const quote=v=>typeof v==='boolean'?String(v):"'"+String(v).replaceAll("'","''")+"'";
+        const args=(...v)=>v.map(quote).join(',');
+        const keys=[orderId,orderItemId,evidence.requestId];
+        const workspace=await rpc(manager,'vetit_return_evidence_handoff',args(...keys),release);
+        assert.equal(workspace.state,'available');assert.equal(workspace.mayAuthorize,true);
+        assert.equal(workspace.corroboration.evidenceId,evidence.evidenceId);
+        const auth=await rpc(manager,'vetit_authorize_return_evidence_handoff',args(...keys,evidence.evidenceId,manager,JSON.stringify(workspace.corroboration),'PAID-CM-AUTHORIZATION',true),release);
+        assert.equal(auth.state,'authorized');
+        const instance=await sql('select instance_id from vetit_return_intake.evidence_source_instance');
+        const exportRead=async()=>JSON.parse(await sql("set role vetit_evidence_export_reader; select coalesce(vetit_return_intake.read_authorized_evidence("+args(instance,...keys,evidence.evidenceId,auth.authorizationId)+"),'null'::jsonb)"));
+        const sourceEnvelope=await exportRead();assert.deepEqual(sourceEnvelope.corroboration,workspace.corroboration);
+        const actual=(await read(alice,orderId)).rows[0].request;
+        assert.equal(actual.requestId,evidence.requestId);
+        const claim={orderId,orderItemId,requestId:actual.requestId,reason:actual.reason,quantity:actual.quantity,requestedAtMs:Date.parse(actual.requestedAt),deliveredAtMs};
+        const withdraw=async()=>{
+         assert.equal((await rpc(manager,'vetit_withdraw_return_evidence_handoff',args(...keys,auth.authorizationId,manager,'PAID-CM-WITHDRAWN',true),release)).state,'withdrawn');
+         assert.equal(await exportRead(),null);
+         assert.equal(await sql(`select count(*) from public.payments where order_id='${orderId}'`),'0');
+         assert.equal(await sql(`select count(*) from public.inventory_movements where related_order_item_id='${orderItemId}'`),'0');
+        };
+        return {sourceEnvelope,claim,withdraw};
+       }});
+      }finally{await sql(`update public.categories set slug='disposable-return-products' where id='${returnCategory}'`);}
+    }
     await sql(`update public.fulfilments set delivered_at=null where id='${delivered}'`);
   });
   if(fullMarketplace) await t.test('exact variant return policy candidates: independent review, stale catalogue, safe scope and immutable history',async()=>{
