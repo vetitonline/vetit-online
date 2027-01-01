@@ -10,7 +10,7 @@ function snapshot(scope='initial',expandedApproved=true){
  const species=[...new Set(fixture.taxonomy.flatMap(c=>c.species))],animals=species.map((slug,i)=>({id:id(i+100),slug,active:true}));
  const categorySpecs=[...fixture.taxonomy,...fixture.proposedServiceCategories.map(c=>({...c,kind:'service',proposed:true}))];
  const categories=categorySpecs.map((c,i)=>({id:id(i+200),slug:c.slug,kind:c.kind,status:c.proposed&&!expandedApproved?'pending':'active',speciesIds:c.species.map(s=>animals.find(a=>a.slug===s).id)}));
- const included=fixture.ownerSlots.filter(o=>scope==='expanded'||o.phase==='initial'),owners={};
+ const included=fixture.ownerSlots.filter(o=>scope==='expanded'||o.phase==='initial'&&(scope!=='initial-products'||!o.provider)),owners={};
  for(const [i,o] of included.entries()){
   const businessId=id(i+1),locationId=id(i+60),animalOptions=animals.map(a=>({id:a.id,label:a.slug}));
   if(!o.provider)owners[o.key]={businessId,catalogue:{businesses:[{id:businessId,name:o.name}],animals:animalOptions,
@@ -70,4 +70,20 @@ test('invalid test environment, wrong revision or duplicate business mappings ar
  for(const wrong of [{...s,projectRef:'production'},{...s,revision:'b'.repeat(40)},{...s,environment:'production'},
   {...s,owners:{...s.owners,'vet-provider':{...s.owners['vet-provider'],businessId:s.owners['pilot-seller'].businessId}}},
   {...s,owners:{'pilot-seller':s.owners['pilot-seller']}}])assert.throws(()=>prepareTestFixtureDrafts(wrong,revision));
+});
+
+test('product-only pilot plans the seven exact seller drafts without a provider identity, while never approving recovery or writes',()=>{
+ const s=snapshot('initial-products');
+ assert.deepEqual(Object.keys(s.owners),['pilot-seller']);
+ const r=prepareTestFixtureDrafts(s,revision);
+ assert.equal(r.plannedProducts,7);assert.equal(r.plannedServices,0);assert.equal(r.serviceScopeIncluded,false);
+ assert.equal(r.draftCandidates,7);assert.equal(r.blocked,0);assert.equal(r.recoveryVerified,false);
+ assert.equal(r.approvalGranted,false);assert.equal(r.actualWritesPerformed,false);
+ assert.deepEqual(r.entries.map(e=>e.key),['bowl','litter-tray','sponge-filter','calf-bucket','willow-tunnel','dog-food','cat-food']);
+ assert.ok(r.entries.every(e=>e.kind==='product'&&e.command.action==='save'&&e.requiresFreshRead));
+ assert.throws(()=>prepareTestFixtureDrafts({...s,scope:'initial'},revision));
+ assert.throws(()=>prepareTestFixtureDrafts({...s,owners:snapshot().owners},revision));
+ s.taxonomy.categories.find(c=>c.slug==='feeding-accessories').speciesIds=[];
+ const blocked=prepareTestFixtureDrafts(s,revision);
+ assert.equal(blocked.entries.find(e=>e.key==='bowl').reason,'species_not_approved');
 });

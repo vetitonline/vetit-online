@@ -1,0 +1,50 @@
+name: Isolated Test fixture pilot contracts
+
+on:
+  push:
+    branches:
+      - codex/development-readiness-2026-10-21
+    paths:
+      - '.github/workflows/test-fixture-pilot-contracts.yml'
+      - 'scripts/prepare-test-fixture-drafts.mjs'
+      - 'scripts/check-test-published-fixtures.mjs'
+      - 'scripts/test-fixture-scope.mjs'
+      - 'scripts/test-fixture-photo.mjs'
+      - 'scripts/check-test-runtime.mjs'
+      - 'scripts/test-build-revision.mjs'
+      - 'src/lib/seller/catalogue-contract.js'
+      - 'src/lib/seller/validation.js'
+      - 'src/lib/seller/provider-services.js'
+      - 'src/lib/services/appointment-*.js'
+      - 'src/lib/services/service-client.js'
+      - 'src/lib/marketplace/catalog-*.js'
+      - 'src/lib/api/test-runtime-status.js'
+      - 'src/lib/supabase/test-endpoints.js'
+      - 'tests/prepare-test-fixture-drafts.test.mjs'
+      - 'tests/test-published-fixtures.test.mjs'
+      - 'supabase/test-project/fixtures/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fixture-pilot-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  contracts:
+    if: github.ref == 'refs/heads/codex/development-readiness-2026-10-21'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out exact development revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Scoped fixture preparation and publication contract tests
+        run: node --test tests/prepare-test-fixture-drafts.test.mjs tests/test-published-fixtures.test.mjs

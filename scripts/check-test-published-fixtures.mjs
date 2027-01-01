@@ -2,6 +2,7 @@
 // No writes, account credentials, redirects, persisted images or arbitrary endpoints.
 import {readFileSync,statSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
+import {selectTestFixtures,TEST_FIXTURE_SCOPES} from './test-fixture-scope.mjs';
 import {checkedFetch} from './check-test-runtime.mjs';
 import {cleanCheckoutRevision} from './test-build-revision.mjs';
 import {NATIVE_TEST_API_ORIGIN,TEST_REVISION_HEADER,isBuildRevision} from '../src/lib/api/test-runtime-status.js';
@@ -27,10 +28,10 @@ function validateReceipt(receipt,revision){
  const baseKeys=['version','environment','projectRef','revision','scope','products','services'];
  const withSlots=[2,3].includes(receipt?.version);
  if(!isBuildRevision(revision)||!exactKeys(receipt,withSlots?[...baseKeys,'approvedTestDate','slots']:baseKeys)
-  ||![1,2,3].includes(receipt.version)||receipt.environment!=='isolated-test-only'||receipt.projectRef!==new URL(TEST_SUPABASE_ORIGIN).hostname.split('.')[0]
-  ||receipt.revision!==revision||!['initial','expanded'].includes(receipt.scope))fail('invalid_receipt');
- const included=x=>receipt.scope==='expanded'||owners.get(x.owner)?.phase==='initial';
- const products=manifest.products.filter(included),services=manifest.services.filter(included);
+  ||![1,2,3,4].includes(receipt.version)||receipt.environment!=='isolated-test-only'||receipt.projectRef!==new URL(TEST_SUPABASE_ORIGIN).hostname.split('.')[0]
+  ||receipt.revision!==revision||!TEST_FIXTURE_SCOPES.includes(receipt.scope)
+  ||(receipt.version===4)!==(receipt.scope==='initial-products'))fail('invalid_receipt');
+ const {products,services,serviceScopeIncluded}=selectTestFixtures(manifest,receipt.scope);
  if(!exactKeys(receipt.products,products.map(x=>x.key))||!exactKeys(receipt.services,services.map(x=>x.key)))fail('incomplete_receipt');
  const ids=[...Object.values(receipt.products),...Object.values(receipt.services)];
  const slotWindows=new Map();
@@ -50,7 +51,7 @@ function validateReceipt(receipt,revision){
   ids.push(...Object.values(receipt.slots));
  }
  if(ids.some(x=>typeof x!=='string'||!uuid.test(x))||new Set(ids).size!==ids.length)fail('invalid_receipt_ids');
- return{products,services,slotWindows};
+ return{products,services,serviceScopeIncluded,slotWindows};
 }
 
 function testPhoto(value){
@@ -90,15 +91,18 @@ function checkService(data,spec,id){
 
 export async function probePublishedFixtures({expectedRevision,receipt,fetchImpl=fetch,deadlineMs=6000}={}){
  if(!Number.isInteger(deadlineMs)||deadlineMs<10||deadlineMs>10000)fail('invalid_deadline');
- const {products,services,slotWindows}=validateReceipt(receipt,expectedRevision);
+ const {products,services,serviceScopeIncluded,slotWindows}=validateReceipt(receipt,expectedRevision);
+ const requiresSlots=[2,3].includes(receipt.version),requiresPhotos=[3,4].includes(receipt.version);
  const checks=[],slotChecks=[],photoChecks=[];
  let metadataVerified=false,interrupted=false;
  const result=()=>{
   const publicFixtureDetailsVerified=metadataVerified&&checks.length===products.length+services.length&&checks.every(x=>x.state==='passed');
-  const publicSlotDetailsVerified=metadataVerified&&[2,3].includes(receipt.version)&&!interrupted&&slotChecks.length===services.length&&slotChecks.every(x=>x.state==='passed');
-  const photoBytesVerified=metadataVerified&&receipt.version===3&&photoChecks.length===products.length&&photoChecks.every(x=>x.state==='passed');
-  return{expectedRevision,scope:receipt.scope,plannedProducts:products.length,plannedServices:services.length,metadataVerified,
-  checks,publicFixtureDetailsVerified,slotChecks,publicSlotDetailsVerified,photoChecks,selectedScopeVerified:publicFixtureDetailsVerified&&(receipt.version===1||publicSlotDetailsVerified)&&(receipt.version!==3||photoBytesVerified),
+  const publicSlotDetailsVerified=metadataVerified&&serviceScopeIncluded&&requiresSlots&&!interrupted&&slotChecks.length===services.length&&slotChecks.every(x=>x.state==='passed');
+  const photoBytesVerified=metadataVerified&&requiresPhotos&&photoChecks.length===products.length&&photoChecks.every(x=>x.state==='passed');
+  return{expectedRevision,scope:receipt.scope,serviceScopeIncluded,plannedProducts:products.length,plannedServices:services.length,metadataVerified,
+  checks,publicFixtureDetailsVerified,slotChecks,publicSlotDetailsVerified,photoChecks,selectedScopeVerified:publicFixtureDetailsVerified&&(!requiresSlots||publicSlotDetailsVerified)&&(!requiresPhotos||photoBytesVerified),
+  publicServiceDetailsVerified:serviceScopeIncluded&&metadataVerified&&checks.filter(x=>x.kind==='service').length===services.length&&checks.filter(x=>x.kind==='service').every(x=>x.state==='passed'),
+  recoveryVerified:false,
   // A receipt maps independently published IDs; this command does not certify approval or deeper application behaviour.
   publicationApprovalVerified:false,photoBytesVerified,photoRenderedVerified:false,stockVerified:false,slotsVerified:false,
   authenticatedRoleVerified:false,protectedBrowserVerified:false,nativeBundleVerified:false,physicalDeviceVerified:false};
@@ -135,9 +139,9 @@ export async function probePublishedFixtures({expectedRevision,receipt,fetchImpl
   await guarded('product',p.key,async wrap=>{
    const data=await fetchCatalog({product:receipt.products[p.key],pageSize:1},{baseUrl:NATIVE_TEST_API_ORIGIN,fetchImpl:wrap});
    checkProduct(data,p,receipt.products[p.key]);
-   if(receipt.version===3)signedUrl=data.products[0].imageUrl;
+   if(requiresPhotos)signedUrl=data.products[0].imageUrl;
   });
-  if(receipt.version===3&&!interrupted){
+  if(requiresPhotos&&!interrupted){
    if(!checks.some(c=>c.kind==='product'&&c.key===p.key&&c.state==='passed')){
     photoChecks.push({kind:'photo',key:p.key,state:'blocked',reason:'product_details_unverified'});
    }else await guarded('photo',p.key,async()=>{
@@ -150,7 +154,7 @@ export async function probePublishedFixtures({expectedRevision,receipt,fetchImpl
   const data=await requestServices({baseUrl:NATIVE_TEST_API_ORIGIN,filters:{category:s.category,city:location.city,postalCode:location.pin,countryCode:'IN',limit:100},fetchImpl:wrap});
   checkService(data,s,receipt.services[s.key]);
  });
- if([2,3].includes(receipt.version))for(const s of services){
+ if(requiresSlots)for(const s of services){
   if(interrupted)break;
   if(!checks.some(c=>c.kind==='service'&&c.key===s.key&&c.state==='passed')){
    slotChecks.push({kind:'slot',key:s.key,state:'blocked',reason:'service_details_unverified'});

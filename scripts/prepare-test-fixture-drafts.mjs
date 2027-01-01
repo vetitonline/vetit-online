@@ -3,6 +3,7 @@
 import {readFileSync,statSync,writeFileSync,realpathSync} from 'node:fs';
 import {dirname,relative,resolve,isAbsolute} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
+import {selectTestFixtures,TEST_FIXTURE_SCOPES} from './test-fixture-scope.mjs';
 import {cleanCheckoutRevision} from './test-build-revision.mjs';
 import {isBuildRevision} from '../src/lib/api/test-runtime-status.js';
 import {TEST_SUPABASE_ORIGIN} from '../src/lib/supabase/test-endpoints.js';
@@ -106,9 +107,8 @@ function draftService(spec,entry,owner,tax){
 
 export function prepareTestFixtureDrafts(snapshot,expectedRevision){
  if(!exact(snapshot,['version','environment','projectRef','revision','scope','taxonomy','owners'])||snapshot.version!==1||snapshot.environment!=='isolated-test-only'
-  ||snapshot.projectRef!==new URL(TEST_SUPABASE_ORIGIN).hostname.split('.')[0]||!isBuildRevision(expectedRevision)||snapshot.revision!==expectedRevision||!['initial','expanded'].includes(snapshot.scope))fail('invalid_test_snapshot');
- const include=x=>snapshot.scope==='expanded'||ownerSpecs.get(x.owner)?.phase==='initial';
- const products=fixture.products.filter(include),services=fixture.services.filter(include);
+  ||snapshot.projectRef!==new URL(TEST_SUPABASE_ORIGIN).hostname.split('.')[0]||!isBuildRevision(expectedRevision)||snapshot.revision!==expectedRevision||!TEST_FIXTURE_SCOPES.includes(snapshot.scope))fail('invalid_test_snapshot');
+ const {products,services,serviceScopeIncluded}=selectTestFixtures(fixture,snapshot.scope);
  const ownerKeys=[...new Set([...products,...services].map(x=>x.owner))];
  if(!exact(snapshot.owners,ownerKeys)||ownerKeys.some(k=>!obj(snapshot.owners[k])||!id(snapshot.owners[k].businessId))
   ||new Set(ownerKeys.map(k=>snapshot.owners[k].businessId)).size!==ownerKeys.length)fail('invalid_owner_snapshot');
@@ -120,9 +120,9 @@ export function prepareTestFixtureDrafts(snapshot,expectedRevision){
   try{entries.push({kind,key:spec.key,owner:spec.owner,...prepare(spec,snapshot.owners[spec.owner],ownerSpecs.get(spec.owner),taxonomy)});}
   catch(error){entries.push({kind,key:spec.key,owner:spec.owner,state:'blocked',reason:safe.has(error?.code)?error.code:'invalid_or_unavailable'});}
  }
- return{version:1,environment:'isolated-test-only',projectRef:snapshot.projectRef,revision:expectedRevision,scope:snapshot.scope,entries,
+ return{version:1,environment:'isolated-test-only',projectRef:snapshot.projectRef,revision:expectedRevision,scope:snapshot.scope,serviceScopeIncluded,plannedProducts:products.length,plannedServices:services.length,entries,
   draftCandidates:entries.filter(x=>x.state==='draft_candidate').length,existingDetails:entries.filter(x=>x.state==='existing_matching_details').length,
-  blocked:entries.filter(x=>x.state==='blocked').length,approvalGranted:false,actualWritesPerformed:false,publicationVerified:false};
+  blocked:entries.filter(x=>x.state==='blocked').length,approvalGranted:false,actualWritesPerformed:false,publicationVerified:false,recoveryVerified:false};
 }
 
 function outsideCheckout(path){
@@ -137,7 +137,7 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   if(!outsideCheckout(source)||!outsideCheckout(parent)||!statSync(source).isFile()||statSync(source).size>2*1024*1024)fail('invalid_files');
   const plan=prepareTestFixtureDrafts(JSON.parse(readFileSync(source,'utf8')),cleanCheckoutRevision());
   writeFileSync(target,JSON.stringify(plan,null,2)+'\n',{flag:'wx',mode:0o600});
-  console.log(JSON.stringify({scope:plan.scope,draftCandidates:plan.draftCandidates,existingDetails:plan.existingDetails,blocked:plan.blocked,actualWritesPerformed:false,approvalGranted:false}));
+  console.log(JSON.stringify({scope:plan.scope,plannedProducts:plan.plannedProducts,plannedServices:plan.plannedServices,serviceScopeIncluded:plan.serviceScopeIncluded,recoveryVerified:false,draftCandidates:plan.draftCandidates,existingDetails:plan.existingDetails,blocked:plan.blocked,actualWritesPerformed:false,approvalGranted:false}));
   process.exitCode=plan.blocked?2:0;
  }catch{
   console.error('Offline fixture plan not created. Check the private snapshot, clean revision and new private output path; no contents disclosed.');

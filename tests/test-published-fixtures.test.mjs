@@ -11,7 +11,7 @@ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const minor=n=>Math.round(n*100);
 function setup(scope='initial',override=()=>null){
  const include=x=>scope==='expanded'||owners.get(x.owner).phase==='initial';
- const products=manifest.products.filter(include),services=manifest.services.filter(include);
+ const products=manifest.products.filter(include),services=scope==='initial-products'?[]:manifest.services.filter(include);
  const receipt={version:1,environment:'isolated-test-only',projectRef:new URL(TEST_SUPABASE_ORIGIN).hostname.split('.')[0],revision,scope,
   products:Object.fromEntries(products.map((x,i)=>[x.key,id(i+1)])),services:Object.fromEntries(services.map((x,i)=>[x.key,id(i+101)]))};
  const calls=[];
@@ -94,7 +94,7 @@ function withSlotReceipt(scope='initial',mode='match',photoMode=null){
  });
  const approvedTestDate=new Date(Date.now()+330*60000).toISOString().slice(0,10);
  const slots=Object.fromEntries(f.services.map((s,i)=>[s.key,id(i+300)]));
- const receipt={...f.receipt,version:photoMode?3:2,approvedTestDate,slots};
+ const receipt=scope==='initial-products'?{...f.receipt,version:4}:{...f.receipt,version:photoMode?3:2,approvedTestDate,slots};
  const fetchImpl=async(url,init)=>{
   const u=new URL(url);
   if(u.origin===TEST_SUPABASE_ORIGIN){
@@ -173,4 +173,23 @@ test('photo verifier bounds attempted reads and hangs without exposing transport
   [()=>new Promise(()=>{}),'photo_timeout'],
   [()=>{throw Error('private transport detail');},'photo_connection_failed']
  ])await assert.rejects(()=>verifyTestFixturePhoto({imageUrl,listingId,expected,fetchImpl,deadlineMs:25}),error=>error.message===code&&error.code===code);
+});
+
+test('product-only receipt verifies all seven exact product details and photo bytes without requesting services or claiming slot/recovery acceptance',async()=>{
+ const f=withSlotReceipt('initial-products','match','match');
+ const r=await probePublishedFixtures({expectedRevision:revision,receipt:f.receipt,fetchImpl:f.fetchImpl});
+ assert.equal(r.selectedScopeVerified,true,JSON.stringify(r));assert.equal(r.plannedProducts,7);assert.equal(r.plannedServices,0);
+ assert.equal(r.serviceScopeIncluded,false);assert.equal(r.publicServiceDetailsVerified,false);assert.equal(r.publicSlotDetailsVerified,false);
+ assert.equal(r.photoBytesVerified,true);assert.equal(r.recoveryVerified,false);assert.equal(r.publicationApprovalVerified,false);assert.equal(r.authenticatedRoleVerified,false);
+ assert.equal(f.calls.length,15);assert.equal(f.calls.filter(path=>path==='photo').length,7);
+ assert.ok(f.calls.every(path=>['photo','/api/catalog','/api/test-readiness'].includes(path)));
+});
+test('product-only scope requires explicit v4, exactly seven products, no provider/slot fields and matching photo bytes',async()=>{
+ const f=withSlotReceipt('initial-products','match','wrong-digest');
+ const r=await probePublishedFixtures({expectedRevision:revision,receipt:f.receipt,fetchImpl:f.fetchImpl});
+ assert.equal(r.selectedScopeVerified,false);assert.equal(r.photoBytesVerified,false);assert.equal(r.publicSlotDetailsVerified,false);
+ const missing={...f.receipt.products};delete missing.bowl;
+ for(const receipt of [{...f.receipt,version:1},{...f.receipt,version:3,approvedTestDate:'2027-01-01',slots:{}},{...f.receipt,scope:'initial'},
+  {...f.receipt,products:missing},{...f.receipt,services:{vet:id(999)}},{...f.receipt,slots:{}},{...f.receipt,approvedTestDate:'2027-01-01'}])
+  await assert.rejects(()=>probePublishedFixtures({expectedRevision:revision,receipt,fetchImpl:()=>assert.fail('must reject before network')}));
 });

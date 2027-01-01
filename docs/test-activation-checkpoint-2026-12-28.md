@@ -110,3 +110,23 @@ A fresh hosted read-only check returned the same pre-release schema fingerprint 
 The masked Test runner committed through frozen step 13. Its private receipt recorded a stop during the post-commit reconciliation. Hosted read-only evidence confirmed 20 ledger entries and 13 atomic receipts. Step 13 (`20261021133640`) had exactly one SQL statement; its SHA-256 matched the frozen SQL converted to LF, and restoring CRLF produced the exact frozen SHA-256. The package and payload receipt hashes matched, and the receipt schema fingerprint matched the current hosted schema.
 
 The continuation starts at step 14 and preserves the immutable ledger and release files. The private runner binds only the known step 13 LF byte sequence as a hex-encoded SQL comparison in the three remaining transaction wrappers. Every other comparison remains exact. It verifies the atomic receipt and hosted schema fingerprint before any mutation, and checks the ledger after step 14, onboarding and catalogue activation. The guarded continuation passed local preparation and awaits masked Test database authentication.
+
+
+## Current Test-only read-only reconciliation — 1 January 2027, 17:45 UTC
+
+Source revision `950a64ed1009917517a0360d668edaf14b92c567`, isolated commerce workflow 53163348765 and Vercel development preview passed. A one-shot aggregate on the independently identified, healthy `apfyfmokcynqiaxqvvxx` Vetit Online Test project (eu-west-1, PostgreSQL 17.11) returned the following. No account identifiers, emails, listing fields, tokens, or credentials were read into this record. This supersedes historical aggregate observations above, not the private migration execution or recovery receipts.
+
+| Aggregate or capability | Current observation |
+|---|---|
+| Hosted migration ledger | 23 rows (consistent in count with completed 28 December activation; exact payloads/schema not re-attested by this query) |
+| Auth accounts / email-confirmed | 4 / 4 (aggregate, not authenticated app-role proof) |
+| Active nonarchived businesses | 1 (not proof of exact dedicated seller identity) |
+| Nonarchived / published products | 0 / 0 |
+| Nonarchived / published services | 0 / 0 |
+| Listing-image objects | 0 |
+| Six seller/moderation function names | One public signature each; authenticated EXECUTE present, anon EXECUTE absent |
+| Three initial provider/correction function names | Absent |
+
+Function checks used PostgreSQL catalogue and effective role execute privileges for the named functions only: `onboard_seller_business_v2`, `save_seller_product_v2`, `submit_seller_product_v2`, `moderation_open`, `moderation_decide`, `admin_listing_queue` (present); `create_provider_setup_v1`, `read_provider_setup_correction_v1`, `edit_provider_setup_correction_v1` (absent). They do not prove exact parameter types, internal checks, RLS, eligible owner/reviewer membership, permission to execute a write or current app configuration. No migration was reapplied or hosted data/configuration changed.
+
+**Next narrow pilot:** the two existing fixture utilities now explicitly support the seven initial products independently of a provider workspace. The new version-4 publication receipt also requires exact matched photo bytes and refuses service/slot fields. It does not certify the combined initial scope, recovery or any release. Product preparation/permissioned write pilot remains blocked until fresh verified Test recovery (28 December evidence is expired, no newer evidence inspected), revision-matched protected deployment, exact seller/reviewer roles and approved write scope are confirmed. Service setup/category/slot acceptance remains separate and blocked on reviewed provisioning. Do not repeat the completed frozen activation package or send a new OTP solely to reproduce previously verified delivery. No populated browser or phone acceptance is claimed. The earlier owner-approved fictional data intention is not unrestricted permission for newer proposals or production.
