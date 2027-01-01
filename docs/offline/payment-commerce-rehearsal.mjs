@@ -365,6 +365,21 @@ async function run(){
    automationEvidenceMode:'authorized-marketplace-preview-rehearsal',readLockedAuthorizedMarketplaceEvidence:async()=>{marketplaceReads++;return null;}});
   assert.equal((await noMarketplaceAuthorization.previewAutomatic(key)).reason,'inspection_review_required');
   assert.equal(marketplaceReads,1);
+  // The exact immutable accepted policy has no authority for problem-reason
+  // automation. It must go to staff without even invoking the source reader;
+  // source availability or corroboration cannot change purchase eligibility.
+  for(const reason of ['damaged','wrong_item','not_as_described']){
+   const excluded=createTestProductReturn({...cfg,readLockedRestockPolicy:async()=>null,
+    readLockedAutomationEvidence:async(client,x)=>{
+     const e=await readLockedAutomationEvidence(client,x);return {...e,claim:{...e.claim,reason}};
+    },automationEvidenceMode:'authorized-marketplace-preview-rehearsal',
+    readLockedAuthorizedMarketplaceEvidence:async()=>{marketplaceReads++;throw Error('Out-of-policy source read');}});
+   assert.deepEqual(await excluded.previewAutomatic(key),{state:'manual_review',reason:'reason_not_approved_for_automation'});
+   const batch=await excluded.previewAutomaticBatch({requests:[key]});
+   assert.equal(batch.rows[0].reason,'reason_not_approved_for_automation');assert.equal(batch.executionApproved,false);
+  }
+  assert.equal(marketplaceReads,1);
+
   assert.equal((await noMarketplaceAuthorization.holdRoutineCapacity(key)).reason,'routine_capacity_disabled');
   assert.deepEqual(await counts(),countsBefore);
   await rehearseReturnEvidenceBinding({pool,pg,password,accountId,orderId:placed.orderId,key,policy:b.policy,
@@ -375,7 +390,7 @@ async function run(){
       assert.ok(mapped,'Approved synthetic source receipt must be readable under capture locks');
       return {...existing,...mapped,claim:{...existing.claim,reason:'damaged'}};
      }});
-    assert.equal((await mappedPreview.previewAutomatic(key)).reason,'policy_exception');
+    assert.equal((await mappedPreview.previewAutomatic(key)).reason,'reason_not_approved_for_automation');
     assert.deepEqual(await counts(),countsBefore);
    }});
   const mixedBatch=await automaticReturns.previewAutomaticBatch({requests:[key,{...key,providerOrderId:'order_UnknownBatch',requestId:randomUUID()}]});

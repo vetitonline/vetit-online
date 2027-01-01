@@ -55,3 +55,12 @@ test('advisory candidates never mark an execution approval even when multiple ca
  assert.equal(r.summary.routineCandidates,2);assert.equal(r.executionApproved,false);
  assert.equal(Object.hasOwn(r,'totalMinor'),false);assert.equal(r.refundsReserved,0);
 });
+
+test('reason-specific policy exceptions remain staff-review cases without amounts or batch interruption',async()=>{
+ const reasons=['reason_not_approved_for_automation','return_window_requires_review','purchase_policy_automation_disabled'];
+ const r=await run(reasons.map((_,i)=>key(i+1)),async k=>({state:'manual_review',reason:reasons[Number(k.requestId.slice(-4))-1]}));
+ assert.deepEqual(r.summary,{routineCandidates:0,manualReview:3,unavailable:0});
+ assert.deepEqual(r.rows.map(row=>row.reason),reasons);
+ assert.ok(r.rows.every(row=>!Object.hasOwn(row,'amountMinor')));
+ assert.equal(r.executionApproved,false);assert.equal(r.refundsInitiated,0);
+});

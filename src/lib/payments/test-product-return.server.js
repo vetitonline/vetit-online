@@ -2,7 +2,7 @@
 // No customer endpoint, actual inspection, refund initiation or policy inference.
 import {randomUUID} from 'node:crypto';
 import {readPurchasedReturnPolicy} from './return-policy-acceptance.server.js';
-import {planRoutineReturnRefund} from './return-automation.server.js';
+import {assessRoutineReturnPolicy,planRoutineReturnRefund} from './return-automation.server.js';
 import {previewRoutineReturnBatch} from './return-batch-review.server.js';
 import {mapCorroboratedReturnInspection} from './verified-return-evidence.server.js';
 const order=v=>typeof v==='string'&&/^order_[A-Za-z0-9]{1,96}$/.test(v);
@@ -103,6 +103,10 @@ export function createTestProductReturn({pool,enabled=false,databaseMode,environ
    if(policy.classification!=='ordinary_nonregulated')return review('sensitive_or_unclassified');
    let e;try{e=await readLockedAutomationEvidence(client,{...line,requestId:x.requestId,providerOrderId:x.providerOrderId,nowMs:checkedAt});}catch{return review('automation_evidence_unavailable');}
    if(!e||e.claim?.requestId!==x.requestId||e.claim.deliveredAtMs!==deliveryMs)return review('automation_evidence_unavailable');
+   // Route out-of-policy claims before the independent evidence-source read.
+   // The final planner repeats the gate at the later assessment timestamp.
+   const policyGate=assessRoutineReturnPolicy({line,claim:e.claim,policy,currentReview:e.currentReview,nowMs:await now(client)});
+   if(policyGate.state!=='policy_eligible')return policyGate;
    const remainingDeliveredQuantity=s.delivered-sum(s.requests.filter(r=>r.order_item_id===x.orderItemId),'quantity');
    const reserved=sum(s.requests,'refund_minor')+sum(s.refunds.filter(r=>r.reason!=='return_approved'),'amount_minor');
    const remainingMinor=Number(s.c.amount_minor)-reserved;

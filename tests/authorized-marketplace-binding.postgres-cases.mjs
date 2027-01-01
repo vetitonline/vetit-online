@@ -75,7 +75,7 @@ export async function verifyAuthorizedMarketplacePaymentPair({sourceEnvelope,wit
   const inspection=mapCorroboratedReturnInspection({line,claim,policy,evidence:mapped.corroboration,binding:mapped.inspectionBinding,risk,providerOrderId,accountId,nowMs});
   assert.equal(inspection?.inspectionId,inspectionId);
   const payment={scopeVerified:true,currencyCode:'INR',merchandiseOnlyVerified:true,remainingMinor:100000,remainingDeliveredQuantity:e.quantityReceived};
-  assert.deepEqual(planRoutineReturnRefund({line,claim,policy,currentReview,inspection,risk,payment,nowMs}),{state:'manual_review',reason:'policy_exception'});
+  assert.deepEqual(planRoutineReturnRefund({line,claim,policy,currentReview,inspection,risk,payment,nowMs}),{state:'manual_review',reason:'reason_not_approved_for_automation'});
   await withdraw();
   assert.equal(await locked(),null); // same immutable approved binding, now revoked at source
   assert.equal((await q('select count(*)::int n from vetit_payments.return_evidence_binding_proposals')).rows[0].n,1);

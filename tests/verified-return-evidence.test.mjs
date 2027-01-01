@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {corroborationDigest,mapCorroboratedReturnInspection} from '../src/lib/payments/verified-return-evidence.server.js';
-import {planRoutineReturnRefund} from '../src/lib/payments/return-automation.server.js';
+import {assessRoutineReturnPolicy,planRoutineReturnRefund} from '../src/lib/payments/return-automation.server.js';
 import {createTestProductReturn} from '../src/lib/payments/test-product-return.server.js';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const ms=s=>Date.parse('2026-12-31T'+s+'Z');
@@ -35,7 +35,33 @@ test('synthetic exact independently identified inspection reaches advisory plann
 });
 test('the actual purchase policy must allow the reported reason; corroboration cannot expand it',()=>{
  const f=fixture();f.policy.eligibleReasons=['changed_mind'];
- assert.deepEqual(plan(f),{state:'manual_review',reason:'policy_exception'});
+ assert.deepEqual(plan(f),{state:'manual_review',reason:'reason_not_approved_for_automation'});
+});
+test('purchase-policy triage distinguishes reasons, the exact return-window edge, and disabled automation',()=>{
+ const gate=f=>assessRoutineReturnPolicy(f);
+ for(const reason of ['damaged','wrong_item','not_as_described']){
+  const f=fixture();f.policy.eligibleReasons=['changed_mind'];f.claim.reason=reason;
+  assert.deepEqual(gate(f),{state:'manual_review',reason:'reason_not_approved_for_automation'});
+ }
+ const f=fixture();f.policy.eligibleReasons=['changed_mind'];f.claim.reason='changed_mind';
+ f.policy.returnWindowMs=f.claim.requestedAtMs-f.claim.deliveredAtMs;
+ assert.deepEqual(gate(f),{state:'policy_eligible'}); // exact boundary
+ f.policy.returnWindowMs--;
+ assert.deepEqual(gate(f),{state:'manual_review',reason:'return_window_requires_review'});
+ assert.deepEqual(plan(f),gate(f)); // no source evidence or refund amount needed
+ Object.assign(f.policy,{automationEnabled:false,eligibleReasons:[],autoLimitMinor:null,returnWindowMs:null});
+ assert.deepEqual(gate(f),{state:'manual_review',reason:'purchase_policy_automation_disabled'});
+ f.policy.eligibleReasons=['changed_mind'];
+ assert.deepEqual(gate(f),{state:'manual_review',reason:'purchase_policy_unverified'});
+});
+test('a policy-eligible reason alone cannot yield a refund candidate',()=>{
+ const f=fixture();
+ assert.deepEqual(assessRoutineReturnPolicy(f),{state:'policy_eligible'});
+ assert.deepEqual(planRoutineReturnRefund(f),{state:'manual_review',reason:'inspection_review_required'});
+ f.currentReview.releaseId=id(99);
+ assert.deepEqual(assessRoutineReturnPolicy(f),{state:'manual_review',reason:'current_policy_review_required'});
+ f.currentReview.releaseId=f.policy.releaseId;f.claim.reason='other';
+ assert.deepEqual(assessRoutineReturnPolicy(f),{state:'manual_review',reason:'claim_requires_review'});
 });
 test('manual, pending, specialty, mismatched or mutated receipts cannot be mapped',()=>{
  for(const patch of [

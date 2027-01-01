@@ -9,7 +9,7 @@ const exact=(x,keys)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.k
 const manualReasons=new Set([
  'automation_evidence_unavailable','delivered_item_unavailable','existing_return_or_refund','delivery_timing_review',
  'purchase_policy_unverified','sensitive_or_unclassified','refund_budget_unavailable','invalid_order_evidence',
- 'claim_requires_review','current_policy_review_required','policy_exception','inspection_review_required',
+ 'claim_requires_review','current_policy_review_required','policy_exception','reason_not_approved_for_automation','return_window_requires_review','purchase_policy_automation_disabled','inspection_review_required',
  'risk_review_required','payment_or_quantity_review_required','refund_limit_or_budget'
 ]);
 export const MAX_RETURN_BATCH=25;
