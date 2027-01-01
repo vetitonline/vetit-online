@@ -36,6 +36,7 @@ on:
       - 'supabase/test-project/appointment-lifecycle.proposal.sql'
       - 'supabase/test-project/development/provider-*.proposal.sql'
       - 'scripts/test-build-revision.mjs'
+      - 'scripts/test-fixture-scope.mjs'
       - 'tests/prepare-test-fixture-drafts.test.mjs'
       - 'supabase/test-project/fixtures/marketplace-acceptance-20261228.json'
       - 'src/lib/seller/catalogue-contract.js'

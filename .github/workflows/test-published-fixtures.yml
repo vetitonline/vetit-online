@@ -11,6 +11,7 @@ on:
       - 'scripts/test-fixture-photo.mjs'
       - 'scripts/check-test-runtime.mjs'
       - 'scripts/test-build-revision.mjs'
+      - 'scripts/test-fixture-scope.mjs'
       - 'tests/test-published-fixtures.test.mjs'
       - 'tests/test-fixture-filter-boundaries.test.mjs'
       - 'supabase/test-project/fixtures/marketplace-acceptance-20261228.json'
