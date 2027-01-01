@@ -1,0 +1,89 @@
+---
+import '../../../../styles.css';
+import SiteHeader from '../../../components/SiteHeader.astro';
+import {loadSellerDashboard} from '../../../lib/seller/data';
+import {sellerCatalogueBusinessIds} from '../../../lib/seller/workspace.js';
+import {getSupabasePublicConfig} from '../../../lib/supabase/config';
+import {isSellerUuid} from '../../../lib/seller/validation.js';
+import {CATALOGUE_CSV_HEADER,CATALOGUE_CSV_SIZE} from '../../../lib/seller/catalogue-import.js';
+import {catalogueImportCopy} from '../../../lib/seller/catalogue-import-copy.js';
+export const prerender=false;
+Astro.response.headers.set('Cache-Control','private, no-store');
+Astro.response.headers.set('Vary','Cookie, Authorization');
+Astro.response.headers.set('X-Robots-Tag','noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy','no-referrer');
+const query=Astro.url.searchParams;
+const businessId=query.get('business')??'';
+let actor='',name='',unavailable=true;
+if(!isSellerUuid(businessId)||query.size!==1)Astro.response.status=400;
+else if(!getSupabasePublicConfig())Astro.response.status=503;
+else try{
+ const dashboard=await loadSellerDashboard(Astro.request,Astro.cookies);
+ if(!dashboard.user)return Astro.redirect('/login?mode=join&next='+encodeURIComponent('/seller/products/import?business='+businessId),302);
+ const eligible=sellerCatalogueBusinessIds(dashboard.businesses,dashboard.memberships);
+ const business=dashboard.businesses.find(b=>b.id===businessId&&eligible.has(b.id));
+ if(!business)Astro.response.status=403;
+ else {actor=dashboard.user.id;name=business.display_name;unavailable=false;}
+}catch{Astro.response.status=503;}
+const copy=catalogueImportCopy('en');
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Import product drafts | Vetit Online</title></head>
+<body><div class="page-shell"><SiteHeader sellerMode/><main class="seller-page seller-onboarding">
+<section class="seller-panel"><h1>{copy.title}</h1>
+{unavailable?<p role="alert">Select an eligible business from your seller dashboard. Import is unavailable.</p>:<div data-catalogue-import data-actor={actor} data-business={businessId} class="seller-form">
+<p><strong>{name}</strong></p><p>{copy.intro}</p><p>{copy.header}</p><code>{CATALOGUE_CSV_HEADER}</code>
+<details><summary>{copy.categories} and {copy.animals}</summary><p data-import-taxonomy></p></details>
+<label>Choose a CSV file (optional; read locally)<input data-import-file type="file" accept=".csv,text/csv" disabled/></label>
+<label>{copy.paste}<textarea data-import-csv rows="6" maxlength={CATALOGUE_CSV_SIZE} disabled/></label>
+<button data-import-preview type="button" class="button button-secondary" disabled>{copy.preview}</button>
+<p data-import-status role="status" aria-live="polite">{copy.loading}</p>
+<div data-import-rows></div></div>}
+<p><a href="/seller">{copy.back}</a></p>
+</section></main></div></body></html>
+<script>
+import {createSupabaseBrowserClient} from '../../../lib/supabase/browser';
+import {createCatalogueImport,CATALOGUE_CSV_SIZE,type ImportView} from '../../../lib/seller/catalogue-import.js';
+import {catalogueImportCopy} from '../../../lib/seller/catalogue-import-copy.js';
+const root=document.querySelector<HTMLElement>('[data-catalogue-import]');
+if(root){
+ const copy=catalogueImportCopy('en'),actor=root.dataset.actor!,businessId=root.dataset.business!;
+ const input=root.querySelector<HTMLTextAreaElement>('[data-import-csv]')!,file=root.querySelector<HTMLInputElement>('[data-import-file]')!,preview=root.querySelector<HTMLButtonElement>('[data-import-preview]')!,status=root.querySelector<HTMLElement>('[data-import-status]')!,items=root.querySelector<HTMLElement>('[data-import-rows]')!,taxonomy=root.querySelector<HTMLElement>('[data-import-taxonomy]')!;
+ let host:ReturnType<typeof createCatalogueImport>|null=null,epoch=0,canPaste=false;
+ const render=(v:ImportView)=>{
+  canPaste=v.phase==='ready'&&!v.rows.some(r=>r.status==='saved');input.disabled=file.disabled=preview.disabled=!canPaste;
+  taxonomy.textContent=v.categories.length?copy.categories+': '+v.categories.join(', ')+'. '+copy.animals+': '+v.animals.join(', '):'';
+  if(v.phase==='closed'||v.phase==='unavailable'){epoch++;input.value='';file.value='';}
+  status.textContent=v.error?copy.errors[v.error]??copy.blocked:v.phase==='loading'?copy.loading:v.phase==='saving'?copy.saving:v.phase==='closed'?copy.closed:v.phase==='ready'&&v.rows.length?v.rows.filter(r=>r.status==='saved').length+' / '+v.rows.length+' drafts verified.':'';
+  items.replaceChildren();
+  for(const row of v.rows){
+   const card=document.createElement('article');card.className='seller-panel';
+   const title=document.createElement('h2');title.textContent=copy.row+' '+row.index+(row.title?' — '+row.title:'');card.append(title);
+   const detail=document.createElement('p');detail.textContent=row.category?row.category+' · '+row.species?.join(', ')+' · ₹'+row.price:'';card.append(detail);
+   if(row.description){const desc=document.createElement('p');desc.textContent=row.description;card.append(desc);}
+   const state=document.createElement('p');state.textContent=row.error?copy.errors[row.error]??copy.invalid:row.status==='saved'?copy.saved:copy.ready;card.append(state);
+   if(row.status==='ready'){const btn=document.createElement('button');btn.type='button';btn.className='button button-primary';btn.textContent=copy.save+' — '+copy.row+' '+row.index;btn.disabled=v.phase!=='ready';btn.addEventListener('click',()=>void host?.save(row.index));card.append(btn);}
+   if(row.status==='saved'&&row.listingId){const a=document.createElement('a');a.href='/seller/products/'+row.listingId;a.textContent='Open verified draft';card.append(a);}
+   items.append(card);
+  }
+ };
+ try{
+  const supabase=createSupabaseBrowserClient();let current:string|null=actor;
+  const listeners=new Set<(identity:{userId:string}|null)=>void>();
+  const authSub=supabase.auth.onAuthStateChange((_event,session)=>{current=session?.user?.id??null;if(current!==actor){for(const fn of listeners)fn(current?{userId:current}:null);}});
+  const session={
+   snapshot:()=>current?{userId:current}:null,
+   subscribe:(fn:(v:{userId:string}|null)=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn);};},
+   getSession:async()=>{const local=await supabase.auth.getSession();const token=local.data.session?.access_token;
+    if(local.error||!token)throw Error('Session unavailable');const remote=await supabase.auth.getUser(token);
+    if(remote.error||remote.data.user?.id!==actor||current!==actor)throw Error('Session changed');return {userId:actor,accessToken:token};}
+  };
+  host=createCatalogueImport({session,apiBaseUrl:location.origin,testApiOrigin:location.origin,businessId,render});
+  input.addEventListener('input',()=>host?.clearPreview());
+  preview.addEventListener('click',()=>host?.preview(input.value));
+  file.addEventListener('change',async()=>{const selected=file.files?.[0],generation=++epoch;if(!selected)return;host?.clearPreview();if(!canPaste||selected.size>CATALOGUE_CSV_SIZE){status.textContent=copy.errors.csv_format;file.value='';return;}try{const text=await selected.text();if(epoch===generation&&canPaste){input.value=text;host?.preview(text);}}catch{if(epoch===generation)status.textContent=copy.errors.csv_format;}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){epoch++;input.value='';file.value='';host?.clear();}else void host?.load();});
+  window.addEventListener('pagehide',()=>{host?.dispose();authSub.data.subscription.unsubscribe();},{once:true});
+  void host.load();
+ }catch{status.textContent=copy.errors.catalogue_unavailable;}
+}
+</script>

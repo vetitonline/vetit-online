@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {AppState,Linking,Pressable,Text,TextInput,View} from 'react-native';
 import {createNativeSellerCatalogue,filterNativeSellerCatalogue,type SellerCatalogueState,type SellerCatalogueAction} from './seller-catalogue.js';
+import {NativeCatalogueImport} from './NativeCatalogueImport';
 import {sellerCatalogueCopy} from '../../src/lib/seller/catalogue-copy.js';
 import {resolveMobileApiBase} from '../../src/lib/supabase/test-endpoints.js';
 import type {CatalogueFields,SellerFieldIssue} from '../../src/lib/seller/catalogue-contract.js';
@@ -21,7 +22,7 @@ export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,webOrigi
   }
  };
  const copy=sellerCatalogueCopy(language),sourceKey=apiBaseUrl+'|'+testApiOrigin;
- const initial=()=>({source:session,sourceKey,view:blankView,action:idle,businessId:'',listingId:null as string|null,revision:undefined as string|undefined,fields:blankFields(),dirty:false,editing:false,filters:{query:'',status:'',business:''},handoff:{phase:'idle',path:null} as WebsiteHandoff,fieldIssue:null as SellerFieldIssue|null});
+ const initial=()=>({source:session,sourceKey,view:blankView,action:idle,businessId:'',listingId:null as string|null,revision:undefined as string|undefined,importBusiness:null as string|null,fields:blankFields(),dirty:false,editing:false,filters:{query:'',status:'',business:''},handoff:{phase:'idle',path:null} as WebsiteHandoff,fieldIssue:null as SellerFieldIssue|null});
  const [saved,setSaved]=useState(initial);
  const state=saved.source===session&&saved.sourceKey===sourceKey?saved:initial();
  const host=useRef<ReturnType<typeof createNativeSellerCatalogue>|null>(null);
@@ -35,7 +36,7 @@ export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,webOrigi
   return()=>{active=false;invalidateLink();listener.remove();controller.dispose();if(host.current===controller)host.current=null;};
  },[session,apiBaseUrl,testApiOrigin]);
  const {view,action,fields}=state,busy=!['idle','success','invalid'].includes(action.phase)||state.handoff.phase==='opening',disabled=busy||view.phase!=='ready';
- useEffect(()=>{if(refreshToken&&!state.dirty&&!busy)void host.current?.load();},[refreshToken]);
+ useEffect(()=>{if(refreshToken&&!state.dirty&&!busy&&!state.importBusiness)void host.current?.load();},[refreshToken]);
  const button=(label:string,run:()=>void,force=false)=><Pressable accessibilityRole="button" disabled={force?action.phase==='saving':disabled} onPress={run}><Text>{label}</Text></Pressable>;
  const currentProduct=view.products.find(p=>p.id===state.listingId&&p.businessId===state.businessId);
  const selectionCurrent=view.businesses.some(b=>b.id===state.businessId)&&(!state.listingId||!!currentProduct?.editable&&currentProduct.revision===state.revision);
@@ -68,6 +69,7 @@ export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,webOrigi
  const filtersLocked=busy||state.editing||view.phase!=='ready';
  const filterButton=(label:string,selected:boolean,run:()=>void)=><Pressable accessibilityRole="button" accessibilityState={{selected,disabled:filtersLocked}} disabled={filtersLocked} onPress={run}><Text>{selected?'✓ ':''}{label}</Text></Pressable>;
  const setFilter=(key:'query'|'status'|'business',value:string)=>{if(!filtersLocked)setSaved(s=>({...s,filters:{...s.filters,[key]:value}}));};
+ if(state.importBusiness&&view.phase==='ready'&&view.businesses.some(b=>b.id===state.importBusiness))return <NativeCatalogueImport session={session} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} language={language} businessId={state.importBusiness} onBack={()=>{setSaved(v=>({...v,importBusiness:null}));void host.current?.load();}}/>;
  return <View style={{gap:12}}><Text accessibilityRole="header">{copy.title}</Text><Text>{copy.intro}</Text>
  {view.phase==='loading'&&<Text accessibilityLiveRegion="polite">{copy.loading}</Text>}{view.phase==='signin'&&<Text>{copy.signin}</Text>}{view.phase==='error'&&<Text accessibilityRole="alert">{copy.error}</Text>}
  {view.phase==='ready'&&!view.businesses.length&&<Text>{nativeOnboarding?(hi?'कैटलॉग की अनुमति वाला सक्रिय व्यवसाय नहीं मिला। ऊपर विक्रेता प्रोफ़ाइल देखें।':'No active business with catalogue access. Check your seller profile above.') : copy.empty}</Text>}
@@ -93,7 +95,7 @@ export function NativeSellerCatalogue({session,apiBaseUrl,testApiOrigin,webOrigi
  {filterButton(copy.clearFilters,false,()=>{if(!filtersLocked)setSaved(s=>({...s,filters:{query:'',status:'',business:''}}));})}
  <Text accessibilityLiveRegion="polite">{copy.results(visibleProducts.length,view.products.length)}</Text>{!visibleProducts.length&&<Text>{view.products.length===0?copy.firstDraft:copy.noMatches}</Text>}
  </View>}
- {view.businesses.filter(b=>!state.filters.business||state.filters.business===b.id).map(b=><View key={b.id}><Text accessibilityRole="header">{b.name}</Text>{button(copy.new+': '+b.name,()=>choose(b.id))}{visibleProducts.filter(p=>p.businessId===b.id).map(p=><View key={p.id}><Text>{p.fields.title} · {p.imageCount}/5 {hi?'फ़ोटो':'photos'}</Text><Text>{nextStep(p.status)}</Text>{p.editable?button(copy.edit+': '+p.fields.title,()=>choose(b.id,p)):<Text>{copy.readonly}</Text>}{button(copy.photos+': '+p.fields.title,()=>void openOnline('/seller/products/'+p.id))}</View>)}</View>)}
+ {view.businesses.filter(b=>!state.filters.business||state.filters.business===b.id).map(b=><View key={b.id}><Text accessibilityRole="header">{b.name}</Text>{button(copy.new+': '+b.name,()=>choose(b.id))}{!state.editing&&button((hi?'उत्पाद ड्राफ्ट आयात करें':'Import product drafts')+': '+b.name,()=>setSaved(v=>({...v,importBusiness:b.id}))) }{visibleProducts.filter(p=>p.businessId===b.id).map(p=><View key={p.id}><Text>{p.fields.title} · {p.imageCount}/5 {hi?'फ़ोटो':'photos'}</Text><Text>{nextStep(p.status)}</Text>{p.editable?button(copy.edit+': '+p.fields.title,()=>choose(b.id,p)):<Text>{copy.readonly}</Text>}{button(copy.photos+': '+p.fields.title,()=>void openOnline('/seller/products/'+p.id))}</View>)}</View>)}
  {(state.dirty||(state.editing&&view.phase==='ready'&&!selectionCurrent))&&<View>{state.dirty&&<Text>{copy.dirty}</Text>}{button(copy.discard,()=>setSaved(s=>({...s,editing:false,dirty:false,fields:blankFields(),listingId:null,revision:undefined,fieldIssue:null})))}</View>}
  {state.editing&&view.phase==='ready'&&<View style={{gap:10}}>
  {!selectionCurrent&&<Text accessibilityRole="alert">{copy.staleEditor}</Text>}

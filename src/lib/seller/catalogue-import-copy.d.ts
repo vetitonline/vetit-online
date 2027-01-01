@@ -1,0 +1,1 @@
+export function catalogueImportCopy(language:string):{title:string;intro:string;paste:string;preview:string;save:string;saved:string;row:string;ready:string;invalid:string;loading:string;saving:string;closed:string;blocked:string;header:string;categories:string;animals:string;back:string;errors:Record<string,string>};
