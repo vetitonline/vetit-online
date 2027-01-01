@@ -27,7 +27,7 @@ const handle:APIRoute=async({request,cookies})=>{
   const {data,error}=await callProposedCommerceRpc(auth.supabase,'vetit_community_command',{p_command:command});
   if(error)return response(503);
   const state=(data as {state?:string})?.state;
-  if(!state||!['submitted','already_submitted','reported','already_reported','withdrawn','moderated'].includes(state))return response(failureStatus(state));
+  if(!state||!['submitted','already_submitted','reported','already_reported','withdrawn','moderated','blocked','already_blocked','unblocked'].includes(state))return response(failureStatus(state));
   const receipt=normalizeCommunityReceipt(data,command,auth.user.id);
   return response(200,{...receipt,actorId:auth.user.id,...(command.action==='submit'?{clientRequestId:command.clientRequestId}:{})});
  }catch{return response(503);}

@@ -51,6 +51,35 @@ create table vetit_community.reports(
  reviewed_at timestamptz,
  primary key(entry_id,reporter_id)
 );
+-- Private directed block list: no public member identifier or block notification.
+create table vetit_community.member_blocks(
+ id uuid primary key default gen_random_uuid(),
+ blocker_id uuid not null references auth.users(id),
+ blocked_id uuid not null references auth.users(id),
+ source_entry_id uuid not null references vetit_community.entries(id),
+ created_at timestamptz not null default clock_timestamp(),
+ unique(blocker_id,blocked_id),check(blocker_id<>blocked_id)
+);
+create index community_blocks_incoming on vetit_community.member_blocks(blocked_id,blocker_id);
+create index community_blocks_owner_page on vetit_community.member_blocks(blocker_id,created_at desc,id desc);
+alter table vetit_community.member_blocks enable row level security;
+revoke all on vetit_community.member_blocks from public,anon,authenticated,service_role;
+grant select,delete on vetit_community.member_blocks to vetit_community_runtime;
+grant insert(blocker_id,blocked_id,source_entry_id) on vetit_community.member_blocks to vetit_community_runtime;
+create policy block_read on vetit_community.member_blocks for select to vetit_community_runtime
+ using(vetit_community.verified() and (blocker_id=auth.uid() or blocked_id=auth.uid()));
+create policy block_insert on vetit_community.member_blocks for insert to vetit_community_runtime
+ with check(vetit_community.verified() and blocker_id=auth.uid() and blocked_id<>auth.uid());
+create policy block_delete on vetit_community.member_blocks for delete to vetit_community_runtime
+ using(vetit_community.verified() and blocker_id=auth.uid());
+create function vetit_community.blocked_with(other uuid) returns boolean language sql stable security invoker set search_path='' as $$
+ select exists(select 1 from vetit_community.member_blocks b where
+ (b.blocker_id=auth.uid() and b.blocked_id=other) or (b.blocked_id=auth.uid() and b.blocker_id=other))
+$$;
+-- Serialize new replies and blocks between the same two members.
+create function vetit_community.lock_member_pair(other uuid) returns void language sql volatile security invoker set search_path='' as $$
+ select pg_advisory_xact_lock(hashtextextended('vetit-community-pair:'||least(auth.uid(),other)::text||':'||greatest(auth.uid(),other)::text,0))
+$$;
 create table vetit_community.decisions(
  entry_id uuid not null references vetit_community.entries(id),
  revision integer not null check(revision>1),
@@ -110,7 +139,7 @@ declare actor uuid:=auth.uid(); v text:=coalesce(p_query->>'view','feed'); sp te
  root_id uuid; before_at timestamptz;before_id uuid;root vetit_community.entries%rowtype; root_json jsonb:=null; rows jsonb; more boolean;
 begin
  if not vetit_community.verified() then return jsonb_build_object('state','verification_required');end if;
- if v not in ('feed','thread','mine','admin') or sp not in ('all','dogs','cats','fish','livestock','other_pets') or tp not in ('all','experiences','products','veterinary_services','care','local_community')
+ if v not in ('feed','thread','mine','admin','blocked') or sp not in ('all','dogs','cats','fish','livestock','other_pets') or tp not in ('all','experiences','products','veterinary_services','care','local_community')
  then return jsonb_build_object('state','invalid_request');end if;
  if v='admin' and not vetit_community.reviewer() then return jsonb_build_object('state','restricted');end if;
  begin
@@ -118,8 +147,21 @@ begin
  exception when others then return jsonb_build_object('state','invalid_request');end;
  if (before_at is null)<>(before_id is null) or (v='thread')<>(root_id is not null) or (v<>'feed' and (sp<>'all' or tp<>'all'))
  then return jsonb_build_object('state','invalid_request');end if;
+ if v='blocked' then
+  with page as (
+   select b.id,b.created_at,e.title,
+    row_number() over(order by b.created_at desc,b.id desc) n
+   from vetit_community.member_blocks b
+   left join vetit_community.entries e on e.id=b.source_entry_id and e.status='published' and e.parent_id is null
+   where b.blocker_id=actor and (before_at is null or (b.created_at,b.id)<(before_at,before_id))
+   order by b.created_at desc,b.id desc limit 21
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('id',id,'createdAt',created_at,'title',title) order by created_at desc,id desc) filter(where n<=20),'[]'::jsonb),count(*)>20 into rows,more from page;
+  return jsonb_build_object('state','available','actorId',actor,'view',v,'root',null,'rows','[]'::jsonb,'blocks',rows,'more',more);
+ end if;
  if v='thread' then
   select * into root from vetit_community.entries e where e.id=root_id and e.parent_id is null and e.status='published'
+   and not vetit_community.blocked_with(e.author_id)
    and not exists(select 1 from vetit_community.reports r where r.entry_id=e.id and r.reporter_id=actor);
   if not found then return jsonb_build_object('state','not_found');end if;
   root_json:=vetit_community.entry_json(root,root.published_at);
@@ -132,8 +174,9 @@ begin
   left join lateral (select count(*) total,max(created_at) latest,jsonb_agg(distinct reason) reasons from vetit_community.reports where entry_id=e.id and reviewed_at is null) r on v='admin'
   where
    (v='feed' and e.parent_id is null and e.status='published' and (sp='all' or e.species=sp) and (tp='all' or e.topic=tp)
+    and not vetit_community.blocked_with(e.author_id)
     and not exists(select 1 from vetit_community.reports q where q.entry_id=e.id and q.reporter_id=actor))
-   or (v='thread' and e.parent_id=root_id and e.status='published' and not exists(select 1 from vetit_community.reports q where q.entry_id=e.id and q.reporter_id=actor))
+   or (v='thread' and e.parent_id=root_id and e.status='published' and not vetit_community.blocked_with(e.author_id) and not exists(select 1 from vetit_community.reports q where q.entry_id=e.id and q.reporter_id=actor))
    or (v='mine' and e.author_id=actor)
    or (v='admin' and (e.status='pending' or (e.status='published' and r.total>0)))
  ), page as(select *,row_number() over(order by sort_at desc,id desc) n from candidates where before_at is null or (sort_at,id)<(before_at,before_id) order by sort_at desc,id desc limit 21)
@@ -144,6 +187,7 @@ end $$;
 create function public.vetit_community_command(p_command jsonb) returns jsonb
 language plpgsql security definer set search_path='' set row_security=on as $$
 declare actor uuid:=auth.uid(); a text:=p_command->>'action'; e vetit_community.entries%rowtype; root vetit_community.entries%rowtype;
+ v_block_id uuid; block_row vetit_community.member_blocks%rowtype;
  v_entry_id uuid; v_parent_id uuid; req uuid; expected integer; report_expected bigint; reports_open bigint;
  sp text:=p_command->>'species';tp text:=p_command->>'topic';ttl text:=p_command->>'title';msg text:=p_command->>'body';rel text:=p_command->>'relationship';
  decision text:=p_command->>'decision';why text:=p_command->>'reason';next_status text;
@@ -151,6 +195,7 @@ begin
  if not vetit_community.verified() then return jsonb_build_object('state','verification_required');end if;
  begin
   v_entry_id:=(p_command->>'entryId')::uuid;v_parent_id:=(p_command->>'parentId')::uuid;req:=(p_command->>'clientRequestId')::uuid;
+  v_block_id:=(p_command->>'blockId')::uuid;
   expected:=(p_command->>'expectedRevision')::integer;report_expected:=(p_command->>'expectedReports')::bigint;
  exception when others then return jsonb_build_object('state','invalid_request');end;
  if a='submit' then
@@ -173,15 +218,43 @@ begin
    select * into root from vetit_community.entries where id=v_parent_id and parent_id is null and status='published';
    if not found or root.species<>sp or root.topic<>tp or exists(select 1 from vetit_community.reports where entry_id=root.id and reporter_id=actor)
    then return jsonb_build_object('state','not_found');end if;
+   perform vetit_community.lock_member_pair(root.author_id);
+   if vetit_community.blocked_with(root.author_id) then return jsonb_build_object('state','not_found');end if;
   end if;
   insert into vetit_community.entries(author_id,client_request_id,parent_id,species,topic,title,body,relationship) values(actor,req,v_parent_id,sp,tp,ttl,msg,rel) returning * into e;
   return jsonb_build_object('state','submitted','actorId',actor,'entryId',e.id,'clientRequestId',req,'revision',e.revision,'status',e.status);
  end if;
- if v_entry_id is null or a is null or a not in ('report','withdraw','moderate') then return jsonb_build_object('state','invalid_request');end if;
- if a='report' then perform pg_advisory_xact_lock(hashtextextended('vetit-community-member:'||actor::text,0));end if;
+ if a='unblock' then
+  if v_block_id is null or (p_command - array['action','blockId'])<>'{}'::jsonb then return jsonb_build_object('state','invalid_request');end if;
+  perform pg_advisory_xact_lock(hashtextextended('vetit-community-member:'||actor::text,0));
+  select * into block_row from vetit_community.member_blocks where id=v_block_id and blocker_id=actor;
+  if not found then return jsonb_build_object('state','not_found');end if;
+  perform vetit_community.lock_member_pair(block_row.blocked_id);
+  delete from vetit_community.member_blocks where id=v_block_id and blocker_id=actor;
+  return jsonb_build_object('state','unblocked','actorId',actor,'blockId',v_block_id);
+ end if;
+ if v_entry_id is null or a is null or a not in ('report','withdraw','moderate','block') then return jsonb_build_object('state','invalid_request');end if;
+ if a in ('report','block') then perform pg_advisory_xact_lock(hashtextextended('vetit-community-member:'||actor::text,0));end if;
  perform pg_advisory_xact_lock(hashtextextended('vetit-community-entry:'||v_entry_id::text,0));
  select * into e from vetit_community.entries where id=v_entry_id;
  if not found then return jsonb_build_object('state','not_found');end if;
+ if a='block' then
+  if (p_command - array['action','entryId'])<>'{}'::jsonb or e.author_id=actor then return jsonb_build_object('state','invalid_request');end if;
+  perform vetit_community.lock_member_pair(e.author_id);
+  select * into block_row from vetit_community.member_blocks where blocker_id=actor and blocked_id=e.author_id;
+  if found and block_row.source_entry_id=e.id then
+   return jsonb_build_object('state','already_blocked','actorId',actor,'entryId',e.id,'blockId',block_row.id);
+  end if;
+  if e.status<>'published' or vetit_community.blocked_with(e.author_id)
+   or exists(select 1 from vetit_community.reports r where r.entry_id=e.id and r.reporter_id=actor)
+   or (e.parent_id is not null and not exists(select 1 from vetit_community.entries p
+    where p.id=e.parent_id and p.status='published' and not vetit_community.blocked_with(p.author_id)
+    and not exists(select 1 from vetit_community.reports r where r.entry_id=p.id and r.reporter_id=actor)))
+  then return jsonb_build_object('state','not_found');end if;
+  if (select count(*) from vetit_community.member_blocks where blocker_id=actor)>=100 then return jsonb_build_object('state','block_limit');end if;
+  insert into vetit_community.member_blocks(blocker_id,blocked_id,source_entry_id) values(actor,e.author_id,e.id) returning * into block_row;
+  return jsonb_build_object('state','blocked','actorId',actor,'entryId',e.id,'blockId',block_row.id);
+ end if;
  if a='report' then
   if why is null or why not in ('privacy','medical_claim','harassment','spam','animal_welfare','other') or e.author_id=actor then return jsonb_build_object('state','invalid_request');end if;
   if exists(select 1 from vetit_community.reports where entry_id=e.id and reporter_id=actor) then return jsonb_build_object('state','already_reported','actorId',actor,'entryId',e.id,'revision',e.revision,'status',e.status);end if;

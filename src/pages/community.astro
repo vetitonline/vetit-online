@@ -31,13 +31,13 @@ else if(auth?.state==='authenticated'&&!failed){
    const result=await callProposedCommerceRpc(auth.supabase,'vetit_community_command',{p_command:command});
    if(result.error)throw Error();
    const state=(result.data as {state?:string})?.state;
-   if(!state||!['submitted','already_submitted','reported','already_reported','withdrawn','moderated'].includes(state)){
-    Astro.response.status=failureStatus(state);notice=state==='quota'?'Daily submission limit reached. Please try another day.':'Action not accepted. Refresh the community before trying again.';failed=true;
+   if(!state||!['submitted','already_submitted','reported','already_reported','withdrawn','moderated','blocked','already_blocked','unblocked'].includes(state)){
+    Astro.response.status=failureStatus(state);notice=state==='block_limit'?'Blocked member limit reached. Manage your existing blocks.':state==='quota'?'Daily submission limit reached. Please try another day.':'Action not accepted. Refresh the community before trying again.';failed=true;
    }else{
     normalizeCommunityReceipt(result.data,command,actor!);
-    return Astro.redirect(command.action==='moderate'?url({view:'admin'}):command.action==='report'?url({view:'feed'}):url({view:'mine'}),303);
+    return Astro.redirect(command.action==='moderate'?url({view:'admin'}):['report','block'].includes(command.action)?url({view:'feed'}):command.action==='unblock'?url({view:'blocked'}):url({view:'mine'}),303);
    }
-  }catch{Astro.response.status=409;notice='Action not confirmed. Check My submissions or the review queue before retrying.';failed=true;}
+  }catch{Astro.response.status=409;notice='Action not confirmed. Check My submissions, Blocked members or the review queue before retrying.';failed=true;}
  }
  if(!failed){
   try{
@@ -58,19 +58,23 @@ const formRoot=page?.root??null;
 {!enabled?<p>Community is not available.</p>:<>
 <p>Share experiences with pets and livestock, discuss products and recommend veterinary services.</p><p>{GUIDELINES}</p>
 {!actor?<p>{auth?.state==='unavailable'?'Sign-in service temporarily unavailable.':<a class="button button-primary" href="/login?next=%2Fcommunity">Sign in to join the community</a>}</p>:<>
-<nav aria-label="Community" style="display:flex;gap:1rem;flex-wrap:wrap"><a href={url({view:'feed'})}>Discussions</a><a href={url({view:'mine'})}>My submissions</a>{staff&&<a href={url({view:'admin'})}>Staff review</a>}</nav>
+<nav aria-label="Community" style="display:flex;gap:1rem;flex-wrap:wrap"><a href={url({view:'feed'})}>Discussions</a><a href={url({view:'mine'})}>My submissions</a><a href={url({view:'blocked'})}>Blocked members</a>{staff&&<a href={url({view:'admin'})}>Staff review</a>}</nav>
 {notice&&<p role="alert">{notice}</p>}
 {page&&<>
 {query.view==='feed'&&<form action="/community" method="get" class="seller-business-form"><input type="hidden" name="view" value="feed"/><label>Animal <select name="species"><option value="all">All animals</option>{SPECIES.map(v=><option value={v} selected={query.species===v}>{LABELS[v]}</option>)}</select></label><label>Topic <select name="topic"><option value="all">All topics</option>{TOPICS.map(v=><option value={v} selected={query.topic===v}>{LABELS[v]}</option>)}</select></label><button class="button button-secondary">Filter</button></form>}
 {query.view==='admin'&&<p>Private staff queue. Review text for personal details, commercial bias, unsafe health advice and animal welfare. An approval is a content moderation decision, not an endorsement or professional credential check. Report reasons are member-submitted, not proven findings.</p>}
 {query.view==='mine'&&<p>Submissions are private until approved. You may withdraw your own posts or replies.</p>}
-{!entries.length&&<p>No {query.view==='admin'?'items awaiting review':query.view==='mine'?'submissions':'approved discussions'} on this page.</p>}
+{query.view==='blocked'&&<section class="seller-panel"><h2>Blocked members</h2><p>Blocked members and you cannot see each other's community posts or replies. Blocking does not submit a report. You can unblock a member here.</p>
+{!page.blocks?.length&&<p>No blocked members on this page.</p>}
+{page.blocks?.map(b=><article class="seller-panel"><p>{b.title??'Community member'} · Blocked {new Date(b.createdAt).toLocaleString('en-IN')}</p><form method="post" action={url(query)}><input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="unblock"/><input type="hidden" name="blockId" value={b.id}/><button class="button button-secondary" type="submit">Unblock member</button></form></article>)}</section>}
+{query.view!=='blocked'&&!entries.length&&<p>No {query.view==='admin'?'items awaiting review':query.view==='mine'?'submissions':'approved discussions'} on this page.</p>}
 {entries.map((row:Entry)=><article class="seller-panel" style="margin-block:1rem;overflow-wrap:anywhere">
 <h2>{row.title??'Reply'}</h2><p>{LABELS[row.species]} · {LABELS[row.topic]}</p><p>{row.own?'You':LABELS[row.relationship]}{row.own&&row.relationship==='seller_provider'?' · '+LABELS[row.relationship]:''} · {new Date(row.createdAt).toLocaleDateString('en-IN')}</p>
 <p style="white-space:pre-wrap">{row.body}</p>
 {query.view==='mine'&&<p><strong>{LABELS[row.status]}</strong></p>}
 {query.view==='feed'&&<a href={url({view:'thread',thread:row.id})}>Read discussion and reply</a>}
 {(query.view==='feed'||query.view==='thread')&&!row.own&&<form method="post" action={url(query)} class="seller-business-form"><input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="report"/><input type="hidden" name="entryId" value={row.id}/><label>Report reason <select name="reason" required><option value="">Select reason</option>{REASONS.map(v=><option value={v}>{LABELS[v]}</option>)}</select></label><button class="button button-secondary" type="submit">Report and hide from my view</button></form>}
+{(query.view==='feed'||query.view==='thread')&&!row.own&&<form method="post" action={url(query)}><input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="block"/><input type="hidden" name="entryId" value={row.id}/><details><summary>Block this member</summary><p>You and this member will no longer see each other's community posts or replies. This does not submit a report.</p><button class="button button-secondary" type="submit">Confirm block</button></details></form>}
 {query.view==='mine'&&row.status!=='withdrawn'&&<form method="post" action={url(query)}><input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="withdraw"/><input type="hidden" name="entryId" value={row.id}/><input type="hidden" name="expectedRevision" value={row.revision}/><button type="submit" class="button button-secondary">Withdraw submission</button></form>}
 {query.view==='admin'&&<>{row.parentId&&<p><a href={url({view:'thread',thread:row.parentId})}>Open approved discussion for context</a></p>}<p>{LABELS[row.status]} · {row.openReports??0} open reports{row.reportReasons?.length?' · '+row.reportReasons.map(v=>LABELS[v]).join(', '):''}</p>{row.own?<p>Another reviewer must review your submission.</p>:<form method="post" action={url(query)} class="seller-business-form"><input type="hidden" name="expectedActor" value={actor}/><input type="hidden" name="action" value="moderate"/><input type="hidden" name="entryId" value={row.id}/><input type="hidden" name="expectedRevision" value={row.revision}/><input type="hidden" name="expectedReports" value={row.openReports}/><label>Review reason <select name="reason"><option value="other">Other</option>{REASONS.filter(v=>v!=='other').map(v=><option value={v}>{LABELS[v]}</option>)}</select></label>{row.status==='pending'?<><button type="submit" name="decision" value="approve" class="button button-primary">Approve publication</button><button type="submit" name="decision" value="reject" class="button button-secondary">Reject</button></>:<><button type="submit" name="decision" value="hide" class="button button-secondary">Hide content</button><button type="submit" name="decision" value="dismiss_reports" class="button button-secondary">Dismiss reviewed reports</button></>}</form>}</>}
 </article>)}

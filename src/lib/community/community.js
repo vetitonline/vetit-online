@@ -19,7 +19,7 @@ export function communityQuery(input={}){
  if(input instanceof URLSearchParams&&[...input.keys()].length!==new Set(input.keys()).size)throw Error('Invalid query');
  if(!only(v,['view','species','topic','thread','beforeAt','beforeId']))throw Error('Invalid query');
  const q={view:v.view??'feed',species:v.species??'all',topic:v.topic??'all',thread:v.thread??null,beforeAt:v.beforeAt??null,beforeId:v.beforeId??null};
- if(!['feed','thread','mine','admin'].includes(q.view)||!['all',...SPECIES].includes(q.species)||!['all',...TOPICS].includes(q.topic)||
+ if(!['feed','thread','mine','admin','blocked'].includes(q.view)||!['all',...SPECIES].includes(q.species)||!['all',...TOPICS].includes(q.topic)||
  (q.view==='thread'?!uuid(q.thread):q.thread!==null)||(q.view!=='feed'&&(q.species!=='all'||q.topic!=='all'))||
  ((q.beforeAt===null)!==(q.beforeId===null))||(q.beforeAt!==null&&(!datetime(q.beforeAt)||!uuid(q.beforeId))))throw Error('Invalid query');
  return q;
@@ -28,6 +28,8 @@ export function communityCommand(v){
  if(!obj(v))throw Error('Invalid command');
  const a=v.action;
  if(a==='submit'&&only(v,['action','clientRequestId','parentId','species','topic','title','body','relationship','guidelinesAccepted'])&&uuid(v.clientRequestId)&&SPECIES.includes(v.species)&&TOPICS.includes(v.topic)&&RELATIONSHIPS.includes(v.relationship)&&safeCommunityText(v.body,10,1000)&&v.guidelinesAccepted===true&&(v.parentId===null?safeCommunityText(v.title,5,100):uuid(v.parentId)&&v.title===null))return {...v};
+ if(a==='block'&&only(v,['action','entryId'])&&uuid(v.entryId))return {...v};
+ if(a==='unblock'&&only(v,['action','blockId'])&&uuid(v.blockId))return {...v};
  if(a==='report'&&only(v,['action','entryId','reason'])&&uuid(v.entryId)&&REASONS.includes(v.reason))return {...v};
  if(a==='withdraw'&&only(v,['action','entryId','expectedRevision'])&&uuid(v.entryId)&&integer(v.expectedRevision))return {...v};
  if(a==='moderate'&&only(v,['action','entryId','expectedRevision','expectedReports','decision','reason'])&&uuid(v.entryId)&&integer(v.expectedRevision)&&integer(v.expectedReports,0)&&(
@@ -43,7 +45,17 @@ function entry(v,admin=false){
 }
 export function normalizeCommunityPage(v,q,actor){
  q=communityQuery(q);
- if(!obj(v)||v.state!=='available'||v.actorId!==actor||!uuid(actor)||v.view!==q.view||!Array.isArray(v.rows)||v.rows.length>20||typeof v.more!=='boolean'||(v.more&&v.rows.length!==20))throw Error('Invalid page');
+ if(!obj(v)||v.state!=='available'||v.actorId!==actor||!uuid(actor)||v.view!==q.view||!Array.isArray(v.rows)||v.rows.length>20||typeof v.more!=='boolean'||(q.view!=='blocked'&&v.more&&v.rows.length!==20))throw Error('Invalid page');
+ if(q.view==='blocked'){
+  if(v.root!==null||v.rows.length!==0||!Array.isArray(v.blocks)||v.blocks.length>20||(v.more&&v.blocks.length!==20))throw Error('Invalid blocked page');
+  const blocks=v.blocks.map(b=>{
+   if(!only(b,['id','createdAt','title'])||!uuid(b.id)||!datetime(b.createdAt)||!(b.title===null||safeCommunityText(b.title,5,100)))throw Error('Invalid block');
+   return {id:b.id,createdAt:b.createdAt,title:b.title};
+  });
+  if(new Set(blocks.map(b=>b.id)).size!==blocks.length)throw Error('Duplicate block');
+  return {view:q.view,root:null,rows:[],blocks,more:v.more};
+ }
+ if(v.blocks!==undefined)throw Error('Unexpected block list');
  const root=q.view==='thread'?entry(v.root):null;
  if(root?(root.id!==q.thread||root.parentId!==null||root.status!=='published'):v.root!==null)throw Error('Invalid thread');
  const rows=v.rows.map(x=>entry(x,q.view==='admin'));
@@ -52,6 +64,15 @@ export function normalizeCommunityPage(v,q,actor){
 }
 export function normalizeCommunityReceipt(v,c,actor){
  c=communityCommand(c);
+ if(c.action==='block'||c.action==='unblock'){
+  if(!obj(v)||v.actorId!==actor||!uuid(actor)||!uuid(v.blockId))throw Error('Unconfirmed block');
+  if(c.action==='block'){
+   if(!['blocked','already_blocked'].includes(v.state)||v.entryId!==c.entryId)throw Error('Unconfirmed block');
+   return {state:v.state,entryId:v.entryId,blockId:v.blockId};
+  }
+  if(v.state!=='unblocked'||v.blockId!==c.blockId)throw Error('Unconfirmed unblock');
+  return {state:v.state,blockId:v.blockId};
+ }
  if(!obj(v)||v.actorId!==actor||!uuid(actor)||!uuid(v.entryId)||!integer(v.revision)||!STATUSES.includes(v.status))throw Error('Unconfirmed command');
  const a=c.action;
  if(a==='submit'?(v.clientRequestId!==c.clientRequestId||!['submitted','already_submitted'].includes(v.state)||v.state==='submitted'&&(v.status!=='pending'||v.revision!==1)):
@@ -68,8 +89,8 @@ export function communityForm(params){
  return {actor:expectedActor,command:communityCommand(c)};
 }
 export function queryString(q){return new URLSearchParams(Object.entries(communityQuery(q)).filter(([,v])=>v!==null)).toString();}
-export function nextCommunityQuery(q,page){const last=page.rows.at(-1);return page.more&&last?communityQuery({...q,beforeAt:last.sortAt,beforeId:last.id}):null;}
-export const failureStatus=state=>({verification_required:403,restricted:403,not_found:404,invalid_request:422,quota:429,conflict:409})[state]??503;
+export function nextCommunityQuery(q,page){const last=q.view==='blocked'?page.blocks?.at(-1):page.rows.at(-1);return page.more&&last?communityQuery({...q,beforeAt:q.view==='blocked'?last.createdAt:last.sortAt,beforeId:last.id}):null;}
+export const failureStatus=state=>({verification_required:403,restricted:403,not_found:404,invalid_request:422,quota:429,block_limit:409,conflict:409})[state]??503;
 export function createCommunityClient({session,apiBaseUrl,testApiOrigin,fetchImpl=fetch}){
  const base=resolveMobileApiBase(apiBaseUrl,testApiOrigin);
  async function request(q,c,signal){

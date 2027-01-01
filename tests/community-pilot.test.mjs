@@ -83,3 +83,44 @@ test('native gateway admits only exact community methods and valid query scopes 
  assert.equal(status('/api/community?view=feed','POST'),400);
  assert.equal(status('/api/community','DELETE'),404);
 });
+
+test('block commands and private list use opaque ids, exact scope, actor-bound receipts and paging',()=>{
+ const blockId=requestId, command={action:'block',entryId};
+ assert.deepEqual(C.communityCommand(command),command);
+ assert.throws(()=>C.communityCommand({...command,blockedUserId:actor}));
+ assert.throws(()=>C.communityCommand({action:'unblock',entryId}));
+ assert.throws(()=>C.communityQuery({view:'blocked',species:'dogs'}));
+ const blocked={id:blockId,createdAt:row.createdAt,title:row.title};
+ const data={...wire([],'blocked'),blocks:[blocked]};
+ assert.deepEqual(C.normalizeCommunityPage(data,C.communityQuery({view:'blocked'}),actor).blocks,[blocked]);
+ assert.throws(()=>C.normalizeCommunityPage({...data,blocks:[{...blocked,blockedId:actor}]},C.communityQuery({view:'blocked'}),actor));
+ assert.throws(()=>C.normalizeCommunityPage({...data,actorId:entryId},C.communityQuery({view:'blocked'}),actor));
+ assert.throws(()=>C.normalizeCommunityPage({...data,rows:[row]},C.communityQuery({view:'blocked'}),actor));
+ const receipt={state:'blocked',actorId:actor,entryId,blockId};
+ assert.deepEqual(C.normalizeCommunityReceipt(receipt,command,actor),{state:'blocked',entryId,blockId});
+ assert.throws(()=>C.normalizeCommunityReceipt({...receipt,entryId:actor},command,actor));
+ const un={action:'unblock',blockId};
+ assert.deepEqual(C.normalizeCommunityReceipt({state:'unblocked',actorId:actor,blockId},un,actor),{state:'unblocked',blockId});
+ assert.throws(()=>C.normalizeCommunityReceipt({state:'unblocked',actorId:actor,blockId:entryId},un,actor));
+ const list=Array.from({length:20},(_,i)=>({...blocked,id:'60000000-0000-4000-8000-'+String(i).padStart(12,'0')}));
+ const query=C.communityQuery({view:'blocked'}),page=C.normalizeCommunityPage({...data,blocks:list,more:true},query,actor);
+ assert.equal(C.nextCommunityQuery(query,page).beforeId,list.at(-1).id);
+});
+for(const os of ['ios','android'])test('native block and unblock across account-bound views: '+os,async()=>{
+ let owner=actor, listener, blocked=false, submissions=[];
+ const session={snapshot:()=>owner?{userId:owner}:null,subscribe:fn=>{listener=fn;return()=>{};}};
+ const module={...C,createCommunityClient:()=>({
+  read:async q=>q.view==='blocked'?{view:'blocked',rows:[],root:null,more:false,blocks:blocked?[{id:requestId,createdAt:row.createdAt,title:row.title}]:[]}:{view:'feed',root:null,rows:blocked?[]:[row],more:false},
+  command:async c=>{submissions.push(c);blocked=c.action==='block';return blocked?{state:'blocked',blockId:requestId,entryId}:{state:'unblocked',blockId:requestId};}
+ })};
+ const ui=mountNativeComponent('NativeCommunity.tsx','NativeCommunity',{session,apiBaseUrl:'https://test.invalid',testApiOrigin:'https://test.invalid',requestId:()=>requestId},{'../../src/lib/community/community.js':module},{Platform:{OS:os}});
+ await drainNativeTasks();ui.render();ui.button('Block this member').props.onPress();ui.render();
+ assert.equal(submissions.length,0);
+ ui.button('Confirm block').props.onPress();await drainNativeTasks();ui.render();
+ assert.deepEqual(submissions[0],{action:'block',entryId});assert.doesNotMatch(ui.text(),/Cattle bedding/);
+ ui.button('Blocked members').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Cattle bedding/);
+ ui.button('Unblock member').props.onPress();await drainNativeTasks();ui.render();
+ assert.deepEqual(submissions[1],{action:'unblock',blockId:requestId});assert.match(ui.text(),/No blocked members/);
+ ui.button('Discussions').props.onPress();await drainNativeTasks();ui.render();assert.match(ui.text(),/Cattle bedding/);
+ owner=null;listener(null);ui.render();assert.doesNotMatch(ui.text(),/Cattle bedding/);ui.unmount();
+});

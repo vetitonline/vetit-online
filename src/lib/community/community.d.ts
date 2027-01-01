@@ -4,14 +4,16 @@ export const REASONS:readonly ['privacy','medical_claim','harassment','spam','an
 export const RELATIONSHIPS:readonly ['member','seller_provider'];
 export const STATUSES:readonly ['pending','published','rejected','hidden','withdrawn'];
 export type Species=typeof SPECIES[number];export type Topic=typeof TOPICS[number];export type Reason=typeof REASONS[number];export type Relationship=typeof RELATIONSHIPS[number];export type Status=typeof STATUSES[number];
-export type CommunityQuery={view:'feed'|'thread'|'mine'|'admin';species:Species|'all';topic:Topic|'all';thread:string|null;beforeAt:string|null;beforeId:string|null};
+export type CommunityQuery={view:'feed'|'thread'|'mine'|'admin'|'blocked';species:Species|'all';topic:Topic|'all';thread:string|null;beforeAt:string|null;beforeId:string|null};
 export type CommunityCommand=
  {action:'submit';clientRequestId:string;parentId:string|null;species:Species;topic:Topic;title:string|null;body:string;relationship:Relationship;guidelinesAccepted:true}|
+ {action:'block';entryId:string}|{action:'unblock';blockId:string}|
  {action:'report';entryId:string;reason:Reason}|{action:'withdraw';entryId:string;expectedRevision:number}|
  {action:'moderate';entryId:string;expectedRevision:number;expectedReports:number;decision:'approve'|'reject'|'hide'|'dismiss_reports';reason:Reason|'suitable'|'report_reviewed'};
 export type Entry={id:string;parentId:string|null;species:Species;topic:Topic;title:string|null;body:string;relationship:Relationship;status:Status;revision:number;createdAt:string;sortAt:string;own:boolean;openReports?:number;reportReasons?:Reason[]};
-export type CommunityPage={view:CommunityQuery['view'];root:Entry|null;rows:Entry[];more:boolean};
-export type CommunityReceipt={state:'submitted'|'already_submitted'|'reported'|'already_reported'|'withdrawn'|'moderated';entryId:string;revision:number;status:Status};
+export type CommunityBlock={id:string;createdAt:string;title:string|null};
+export type CommunityPage={view:CommunityQuery['view'];root:Entry|null;rows:Entry[];blocks?:CommunityBlock[];more:boolean};
+export type CommunityReceipt={state:'blocked'|'already_blocked';entryId:string;blockId:string}|{state:'unblocked';blockId:string}|{state:'submitted'|'already_submitted'|'reported'|'already_reported'|'withdrawn'|'moderated';entryId:string;revision:number;status:Status};
 export const GUIDELINES:string;export const LABELS:Record<string,string>;
 export function communityEnabled(origin:unknown,flag:unknown):boolean;
 export function nativeCommunityEnabled(origin:unknown,flag:unknown,revision:unknown):boolean;
