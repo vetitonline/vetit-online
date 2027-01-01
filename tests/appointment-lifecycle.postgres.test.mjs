@@ -959,8 +959,10 @@ test('appointment lifecycle: isolated PostgreSQL transactions, FIFO, security an
     assert.equal(reviewOnly.state,'recorded');assert.equal(reviewOnly.outcome,'manual_review');
     assert.equal(reviewOnly.reportedReason,'other');assert.notEqual(reviewOnly.evidenceId,evidence.evidenceId);
     assert.equal(await sql('select count(*) from vetit_return_intake.evidence_reviews'),'2');
+    // The specialist inspection above intentionally changed the older queue/history snapshot.
+    const beforeHandoffHistory=await history(alice),beforeHandoffWorkload=await workload(owner);
     await verifyReturnEvidenceHandoff({sql,rpc,evidence,reviewOnly,owner,alice,bob,charlie,manager});
-    assert.deepEqual(await history(alice),aliceHistory);assert.deepEqual(await workload(owner),beforeWorkload);
+    assert.deepEqual(await history(alice),beforeHandoffHistory);assert.deepEqual(await workload(owner),beforeHandoffWorkload);
     assert.doesNotMatch(JSON.stringify(await history(alice)),/evidenceId|claim_corroborated|manual_review|RETURN-INSPECTION-3/);
     for(const role of ['anon','service_role']){
       await assert.rejects(()=>sql(`set role ${role};select public.vetit_return_evidence(null,null,null)`),/permission denied/);
