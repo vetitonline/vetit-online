@@ -80,7 +80,7 @@ create policy privacy_review_insert on vetit_privacy_intake.deletion_reviews for
  and coalesce((select auth.jwt()->'app_metadata'->>'vetit_privacy_reviewer')='true',false)
  and not coalesce((select auth.jwt()->>'is_anonymous')='true',false));
 create function vetit_privacy_intake.review_json(r vetit_privacy_intake.deletion_reviews) returns jsonb
-language sql stable security invoker set search_path='' as $
+language sql stable security invoker set search_path='' as $$
  select case when r.request_id is null then null else jsonb_build_object('revision',r.revision,'stage',r.stage,'reason',r.reason,'recordedAt',r.recorded_at) end
 $$;
 revoke all on function vetit_privacy_intake.review_json(vetit_privacy_intake.deletion_reviews) from public,anon,authenticated;
