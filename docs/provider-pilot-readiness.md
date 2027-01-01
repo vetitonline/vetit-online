@@ -224,3 +224,18 @@ A subsequent development-only `scripts/provider-pilot-release-review.mjs` coordi
 At 18:24 UTC on 1 January, the independently identified healthy Test project returned 23 migration ledger rows; all **23** version/name/payload-digest/count entries matched the preserved baseline. All five installed appointment lifecycle signatures, security modes, empty search paths and effective execution grants matched the review contract. All 20 provider-specific signatures are absent, including the excluded setup-correction pair; the seven ordered proposals still match their pinned exact source bytes. The new local report returned `blocked` because no fresh private backup/restore metadata was available. This is the immediate metadata blocker, **not** a claim that other independent approvals, schema equivalence, role/RLS, Storage compatibility, or release and device acceptance have passed. The active development checkpoint at observation was `92e93a969be69b7ab50c7a0ed109e38dbb1f5ea6`. One catalog capture was repeated to recover from local response-parsing trouble; both were SELECT-only. No hosted schema, data, flags, credentials, test email or production deployment changed.
 
 Seven new scenario tests and the seven existing readiness tests passed locally. The existing isolated fixture-preparation CI includes the new tests; no duplicate workflow is introduced.
+
+### Catalog checksum scope correction — 1 January 2027
+
+The version-2 provider catalog snapshot now deliberately covers the same
+complete schema scope for all ten metadata arms (schema, relation, column,
+function, constraint, index, trigger, policy, default ACL and enum). The earlier
+string substitution expanded only the enum scope; most provider-specific
+schema metadata was omitted from its checksum. The correction also preserves
+Auth and Storage coverage in every arm. This is a scope defect in the
+read-only evidence tool, not an observed hosted schema change. The earlier
+version-1 snapshot is no longer accepted: independently capture a fresh v2
+SELECT result after the updated committed revision is available. Do not
+rewrite or compare old hashes as if they were v2 hashes; the earlier verified
+ledger/capability findings remain historical evidence. This remains a drift
+checksum, not proof of schema equivalence, verified recovery or activation.

@@ -22,7 +22,14 @@ const timestamp=v=>{
 };
 const invalid=()=>{throw Error('Invalid or incomplete provider release review input.');};
 const candidateStages=stages.filter(s=>s.id!=='appointment-lifecycle'&&s.restriction!=='disposable_loopback_only');
-const fingerprint=schemaFingerprintSql.replaceAll("'public','vetit_appointments','vetit_moderation'","'public','vetit_appointments','vetit_moderation','vetit_onboarding','vetit_catalogue','vetit_provider_setup','vetit_provider_services','vetit_provider_activation','extensions'");
+// Version 2 observes the same complete schema scope in every metadata arm.
+// The older shared fingerprint has two scope lists; replacing only the shorter
+// one changed the enum arm but silently missed the other catalog metadata.
+const catalogFormat=2;
+const reviewSchemas=['public','vetit_appointments','vetit_moderation','auth','storage','vetit_onboarding','vetit_catalogue','vetit_provider_setup','vetit_provider_services','vetit_provider_activation','extensions'];
+const fingerprintScope=reviewSchemas.map(s=>"'"+s+"'").join(',');
+const legacyScopes=/'public','vetit_appointments','vetit_moderation'(?:,'auth','storage')?/g;
+const fingerprint=schemaFingerprintSql.replace(legacyScopes,fingerprintScope);
 const backupKeys=['projectId','verified','successfulAt','inspectedAt','retentionHours','evidenceRef','restoreProcedureRef'];
 
 function validLedgerRow(v){
@@ -50,7 +57,7 @@ export function providerReleaseReviewSql(){
  CASE WHEN cardinality(statements)=1 THEN pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(statements[1],'UTF8')),'hex') END AS payload_sha256
  FROM supabase_migrations.schema_migrations ORDER BY version LIMIT 101
  )
- SELECT jsonb_build_object('format',1,'observedAt',to_char(statement_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+ SELECT jsonb_build_object('format',${catalogFormat},'observedAt',to_char(statement_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
  'schemaHash',(${fingerprint}),'ledger',(SELECT coalesce(jsonb_agg(to_jsonb(ledger) ORDER BY version),'[]'::jsonb) FROM ledger),
  'capabilities',(SELECT snapshot FROM capabilities)) AS snapshot;`;
 }
@@ -58,7 +65,7 @@ export function providerReleaseReviewSql(){
 export function reviewProviderRelease(input,expectedRevision,{now=Date.now(),readBaseline,readSource}={}){
  if(!hex(expectedRevision,40)||!Number.isFinite(now)||!exact(input,['projectId','revision','catalog','backup'])||
  input.projectId!==project||input.revision!==expectedRevision||
- !exact(input.catalog,['format','observedAt','schemaHash','ledger','capabilities'])||input.catalog.format!==1||!hex(input.catalog.schemaHash,32)||
+ !exact(input.catalog,['format','observedAt','schemaHash','ledger','capabilities'])||input.catalog.format!==catalogFormat||!hex(input.catalog.schemaHash,32)||
  !Number.isFinite(timestamp(input.catalog.observedAt))||!Array.isArray(input.catalog.ledger)||input.catalog.ledger.length>100||
  !input.catalog.ledger.every(validLedgerRow)||new Set(input.catalog.ledger.map(r=>r.version)).size!==input.catalog.ledger.length||
  (input.backup!==null&&(!exact(input.backup,backupKeys)||input.backup.projectId!==project)))invalid();

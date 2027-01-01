@@ -11,7 +11,7 @@ const iso=n=>new Date(n).toISOString();
 const missing=e=>({signature:e.signature,present:false,securityDefiner:null,emptySearchPath:null,execute:null});
 const installed=e=>({signature:e.signature,present:true,securityDefiner:e.definer,emptySearchPath:true,execute:Object.fromEntries(roles.map(r=>[r,e.roles.includes(r)]))});
 const freshBackup=()=>({projectId:project,verified:true,successfulAt:iso(now-4*3600000),inspectedAt:iso(now-120000),retentionHours:48,evidenceRef:'private-synthetic-export-reference',restoreProcedureRef:'private-synthetic-restore-reference'});
-const input=()=>({projectId:project,revision,catalog:{format:1,observedAt:iso(now-60000),schemaHash:'1'.repeat(32),ledger:structuredClone(baseline.rows),
+const input=()=>({projectId:project,revision,catalog:{format:2,observedAt:iso(now-60000),schemaHash:'1'.repeat(32),ledger:structuredClone(baseline.rows),
  capabilities:{format:1,functions:stages.flatMap(s=>s.rpcs.map(s.id==='appointment-lifecycle'?installed:missing))}},backup:null});
 const assess=(value,options={})=>reviewProviderRelease(value,revision,{now,...options});
 test('fixed single read-only catalog query returns only timestamps, digests, ledger structure and exact capability metadata',()=>{
@@ -21,6 +21,18 @@ test('fixed single read-only catalog query returns only timestamps, digests, led
  assert.doesNotMatch(sql,/\b(?:INSERT|UPDATE|DELETE|ALTER|CREATE|DROP|GRANT|REVOKE|COPY|CALL)\b/i);
  assert.equal(sql.split(';').length,2);
  for(const signature of signatureList)assert.ok(sql.includes("'"+signature+"'"));
+});
+test('v2 provider fingerprint covers all ten metadata arms with the same complete schema scope',()=>{
+ const sql=providerReleaseReviewSql();
+ const expected=['public','vetit_appointments','vetit_moderation','auth','storage','vetit_onboarding','vetit_catalogue','vetit_provider_setup','vetit_provider_services','vetit_provider_activation','extensions'];
+ const arms=[...sql.matchAll(/(?:nspname|schemaname) in \(([^)]+)\)/g)];
+ assert.equal(arms.length,10,'expected schema, relation, column, function, constraint, index, trigger, policy, default ACL and enum arms');
+ for(const [,scope] of arms)assert.deepEqual(scope.split(',').map(s=>s.slice(1,-1)),expected);
+ assert.match(sql,/jsonb_build_object\('format',2,'observedAt'/);
+});
+test('v1 catalog receipts cannot be carried forward after the checksum scope correction',()=>{
+ const i=input();i.catalog.format=1;i.backup=freshBackup();
+ assert.throws(()=>assess(i),/Invalid or incomplete provider release review input/);
 });
 test('exact preserved baseline and absent provider functions still block on missing recovery and exclude installed lifecycle/corrections',()=>{
  const r=assess(input());
