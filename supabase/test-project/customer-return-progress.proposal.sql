@@ -46,12 +46,12 @@ create policy routine_condition_listing_read on public.listings for select to ve
  using(vetit_return_intake.staff() and exists(select 1 from public.order_items i where i.listing_id=listings.id and i.business_id=listings.business_id));
 create policy routine_condition_category_read on public.categories for select to vetit_return_intake_runtime using(vetit_return_intake.staff());
 create function vetit_return_intake.routine_condition_category_allowed(p_order uuid,p_item uuid) returns boolean
-language sql stable set search_path='' as $
+language sql stable set search_path='' as $routine$
  select exists(select 1 from public.order_items i join public.listings l on l.id=i.listing_id and l.business_id=i.business_id and l.kind='product'
  join public.categories c on c.id=l.category_id and c.kind in ('product','both')
  where vetit_return_intake.staff() and i.order_id=p_order and i.id=p_item and c.slug in
  ('pet-toys','pet-walking','aquatic-tanks','aquatic-filtration','bird-housing','bird-enrichment','small-animal-housing','herp-lighting','farm-equipment','equine-tack','poultry-housing','poultry-feeding-equipment'))
-$;
+$routine$;
 revoke all on function vetit_return_intake.routine_condition_category_allowed(uuid,uuid) from public,anon,authenticated,service_role;
 grant execute on function vetit_return_intake.routine_condition_category_allowed(uuid,uuid) to vetit_return_intake_runtime;
 create policy return_inspection_insert on vetit_return_intake.inspections for insert to vetit_return_intake_runtime
