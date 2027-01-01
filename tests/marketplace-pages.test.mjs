@@ -194,7 +194,7 @@ test('actual web order detail requires explicit cancellation confirmation and re
  const dependencies={...orderDependencies(async()=>Response.json(detail)),createCancellationIntake:options=>createCancellationIntake({...options,getIdentity:async()=>({userId:id}),request:async input=>{calls.push(input);return receipt;}})};
  const page=await mount('src/pages/orders.astro',dependencies,'?orderId='+id);
  const content=page.elements.get('orders-content'),walk=node=>[node,...node.children.flatMap(walk)],nodes=walk(content);
- const select=nodes.find(n=>n.tagName==='SELECT'),checkbox=nodes.find(n=>n.tagName==='INPUT'&&n.type==='checkbox'),button=nodes.find(n=>n.tagName==='BUTTON'&&n.textContent==='Send cancellation request');
+ const select=nodes.find(n=>n.tagName==='SELECT'),checkbox=nodes.find(n=>n.tagName==='INPUT'&&n.type==='checkbox'&&n.name!=='repeat-basket-selection'),button=nodes.find(n=>n.tagName==='BUTTON'&&n.textContent==='Send cancellation request');
  assert.ok(select&&checkbox&&button);assert.equal(button.disabled,true);assert.equal(calls.length,0);
  select.value='changed_mind';await select.emit('change');assert.equal(button.disabled,true);
  checkbox.checked=true;await checkbox.emit('change');assert.equal(button.disabled,false);
@@ -211,7 +211,7 @@ test('actual web order return form validates delivered quantity and receives exa
  const calls=[];
  const page=await mount('src/pages/orders.astro',{...orderDependencies(async()=>Response.json(detail)),createReturnIntake:options=>createReturnIntake({...options,getIdentity:async()=>({userId:id}),request:async p=>{calls.push(p);return p.command?receipt:returns(receipt);}})},'?orderId='+id);
  const content=page.elements.get('orders-content'),walk=node=>[node,...node.children.flatMap(walk)],nodes=walk(content);
- const quantity=nodes.find(n=>n.type==='number'),select=nodes.find(n=>n.tagName==='SELECT'),checkbox=nodes.find(n=>n.type==='checkbox'),button=nodes.find(n=>n.tagName==='BUTTON'&&n.textContent==='Send return request');
+ const quantity=nodes.find(n=>n.type==='number'),select=nodes.find(n=>n.tagName==='SELECT'),checkbox=nodes.find(n=>n.type==='checkbox'&&n.name!=='repeat-basket-selection'),button=nodes.find(n=>n.tagName==='BUTTON'&&n.textContent==='Send return request');
  assert.ok(quantity&&select&&checkbox&&button);assert.equal(button.disabled,true);
  quantity.value='3';await quantity.emit('input');select.value='damaged';await select.emit('change');checkbox.checked=true;await checkbox.emit('change');assert.equal(button.disabled,true);
  quantity.value='2';await quantity.emit('input');checkbox.checked=true;await checkbox.emit('change');assert.equal(button.disabled,false);
@@ -338,4 +338,33 @@ test('new order summary web download is explicit and rechecks the verified ident
  await button.emit('click');assert.equal(saved.length,1);assert.match(saved[0].text,/Not a tax invoice/);
  actor='10000000-0000-4000-8000-000000000002';await button.emit('click');assert.equal(saved.length,1);
  page.document.hidden=true;page.events.visibilitychange();await button.emit('click');assert.equal(saved.length,1);
+});
+
+test('actual web selective buy-again clears old review and adds only the newly selected previous quantities',async()=>{
+ const key=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const item=(n,title)=>({id:key(n),listing_id:key(n+10),business_id:id,product_variant_id:null,title_snapshot:title,quantity:n===21?2:1,unit_price_minor:1234,currency_code:'INR'});
+ const items=[item(21,'Historical food'),item(22,'Historical bedding')];
+ const detail={apiVersion:1,state:'available',order,items,fulfilments:[],truncated:false};
+ const original=[{id:key(99),variantId:null,title:'Keep in cart',pricePaise:10,quantity:1}],sent=[];
+ const dependencies={...orderDependencies(async()=>Response.json(detail)),createRepeatBasketReview:options=>createRepeatBasketReview({...options,getIdentity:async()=>({userId:id}),request:async input=>{
+  sent.push(input);const lines=input.map((x,i)=>({...x,title:'Current item '+i,category:'Food',sellerName:'Shop',variantLabel:null,unitAmountMinor:300,lineAmountMinor:300*x.quantity,currencyCode:'INR',stockAvailability:'available'}));
+  return {apiVersion:1,state:'quote_only',marketCode:'IN',currencyCode:'INR',checkoutEnabled:false,deliveryMinor:null,feesMinor:null,totalMinor:null,subtotalMinor:lines.reduce((n,row)=>n+row.lineAmountMinor,0),lines};
+ }})};
+ const page=await mount('src/pages/orders.astro',dependencies,'?orderId='+id,JSON.stringify(original));
+ const content=page.elements.get('orders-content'),walk=node=>[node,...node.children.flatMap(walk)],button=label=>walk(content).find(n=>n.tagName==='BUTTON'&&n.textContent===label),boxes=()=>walk(content).filter(n=>n.name==='repeat-basket-selection');
+ assert.equal(boxes().length,2);assert.ok(boxes().every(n=>n.checked));
+ await button('Review whole order').emit('click');await page.flush();
+ const stale=button('Add whole order to cart');assert.ok(stale);
+ await boxes()[0].emit('change');await page.flush();assert.equal(button('Add whole order to cart'),undefined);
+ await stale.emit('click');await page.flush();assert.deepEqual(JSON.parse(page.storage.getItem()),original);
+ await boxes()[1].emit('change');assert.equal(button('Review selected items').disabled,true);assert.match(content.textContent,/Select at least one item/);
+ await boxes()[1].emit('change');assert.equal(button('Review selected items').disabled,false);
+ await button('Review selected items').emit('click');await page.flush();
+ assert.deepEqual(sent[1],[{listingId:items[1].listing_id,variantId:null,quantity:1}]);
+ assert.doesNotMatch(JSON.stringify(sent),/Historical food|1234/);
+ await stale.emit('click');await page.flush();assert.deepEqual(JSON.parse(page.storage.getItem()),original);
+ await button('Add selected items to cart').emit('click');await page.flush();
+ const cart=JSON.parse(page.storage.getItem());assert.deepEqual(cart[0],original[0]);assert.equal(cart.length,2);assert.equal(cart[1].id,items[1].listing_id);
+ assert.equal(cart[1].quantity,1);assert.ok(boxes().every(n=>n.disabled));
+ page.document.hidden=true;page.events.visibilitychange();assert.equal(boxes().length,0);
 });

@@ -4,7 +4,7 @@ import {NativeReturnIntake} from './NativeReturnIntake';
 import {returnCopy} from '../../src/lib/buyer/return-intake.js';
 import {NativeCancellationIntake} from './NativeCancellationIntake';
 import {buildOrderSummaryExport,orderSummaryExportCopy,authorizeOrderSummaryExport} from '../../src/lib/buyer/order-summary-export.js';
-import {wholeOrderLines,repeatBasketCopy} from '../../src/lib/buyer/order-repeat-basket.js';
+import {wholeOrderLines,repeatBasketLabels,repeatBasketCopy} from '../../src/lib/buyer/order-repeat-basket.js';
 import type {CheckoutQuoteResponse} from '../../src/lib/commerce/checkout-quote.js';
 import {NativeRepeatBasket} from './NativeRepeatBasket';
 import {repeatTarget,repeatCopy,type RepeatTarget} from '../../src/lib/buyer/order-repeat.js';
@@ -60,7 +60,7 @@ export function NativeBuyerOrders({session,apiBaseUrl,testApiOrigin,language='en
    {summary&&owner&&<View><Text>{exportCopy.notInvoice}</Text><Text>{exportCopy.notice}</Text>{button(exportCopy.share,()=>void shareSummary())}{exportError===state.detail&&<Text accessibilityRole="alert">{exportCopy.unavailable}</Text>}</View>}
    {payment&&<View><Text accessibilityRole="header">{payment.title}</Text><Text>{payment.status}</Text><Text>{payment.note}</Text></View>}
    <Text>{copy.items}</Text>{state.detail.items.length?state.detail.items.map(item=>{const target=repeatTarget(state.detail!.order,item);return <View key={item.id}><Text>{item.title_snapshot} · {copy.qty}: {item.quantity} × {formatWorkspaceMoney(item.unit_price_minor,item.currency_code,language)} = {formatWorkspaceMoney(item.quantity*item.unit_price_minor,item.currency_code,language)}</Text>{onBuyAgain&&target&&button(repeatCopy(language).action,()=>{if(owner&&session.snapshot()?.userId===owner)onBuyAgain(target);})}{onReview&&state.detail?.fulfilments.some(f=>f.status==='delivered'&&f.contents?.items.some(line=>line.orderItemId===item.id))&&button('Check review eligibility',()=>onReview(item.id))}</View>;}):<Text>{copy.noItems}</Text>}
-   {onAddWholeOrder&&owner&&(repeatLines?<NativeRepeatBasket key={state.detail.order.id+':'+owner} lines={repeatLines} actorId={owner} session={session} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} language={language} onAdd={onAddWholeOrder}/>:state.detail.items.some(item=>repeatTarget(state.detail!.order,item))?<Text>{repeatBasketCopy(language).unavailable}</Text>:null)}
+   {onAddWholeOrder&&owner&&(repeatLines?<NativeRepeatBasket key={state.detail.order.id+':'+owner} lines={repeatLines} labels={repeatBasketLabels(state.detail,repeatLines)??undefined} actorId={owner} session={session} apiBaseUrl={apiBaseUrl} testApiOrigin={testApiOrigin} language={language} onAdd={onAddWholeOrder}/>:state.detail.items.some(item=>repeatTarget(state.detail!.order,item))?<Text>{repeatBasketCopy(language).unavailable}</Text>:null)}
    <Text>{copy.tracking}</Text>{state.detail.fulfilments.length?state.detail.fulfilments.map(item=>{const lines=buyerParcelLines(item,state.detail!.items),parcelTarget=parcelSupportTarget(state.detail!.order,item);return <View key={item.id} style={{gap:4}}><Text>{orderStatusLabel(item.status,language)}</Text>{item.shipped_at&&<Text>{copy.shipped}: {date(item.shipped_at)}</Text>}
     {item.delivered_at&&<Text>{copy.delivered}: {date(item.delivered_at)}</Text>}
     {item.carrier&&<Text>{copy.carrier}: {item.carrier}</Text>}{item.tracking_reference&&<Text>{copy.reference}: {item.tracking_reference}</Text>}

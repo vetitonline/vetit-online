@@ -128,3 +128,27 @@ seller-provided, not a live carrier lookup. No outbound delivery or payment
 action is enabled. Run `npm run test:buyer-orders` and the seller fulfilment
 regression suite; hosted Test RLS and physical-device acceptance are still
 required.
+
+## Selective Buy Again (1 January 2027)
+
+Complete eligible India order histories now show all grouped previous product
+and variant quantities selected by default on the order detail page and both
+native platforms. Customers can keep the full selection or uncheck items before
+requesting a new current-price quote. Existing individual Buy Again links and
+the incomplete-history/cart-limit fallback remain unchanged.
+
+Review requests send only the selected public product/variant identifiers and
+quantities, not order IDs, historical titles or prices. An empty selection
+cannot quote or add anything. Changing the selection invalidates the previous
+quote; confirmation is bound to the exact displayed quote and verified account.
+The local cart still merges all reviewed quantities or none, preserving
+unrelated items, with no stock reservation, order or payment creation.
+English and Hindi copy follow the existing single-language preference and
+English fallback; other translations are not claimed.
+
+Five new focused synthetic controller/browser/native-harness tests pass,
+including stale confirmation refusal and both iOS/Android component paths.
+Existing whole-order, return/cancellation and native order-detail regressions
+also passed. Actual hosted Test catalogue, browser layout, role/session and
+physical-device acceptance remain separate. No database, payment, provider,
+production deployment or release flag changes are performed.

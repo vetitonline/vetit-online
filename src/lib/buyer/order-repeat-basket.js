@@ -14,6 +14,20 @@ export function wholeOrderLines(detail){
  }
  return grouped.size<=50?[...grouped.values()]:null;
 }
+// Display historical titles only in the private review UI. The selected
+// quote request still contains public listing/option keys and quantities only.
+export function repeatBasketLabels(detail,lines){
+ if(!Array.isArray(lines)||!lines.length||!Array.isArray(detail?.items))return null;
+ const labels=new Map();
+ for(const item of detail.items){
+  const target=repeatTarget(detail.order,item);
+  if(!target||typeof item.title_snapshot!=='string'||!item.title_snapshot.trim())return null;
+  const key=selectionKey(target.listingId,target.variantId);
+  if(!labels.has(key))labels.set(key,item.title_snapshot);
+ }
+ const result=lines.map(line=>labels.get(selectionKey(line.listingId,line.variantId)));
+ return result.every(label=>typeof label==='string')?result:null;
+}
 export function validateWholeOrderQuote(lines,quote){
  if(!Array.isArray(lines)||!lines.length||lines.length>50||quote?.apiVersion!==1||quote.state!=='quote_only'||quote.checkoutEnabled!==false||quote.marketCode!=='IN'||quote.currencyCode!=='INR'||quote.deliveryMinor!==null||quote.feesMinor!==null||quote.totalMinor!==null||!Array.isArray(quote.lines)||quote.lines.length!==lines.length)throw Error('Invalid repeat quote');
  const expected=new Map(lines.map(l=>[selectionKey(l.listingId,l.variantId),l.quantity])),seen=new Set();let total=0;
@@ -67,18 +81,28 @@ export function addBrowserRepeatBasket(storage,quote,merger=mergeBrowserRepeatBa
 export const restoreBrowserSavedBasket=(storage,quote)=>addBrowserRepeatBasket(storage,quote,mergeBrowserSavedBasket);
 // Shared account-bound review. Only a second, explicit confirmation invokes a
 // synchronous local-cart merge. No payment, stock hold, or saved-cart write.
-export function createRepeatBasketReview({lines,actorId,getIdentity,request,commit,render,timeoutMs=12000,maxReviewMs=120000,clock=Date.now}){
+export function createRepeatBasketReview({lines,actorId,getIdentity,request,commit,render,timeoutMs=12000,maxReviewMs=120000,clock=Date.now,selectable=false}){
  let generation=0,disposed=false,active=null,quote=null,expires=0,busy=false,done=false;
- const publish=state=>{if(!disposed)render(state);};
- const clear=()=>{generation++;active?.abort();active=null;quote=null;expires=0;busy=false;done=false;publish({phase:'idle'});};
- async function operation(mode){
-  if(disposed||busy||done||!uuid(actorId)||mode==='confirm'&&(!quote||!repeatBasketAllowed(quote)))return;
-  const reviewed=quote;quote=null;
+ const sourceLines=lines.map(line=>({...line}));
+ const allIndices=()=>sourceLines.map((_,index)=>index);
+ let selectedIndices=allIndices();
+ const publish=state=>{if(!disposed)render(selectable?{...state,selectedIndices:[...selectedIndices]}:state);};
+ const reset=()=>{generation++;active?.abort();active=null;quote=null;expires=0;busy=false;done=false;publish({phase:'idle'});};
+ const clear=()=>{selectedIndices=allIndices();reset();};
+ const toggleSelection=index=>{
+  if(!selectable||disposed||busy||done||!Number.isInteger(index)||index<0||index>=sourceLines.length)return;
+  selectedIndices=selectedIndices.includes(index)?selectedIndices.filter(i=>i!==index):[...selectedIndices,index].sort((a,b)=>a-b);
+  // Changing a selection destroys any previous quote and confirmation.
+  reset();
+ };
+ async function operation(mode,displayedQuote){
+  if(disposed||busy||done||!selectedIndices.length||!uuid(actorId)||mode==='confirm'&&(!quote||!repeatBasketAllowed(quote)||(displayedQuote!==undefined&&displayedQuote!==quote)))return;
+  const reviewed=quote,selected=selectable?selectedIndices.map(index=>({...sourceLines[index]})):sourceLines.map(line=>({...line}));quote=null;
   if(mode==='confirm'&&clock()>=expires){publish({phase:'expired'});return;}
   busy=true;const version=++generation,controller=new AbortController();active=controller;
   const valid=()=>!disposed&&version===generation&&!controller.signal.aborted;
   const verify=async()=>{const auth=await getIdentity(controller.signal);if(!valid()||auth?.userId!==actorId)throw Error('Session changed');return auth;};
-  const work=async()=>{const auth=await verify();if(mode==='confirm')return reviewed;const response=await request(lines,{expectedUserId:actorId,accessToken:auth.accessToken,signal:controller.signal});await verify();return validateWholeOrderQuote(lines,response);};
+  const work=async()=>{const auth=await verify();if(mode==='confirm')return reviewed;const response=await request(selected.map(line=>({...line})),{expectedUserId:actorId,accessToken:auth.accessToken,signal:controller.signal});await verify();return validateWholeOrderQuote(selected,response);};
   publish({phase:mode==='confirm'?'confirming':'loading'});
   let timer;
   try{
@@ -92,8 +116,8 @@ export function createRepeatBasketReview({lines,actorId,getIdentity,request,comm
   }catch{if(!disposed&&generation===version)publish({phase:'error'});}
   finally{clearTimeout(timer);if(generation===version){active=null;busy=false;}}
  }
- return {review:()=>operation('review'),confirm:()=>operation('confirm'),clear,dispose(){disposed=true;clear();}};
+ return {review:()=>operation('review'),confirm:displayedQuote=>operation('confirm',displayedQuote),toggleSelection,clear,dispose(){disposed=true;clear();}};
 }
-const en={heading:'Buy entire order again',review:'Review whole order',intro:'Review every previous quantity at current prices. The items will be added to this device’s existing cart only after you confirm. No order or payment is created.',loading:'Checking current prices and stock…',confirm:'Add whole order to cart',confirming:'Checking sign-in…',added:'All reviewed items were added to your cart.',error:'The entire order could not be reviewed. Refresh or buy items individually; nothing was added.',expired:'Review expired. Check current prices again.',cart_conflict:'The whole order cannot fit in your current cart or cart storage is unavailable. Nothing was added. Review your cart.',insufficient:'One or more quantities are insufficient. Nothing will be added; use Buy again individually.',subtotal:'Current items subtotal',viewCart:'View cart',unavailable:'Use individual Buy again links if the previous order is incomplete or exceeds cart limits.'};
-const hi={heading:'पूरा ऑर्डर फिर खरीदें',review:'पूरा ऑर्डर देखें',intro:'वर्तमान कीमतों पर पिछली सभी मात्राएँ देखें। पुष्टि के बाद ही इस डिवाइस के मौजूदा कार्ट में वस्तुएँ जुड़ेंगी। कोई ऑर्डर या भुगतान नहीं होगा।',loading:'मौजूदा कीमत और स्टॉक जाँच रहे हैं…',confirm:'पूरा ऑर्डर कार्ट में जोड़ें',confirming:'साइन इन जाँच रहे हैं…',added:'सभी जाँची गई वस्तुएँ कार्ट में जुड़ गईं।',error:'पूरे ऑर्डर की जाँच नहीं हुई। फिर जाँचें या अलग-अलग खरीदें; कुछ नहीं जोड़ा गया।',expired:'समीक्षा समाप्त हुई। कीमतें फिर जाँचें।',cart_conflict:'पूरा ऑर्डर मौजूदा कार्ट में नहीं जुड़ सकता। कुछ नहीं जोड़ा गया। कार्ट देखें।',insufficient:'कुछ मात्राओं का पर्याप्त स्टॉक नहीं है। कुछ नहीं जोड़ा जाएगा; अलग-अलग खरीदें।',subtotal:'वस्तुओं का वर्तमान मूल्य',viewCart:'कार्ट देखें',unavailable:'अधूरे ऑर्डर या कार्ट सीमा से अधिक होने पर अलग-अलग फिर खरीदें।'};
+const en={selectionHeading:'Buy previous items again',selectionIntro:'Keep all items selected to buy the whole order again, or uncheck anything you do not need. Review the current prices before adding the selected quantities to your cart. No order or payment is created.',reviewSelected:'Review selected items',confirmSelected:'Add selected items to cart',noneSelected:'Select at least one item.',selectionError:'The selected items could not be reviewed. Try again or buy items individually; nothing was added.',selectionInsufficient:'One or more selected quantities are insufficient. Uncheck unavailable items and review again. Nothing has been added.',selectionConflict:'The selected items cannot fit in your current cart or cart storage is unavailable. Nothing was added. Review your cart.',previousQuantity:'Previous quantity',heading:'Buy entire order again',review:'Review whole order',intro:'Review every previous quantity at current prices. The items will be added to this device’s existing cart only after you confirm. No order or payment is created.',loading:'Checking current prices and stock…',confirm:'Add whole order to cart',confirming:'Checking sign-in…',added:'All reviewed items were added to your cart.',error:'The entire order could not be reviewed. Refresh or buy items individually; nothing was added.',expired:'Review expired. Check current prices again.',cart_conflict:'The whole order cannot fit in your current cart or cart storage is unavailable. Nothing was added. Review your cart.',insufficient:'One or more quantities are insufficient. Nothing will be added; use Buy again individually.',subtotal:'Current items subtotal',viewCart:'View cart',unavailable:'Use individual Buy again links if the previous order is incomplete or exceeds cart limits.'};
+const hi={selectionHeading:'पिछली वस्तुएँ फिर खरीदें',selectionIntro:'पूरा ऑर्डर फिर खरीदने के लिए सभी वस्तुएँ चुनी रहने दें, या जिनकी ज़रूरत नहीं है उन्हें हटा दें। चुनी हुई मात्राएँ कार्ट में जोड़ने से पहले वर्तमान कीमतें देखें। कोई ऑर्डर या भुगतान नहीं होगा।',reviewSelected:'चुनी हुई वस्तुएँ देखें',confirmSelected:'चुनी हुई वस्तुएँ कार्ट में जोड़ें',noneSelected:'कम से कम एक वस्तु चुनें।',selectionError:'चुनी हुई वस्तुओं की जाँच नहीं हुई। फिर जाँचें या अलग-अलग खरीदें; कुछ नहीं जोड़ा गया।',selectionInsufficient:'कुछ चुनी हुई मात्राओं का पर्याप्त स्टॉक नहीं है। अनुपलब्ध वस्तुएँ हटाकर फिर जाँचें। कुछ नहीं जोड़ा गया है।',selectionConflict:'चुनी हुई वस्तुएँ मौजूदा कार्ट में नहीं जुड़ सकतीं। कुछ नहीं जोड़ा गया। कार्ट देखें।',previousQuantity:'पिछली मात्रा',heading:'पूरा ऑर्डर फिर खरीदें',review:'पूरा ऑर्डर देखें',intro:'वर्तमान कीमतों पर पिछली सभी मात्राएँ देखें। पुष्टि के बाद ही इस डिवाइस के मौजूदा कार्ट में वस्तुएँ जुड़ेंगी। कोई ऑर्डर या भुगतान नहीं होगा।',loading:'मौजूदा कीमत और स्टॉक जाँच रहे हैं…',confirm:'पूरा ऑर्डर कार्ट में जोड़ें',confirming:'साइन इन जाँच रहे हैं…',added:'सभी जाँची गई वस्तुएँ कार्ट में जुड़ गईं।',error:'पूरे ऑर्डर की जाँच नहीं हुई। फिर जाँचें या अलग-अलग खरीदें; कुछ नहीं जोड़ा गया।',expired:'समीक्षा समाप्त हुई। कीमतें फिर जाँचें।',cart_conflict:'पूरा ऑर्डर मौजूदा कार्ट में नहीं जुड़ सकता। कुछ नहीं जोड़ा गया। कार्ट देखें।',insufficient:'कुछ मात्राओं का पर्याप्त स्टॉक नहीं है। कुछ नहीं जोड़ा जाएगा; अलग-अलग खरीदें।',subtotal:'वस्तुओं का वर्तमान मूल्य',viewCart:'कार्ट देखें',unavailable:'अधूरे ऑर्डर या कार्ट सीमा से अधिक होने पर अलग-अलग फिर खरीदें।'};
 export const repeatBasketCopy=language=>language==='hi'?hi:en;

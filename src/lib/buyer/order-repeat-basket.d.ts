@@ -1,8 +1,9 @@
 import type {OrderDetail} from './orders-client.js';
 import type {CheckoutQuoteResponse,QuoteRequestLine} from '../commerce/checkout-quote.js';
 import type {PreviewCartLine} from '../marketplace/preview-cart.js';
-export type RepeatBasketState={phase:'idle'|'loading'|'confirming'|'added'|'error'|'expired'|'cart_conflict'}|{phase:'ready';quote:CheckoutQuoteResponse};
+export type RepeatBasketState=({phase:'idle'|'loading'|'confirming'|'added'|'error'|'expired'|'cart_conflict'}|{phase:'ready';quote:CheckoutQuoteResponse})&{selectedIndices?:number[]};
 export function wholeOrderLines(detail:OrderDetail):QuoteRequestLine[]|null;
+export function repeatBasketLabels(detail:OrderDetail,lines:QuoteRequestLine[]):string[]|null;
 export function validateWholeOrderQuote(lines:QuoteRequestLine[],quote:CheckoutQuoteResponse):CheckoutQuoteResponse;
 export function repeatBasketAllowed(quote:CheckoutQuoteResponse):boolean;
 export function mergeNativeRepeatBasket(current:PreviewCartLine[],quote:CheckoutQuoteResponse):PreviewCartLine[]|null;
@@ -11,5 +12,5 @@ export function mergeNativeSavedBasket(current:PreviewCartLine[],quote:CheckoutQ
 export function mergeBrowserSavedBasket(current:unknown[],quote:CheckoutQuoteResponse):unknown[]|null;
 export function restoreBrowserSavedBasket(storage:Pick<Storage,'getItem'|'setItem'>,quote:CheckoutQuoteResponse):boolean;
 export function addBrowserRepeatBasket(storage:Pick<Storage,'getItem'|'setItem'>,quote:CheckoutQuoteResponse):boolean;
-export function createRepeatBasketReview(input:{lines:QuoteRequestLine[];actorId:string;getIdentity:(signal?:AbortSignal)=>Promise<{userId:string;accessToken?:string}>;request:(lines:QuoteRequestLine[],options:{expectedUserId:string;accessToken?:string;signal:AbortSignal})=>Promise<CheckoutQuoteResponse>;commit:(quote:CheckoutQuoteResponse)=>boolean;render:(state:RepeatBasketState)=>void;timeoutMs?:number;maxReviewMs?:number;clock?:()=>number}):{review:()=>Promise<void>;confirm:()=>Promise<void>;clear:()=>void;dispose:()=>void};
-export function repeatBasketCopy(language:string):Record<'heading'|'review'|'intro'|'loading'|'confirm'|'confirming'|'added'|'error'|'expired'|'cart_conflict'|'insufficient'|'subtotal'|'viewCart'|'unavailable',string>;
+export function createRepeatBasketReview(input:{lines:QuoteRequestLine[];actorId:string;getIdentity:(signal?:AbortSignal)=>Promise<{userId:string;accessToken?:string}>;request:(lines:QuoteRequestLine[],options:{expectedUserId:string;accessToken?:string;signal:AbortSignal})=>Promise<CheckoutQuoteResponse>;commit:(quote:CheckoutQuoteResponse)=>boolean;render:(state:RepeatBasketState)=>void;timeoutMs?:number;maxReviewMs?:number;clock?:()=>number;selectable?:boolean}):{review:()=>Promise<void>;confirm:(displayedQuote?:CheckoutQuoteResponse)=>Promise<void>;toggleSelection:(index:number)=>void;clear:()=>void;dispose:()=>void};
+export function repeatBasketCopy(language:string):Record<'selectionHeading'|'selectionIntro'|'reviewSelected'|'confirmSelected'|'noneSelected'|'previousQuantity'|'selectionError'|'selectionConflict'|'selectionInsufficient'|'heading'|'review'|'intro'|'loading'|'confirm'|'confirming'|'added'|'error'|'expired'|'cart_conflict'|'insufficient'|'subtotal'|'viewCart'|'unavailable',string>;

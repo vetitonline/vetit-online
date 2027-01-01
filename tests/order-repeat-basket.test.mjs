@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {wholeOrderLines,validateWholeOrderQuote,mergeBrowserRepeatBasket,mergeNativeRepeatBasket,addBrowserRepeatBasket,createRepeatBasketReview} from '../src/lib/buyer/order-repeat-basket.js';
+import {wholeOrderLines,repeatBasketLabels,validateWholeOrderQuote,mergeBrowserRepeatBasket,mergeNativeRepeatBasket,addBrowserRepeatBasket,createRepeatBasketReview} from '../src/lib/buyer/order-repeat-basket.js';
 import {mountNativeComponent,drainNativeTasks} from './native-component-harness.mjs';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),buyer=id(1),other=id(2),a=id(3),b=id(4),v=id(5);
 const order={id:id(6),market_code:'IN',currency_code:'INR',order_status:'fulfilled'};
@@ -47,4 +47,45 @@ for(const OS of ['ios','android'])test('native complete-order component explicit
  assert.equal(ui.button('Add whole order to cart'),undefined);ui.button('Review whole order').props.onPress();await drainNativeTasks();ui.render();assert.equal(checks,1);assert.equal(adds,0);assert.match(ui.text(),/Current product 0/);
  ui.button('Add whole order to cart').props.onPress();await drainNativeTasks();ui.render();assert.equal(adds,1);assert.match(ui.text(),/All reviewed items were added/);assert.equal(ui.button('Add whole order to cart'),undefined);
  owner=other;for(const listener of listeners)listener({userId:other});ui.render();assert.doesNotMatch(ui.text(),/All reviewed items were added/);ui.unmount();
+});
+
+test('private titles stay out of selected quote requests; changed or empty selection cannot confirm stale quotes',async()=>{
+ const sent=[],committed=[],states=[];
+ const host=createRepeatBasketReview({lines,actorId:buyer,selectable:true,getIdentity:async()=>({userId:buyer}),
+  request:async input=>{sent.push(input);return quote(input);},commit:q=>{committed.push(q);return true;},render:s=>states.push(s)});
+ assert.deepEqual(repeatBasketLabels(detail,lines),['old product','old product']);
+ await host.review();assert.deepEqual(sent[0],lines);assert.equal(states.at(-1).phase,'ready');const oldQuote=states.at(-1).quote;
+ host.toggleSelection(0);assert.deepEqual(states.at(-1),{phase:'idle',selectedIndices:[1]});
+ await host.confirm();assert.equal(committed.length,0);
+ host.toggleSelection(1);await host.review();assert.equal(sent.length,1);assert.deepEqual(states.at(-1).selectedIndices,[]);
+ host.toggleSelection(1);await host.review();assert.deepEqual(sent[1],[lines[1]]);assert.doesNotMatch(JSON.stringify(sent),/old product|unit_price_minor/);
+ assert.equal(states.at(-1).quote.lines.length,1);
+ await host.confirm(oldQuote);assert.equal(committed.length,0);await host.confirm(states.at(-1).quote);await host.confirm();assert.equal(committed.length,1);assert.equal(committed[0].lines[0].listingId,b);
+ host.clear();assert.deepEqual(states.at(-1),{phase:'idle',selectedIndices:[0,1]});host.dispose();
+});
+test('selected quote refuses unexpected items and sign-in change; selected existing cart rows stay atomic',async()=>{
+ const sent=[],existing=[{id:a,variantId:v,quantity:4,title:'Unrelated existing row'}];
+ let owner=buyer,result,attempts=0;
+ const host=createRepeatBasketReview({lines,actorId:buyer,selectable:true,getIdentity:async()=>({userId:owner}),
+  request:async selected=>{sent.push(selected);return ++attempts===1?quote():quote(selected);},
+  commit:q=>{result=mergeBrowserRepeatBasket(existing,q);return !!result;},render:()=>{}});
+ host.toggleSelection(0);await host.review();await host.confirm();assert.equal(result,undefined);
+ await host.review();owner=other;await host.confirm();assert.equal(result,undefined);
+ owner=buyer;await host.review();await host.confirm();
+ assert.deepEqual(result[0],existing[0]);assert.equal(result[1].id,b);assert.equal(result[1].quantity,3);
+ assert.ok(sent.every(x=>x.length===1&&x[0].listingId===b));host.dispose();
+});
+for(const OS of ['ios','android'])test('native checks selected previous items and re-quotes after selection changes '+OS,async()=>{
+ const listeners=new Set(),session={snapshot:()=>({userId:buyer}),subscribe:f=>{listeners.add(f);return()=>listeners.delete(f);},getSession:async()=>({userId:buyer,accessToken:'token'})};
+ const calls=[],added=[];const props={lines,labels:['Historical food','Historical bedding'],actorId:buyer,session,apiBaseUrl:'http://localhost:4321',testApiOrigin:'http://localhost:4321',onAdd:q=>{added.push(q);return true;}};
+ const ui=mountNativeComponent('NativeRepeatBasket.tsx','NativeRepeatBasket',props,{'../../src/lib/commerce/quote-client.js':{requestCheckoutQuote:async input=>{calls.push(input);return quote(input);}}},{Platform:{OS}});
+ const boxes=()=>ui.nodes().filter(n=>n.props.accessibilityRole==='checkbox');
+ assert.equal(boxes().length,2);assert.ok(boxes().every(x=>x.props.accessibilityState.checked));
+ ui.button('Review whole order').props.onPress();await drainNativeTasks();ui.render();
+ assert.ok(ui.button('Add whole order to cart'));boxes()[0].props.onPress();ui.render();
+ assert.equal(ui.button('Add whole order to cart'),undefined);assert.equal(ui.button('Add selected items to cart'),undefined);
+ boxes()[1].props.onPress();ui.render();assert.equal(ui.button('Review selected items').props.disabled,true);
+ boxes()[1].props.onPress();ui.render();ui.button('Review selected items').props.onPress();await drainNativeTasks();ui.render();
+ assert.deepEqual(calls,[lines,[lines[1]]]);ui.button('Add selected items to cart').props.onPress();await drainNativeTasks();ui.render();
+ assert.equal(added.length,1);assert.equal(added[0].lines[0].listingId,b);ui.unmount();
 });
