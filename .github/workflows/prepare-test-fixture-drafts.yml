@@ -7,6 +7,11 @@ on:
       - '.github/workflows/prepare-test-fixture-drafts.yml'
       - 'scripts/prepare-test-fixture-drafts.mjs'
       - 'scripts/provider-pilot-readiness.mjs'
+      - 'scripts/provider-pilot-release-review.mjs'
+      - 'scripts/onboarding-atomic-plan.mjs'
+      - 'scripts/test-workflow-checkpoint.mjs'
+      - 'scripts/draft-test-release-executor.mjs'
+      - 'tests/provider-pilot-release-review.test.mjs'
       - 'tests/provider-pilot-readiness.test.mjs'
       - 'tests/provider-scoped-compatibility*'
       - 'tests/provider-photo-storage-compatibility*'
@@ -68,7 +73,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Draft preparation regression against offline snapshots
-        run: node --test tests/prepare-test-fixture-drafts.test.mjs tests/provider-pilot-readiness.test.mjs tests/provider-scoped-compatibility.test.mjs tests/provider-photo-storage-compatibility.test.mjs tests/provider-availability-compatibility.test.mjs tests/provider-disposable-atomic.test.mjs
+        run: node --test tests/prepare-test-fixture-drafts.test.mjs tests/provider-pilot-readiness.test.mjs tests/provider-pilot-release-review.test.mjs tests/provider-scoped-compatibility.test.mjs tests/provider-photo-storage-compatibility.test.mjs tests/provider-availability-compatibility.test.mjs tests/provider-disposable-atomic.test.mjs
 
       - name: Isolated scoped provider authorization rehearsal
         shell: bash
