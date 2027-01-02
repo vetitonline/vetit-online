@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import * as validation from '../src/lib/seller/validation.js';
 import * as permissions from '../src/lib/seller/permissions.js';
+import * as verificationCopy from '../src/lib/seller/verification-copy.js';
 import * as onboarding from '../src/lib/seller/onboarding.server.js';
 import * as security from '../src/lib/api/request-security.js';
 import * as legalPreview from '../src/lib/legal/policy-preview.js';
@@ -23,7 +24,7 @@ function fixture(options={}) {
    limit:async()=>({data:options.memberships??[{profile_id:userId,business_id:businessId,member_role:'owner',membership_status:'active'}],count:options.count??1,error:options.membershipError}),
    maybeSingle:async()=>table==='business_memberships'
     ?{data:{profile_id:userId,business_id:businessId,member_role:'owner',membership_status:'active',...options.membership},error:options.membershipError}
-    :{data:options.missingBusiness?null:{id:businessId,display_name:'पशु Farm',business_type:'farm',verification_status:'pending',country_code:'IN',is_active:true,archived_at:null,...options.business},error:options.businessError},
+    :{data:options.missingBusiness?null:{id:businessId,display_name:'पशु Farm',business_type:'farm',verification_status:'pending',country_code:'IN',is_active:true,archived_at:null,public_email:null,public_phone:null,...options.business},error:options.businessError},
    single:async()=>{assert.equal(updating,true);return{data:options.zeroRows?null:{id:options.updatedId??businessId},error:options.updateError};},
   };return query;
  },rpc:async(name,args)=>{writes.push({name,args});if(options.rpcThrows)throw Error('private diagnostic');return{data:options.createdId===null?null:{apiVersion:2,businessId:options.createdId??businessId,outcome:options.outcome??'created'},error:options.rpcError};}};
@@ -111,12 +112,12 @@ const frontmatter=page.split('---')[1];
 const imports=frontmatter.match(/^import .*;$/gm).join('\n');
 const body=frontmatter.replace(/^import .*;$/gm,'').replaceAll('import.meta.env','environment');
 const pageCode=ts.transpileModule(imports+
- '\nexport async function run(Astro:any,environment:any){'+body+'\nreturn {actorId,status,legalPreview,language};}',{
+ '\nexport async function run(Astro:any,environment:any){'+body+'\nreturn {actorId,status,legalPreview,language,contactCopy};}',{
  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
 }).outputText;
 async function renderOnboardingState(options={}){
  const f=fixture(options),exports={},headers=new Headers(),response={headers,status:200};
- const modules={'../../lib/supabase/api-auth':f.modules['../../../lib/supabase/api-auth'],'../../lib/seller/onboarding.server.js':onboarding,'../../../styles.css':{},'../../components/SiteHeader.astro':{},'../../lib/legal/policy-preview.js':legalPreview,'../../lib/i18n/web-language.js':webLanguage};
+ const modules={'../../lib/supabase/api-auth':f.modules['../../../lib/supabase/api-auth'],'../../lib/seller/onboarding.server.js':onboarding,'../../../styles.css':{},'../../components/SiteHeader.astro':{},'../../lib/legal/policy-preview.js':legalPreview,'../../lib/i18n/web-language.js':webLanguage,'../../lib/seller/verification-copy.js':verificationCopy};
  new Function('require','exports',pageCode)(name=>{assert.ok(name in modules,name);return modules[name];},exports);
  return {state:await exports.run({request:new Request('http://localhost:4321/seller/onboarding',{headers:options.cookie?{cookie:options.cookie}:{}}),cookies:{},response,redirect:(url,status)=>({url,status})},options.environment??{}),response};
 }
@@ -127,6 +128,19 @@ test('onboarding page uses the shared actor-scoped status and does not offer cre
  assert.match(page,/status\.state === 'review_required'/);
  assert.match(page,/status\.state === 'existing'/);
  assert.match(page,/name="expected_user" value=\{actorId\}/);
+});
+test('seller web onboarding reports the existing contact gate without requiring contact to create a draft',async()=>{
+ const missing=await renderOnboardingState();
+ assert.equal(missing.state.status.business.verificationContactPresent,false);
+ const present=await renderOnboardingState({business:{public_email:'seller@example.invalid'}});
+ assert.equal(present.state.status.business.verificationContactPresent,true);
+ assert.doesNotMatch(JSON.stringify(present.state.status),/seller@example/);
+ assert.match(page,/verificationContactPresent===false/);
+ assert.match(page,/contactCopy\.missing/);
+ assert.match(page,/contactCopy\.guidance/);
+ const hindi=await renderOnboardingState({cookie:'vetit-interface-language-v1=hi'});
+ assert.match(hindi.state.contactCopy.guidance,/सत्यापन/);
+ assert.doesNotMatch(hindi.state.contactCopy.guidance,/Before verification/);
 });
 test('onboarding page fails closed for auth or status outages and redirects signed-out users',async()=>{
  for(const options of [{authState:'unavailable'},{membershipError:{}}]){

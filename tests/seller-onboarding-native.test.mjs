@@ -17,10 +17,10 @@ const actor=id(1),other=id(2),business=id(3),origin='https://test.example.invali
 const fields={display_name:'  Synthetic Farm  ',legal_name:'Synthetic Legal Name',business_type:'farm',public_email:'SALES@example.invalid',public_phone:'+91 98765 43210',website_url:'https://example.invalid'};
 const safeFields={...fields,display_name:'Synthetic Farm',public_email:'sales@example.invalid'};
 const ready={state:'can_create',business:null};
-const existing={state:'existing',business:{id:business,displayName:'Synthetic Farm',businessType:'farm',verificationStatus:'pending'}};
+const existing={state:'existing',business:{id:business,displayName:'Synthetic Farm',businessType:'farm',verificationStatus:'pending',verificationContactPresent:true}};
 const receipt={...existing,outcome:'created'};
 const member={profile_id:actor,business_id:business,member_role:'owner',membership_status:'active'};
-const businessRow={id:business,display_name:'Synthetic Farm',business_type:'farm',verification_status:'pending',country_code:'IN',is_active:true,archived_at:null,legal_name:'DO_NOT_RETURN',public_phone:'DO_NOT_RETURN'};
+const businessRow={id:business,display_name:'Synthetic Farm',business_type:'farm',verification_status:'pending',country_code:'IN',is_active:true,archived_at:null,legal_name:'DO_NOT_RETURN',public_email:'sales@example.invalid',public_phone:null};
 function database({members=[],row=businessRow,rpcError=null,receiptOverride=null,afterCreate=true,countOverride}={}){
  let ownership=[...members];const log=[];
  const client={from(table){
@@ -55,6 +55,22 @@ test('ownership state is actor-bound and restricted or multiple owners cannot cr
  await assert.rejects(server.loadSellerOnboarding(database({members:[{...member,profile_id:other}]}).client,actor));
  await assert.rejects(server.loadSellerOnboarding(database({countOverride:1}).client,actor));
 });
+test('owner-scoped contact presence is a boolean only; email or phone satisfies presence, not verification',async()=>{
+ for(const [email,phone,expected] of [[null,null,false],['   ','',false],['seller@example.invalid',null,true],[null,'+91 1234567890',true]]){
+  const f=database({members:[member],row:{...businessRow,public_email:email,public_phone:phone}});
+  const result=await server.loadSellerOnboarding(f.client,actor);
+  assert.equal(result.business.verificationContactPresent,expected);
+  assert.equal(result.business.verificationStatus,'pending');
+  assert.doesNotMatch(JSON.stringify(result),/example\\.invalid|1234567890|public_email|public_phone/);
+  assert.ok(f.log.some(r=>r[0]==='businesses'&&r[1]==='select'&&r[2].includes('public_email,public_phone')));
+ }
+ const old={...existing,business:{...existing.business}};
+ delete old.business.verificationContactPresent;
+ assert.deepEqual(schema.projectSellerOnboardingStatus(old),old,'older API must not fabricate missing contact');
+ assert.throws(()=>schema.projectSellerOnboardingStatus({...existing,business:{...existing.business,verificationContactPresent:'false'}}));
+ assert.equal(schema.sellerVerificationContactPresent({website_url:'https://example.invalid'}),false);
+ assert.equal(schema.sellerVerificationContactPresent({public_phone:'   '}),false);
+});
 test('new and reused receipts require v2 transaction plus verified owner readback; no fallback or private fields',async()=>{
  const f=database();
  assert.deepEqual(await server.createSellerOnboarding(f.client,actor,fields),receipt);
@@ -62,7 +78,7 @@ test('new and reused receipts require v2 transaction plus verified owner readbac
  assert.equal(again.outcome,'reused');assert.equal(again.business.id,business);
  assert.deepEqual(f.log.filter(x=>x[0]==='rpc').map(x=>x[1]),['onboard_seller_business_v2','onboard_seller_business_v2']);
  assert.deepEqual(f.log.find(x=>x[0]==='rpc')[2],{p_display_name:safeFields.display_name,p_legal_name:safeFields.legal_name,p_business_type:'farm',p_public_email:safeFields.public_email,p_public_phone:safeFields.public_phone,p_website_url:safeFields.website_url});
- assert.doesNotMatch(JSON.stringify(again),/DO_NOT_RETURN|legal_name|public_phone/);
+ assert.doesNotMatch(JSON.stringify(again),/DO_NOT_RETURN|legal_name|public_phone|sales@example/);
  for(const options of [{afterCreate:false},{receiptOverride:{apiVersion:2,businessId:id(9),outcome:'created'}},{receiptOverride:{apiVersion:1,businessId:business,outcome:'created'}},{rpcError:{code:'PGRST202'}},{rpcError:{code:'42501'}},{rpcError:{code:'21000'}}]){
   const broken=database(options);await assert.rejects(server.createSellerOnboarding(broken.client,actor,fields));
   assert.equal(broken.log.filter(x=>x[0]==='rpc').length,1);
@@ -157,7 +173,7 @@ for(const platform of ['ios','android'])test('actual native onboarding component
    '../../src/lib/seller/onboarding.js':schema,'../../src/lib/seller/verification-copy.js':verificationCopy},{Platform:{OS:platform}});
  try{
   await drainNativeTasks();ui.render();ui.input('Business display name','Synthetic Farm');ui.button('Farm or livestock business').props.onPress();ui.render();
-  ui.button('Review seller profile').props.onPress();ui.render();assert.match(ui.text(),/Check your details/);assert.equal(writes,0);
+  ui.button('Review seller profile').props.onPress();ui.render();assert.match(ui.text(),/Check your details/);assert.match(ui.text(),/A public business email or phone is required before verification/);assert.equal(writes,0);
   ui.button('Confirm and create profile').props.onPress();await drainNativeTasks();ui.render();
   assert.equal(writes,1);assert.equal(confirmed,1);assert.match(ui.text(),/Pending verification/);assert.deepEqual(ui.openedLinks,[]);
   ui.appState('background');assert.doesNotMatch(ui.text(),/Synthetic Farm/);
@@ -194,4 +210,29 @@ for(const platform of ['ios','android'])test('actual '+platform+' profile expose
   assert.equal(ui.button('View business verification'),undefined);
   assert.deepEqual(ui.openedLinks,[]);
  }finally{ui.unmount();}
+});
+
+for(const platform of ['ios','android'])test('missing verification contact has an explicit actor-bound correction path on '+platform,async()=>{
+ const s=session(),opened=[];
+ let response={...existing,business:{...existing.business,verificationContactPresent:false}};
+ const ui=mountNativeComponent('NativeSellerOnboarding.tsx','NativeSellerOnboarding',{
+  session:s,apiBaseUrl:origin,testApiOrigin:origin,language:'en',onEditContact:id=>opened.push(id)
+ },{'./seller-onboarding.js':{createNativeSellerOnboarding:opts=>createNativeSellerOnboarding({...opts,request:async()=>response})},'../../src/lib/seller/onboarding.js':schema,'../../src/lib/seller/verification-copy.js':verificationCopy},{Platform:{OS:platform}});
+ try{
+  await drainNativeTasks();ui.render();
+  assert.match(ui.text(),/A public business email or phone is required before verification/);
+  assert.deepEqual(opened,[]);
+  const edit=ui.button('Edit contact details on website');assert.ok(edit);edit.props.onPress();assert.deepEqual(opened,[business]);
+  response=existing;ui.button('Refresh seller profile').props.onPress();await drainNativeTasks();ui.render();
+  assert.equal(ui.button('Edit contact details on website'),undefined);
+  assert.doesNotMatch(ui.text(),/A public business email or phone is required/);
+  s.change(other);edit.props.onPress();assert.deepEqual(opened,[business],'old button must not target switched account');ui.render();
+  assert.doesNotMatch(ui.text(),/Synthetic Farm/);
+ }finally{ui.unmount();}
+});
+test('contact guidance is available in one selected language and native handoff is same-origin only',()=>{
+ assert.match(verificationCopy.sellerVerificationContactCopy('hi').guidance,/सत्यापन/);
+ assert.doesNotMatch(verificationCopy.sellerVerificationContactCopy('hi').guidance,/Before verification/);
+ const account=readFileSync(new URL('../mobile/src/NativeAccount.tsx',import.meta.url),'utf8');
+ assert.match(account,/onEditContact=\{webOrigin===apiOrigin\?businessId=>openWeb\('\/seller#business-'\+businessId\):undefined\}/);
 });

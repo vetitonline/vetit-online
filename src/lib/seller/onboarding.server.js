@@ -1,5 +1,5 @@
 import {isSellerUuid} from './validation.js';
-import {normalizeSellerOnboardingDetails,projectSellerOnboardingStatus,projectSellerOnboardingReceipt,SellerOnboardingError} from './onboarding.js';
+import {normalizeSellerOnboardingDetails,projectSellerOnboardingStatus,projectSellerOnboardingReceipt,sellerVerificationContactPresent,SellerOnboardingError} from './onboarding.js';
 const fail=status=>{throw new SellerOnboardingError(status);};
 const review=()=>({state:'review_required',business:null});
 /** The verified session is the only owner reference. Do not filter out suspended
@@ -16,11 +16,13 @@ export async function loadSellerOnboarding(client,userId){
  if(count!==1||memberships[0].membership_status!=='active')return review();
  const id=memberships[0].business_id.toLowerCase();
  const {data:business,error:businessError}=await client.from('businesses')
-  .select('id,display_name,business_type,verification_status,is_active,archived_at,country_code').eq('id',id).maybeSingle();
+  .select('id,display_name,business_type,verification_status,is_active,archived_at,country_code,public_email,public_phone').eq('id',id).maybeSingle();
  if(businessError)fail(503);
  if(!business||business.id!==id||business.is_active!==true||business.archived_at!==null||business.country_code!=='IN'||
     !['pending','verified','rejected'].includes(business.verification_status))return review();
- return projectSellerOnboardingStatus({state:'existing',business:{id,displayName:business.display_name,businessType:business.business_type,verificationStatus:business.verification_status}});
+ // Only the owner-scoped boolean crosses the API boundary, never the contact values.
+ if([business.public_email,business.public_phone].some(v=>v!==null&&typeof v!=='string'))fail(503);
+ return projectSellerOnboardingStatus({state:'existing',business:{id,displayName:business.display_name,businessType:business.business_type,verificationStatus:business.verification_status,verificationContactPresent:sellerVerificationContactPresent(business)}});
 }
 /** Uses only the existing v2 transaction. No legacy RPC fallback: an absent
  * migration must fail closed rather than risk duplicate business creation. */

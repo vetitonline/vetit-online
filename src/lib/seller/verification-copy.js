@@ -14,3 +14,23 @@ export function sellerVerificationLabel(status,language='en'){
  const labels=sellerVerificationCopy(language);
  return typeof status==='string'&&Object.hasOwn(labels,status)?labels[status]:labels.unknown;
 }
+
+const contactCopy={
+ en:{
+  guidance:'You can create a profile without contact details. Before verification, add at least one authorised public business email or phone. A website alone is not enough. Do not enter private identity documents here.',
+  missing:'A public business email or phone is required before verification. Add one to your existing business profile; do not create another profile.',
+  edit:'Edit business contact details',
+  editWebsite:'Edit contact details on website',
+  websiteHelp:'Use the matching Vetit seller website and sign in with the same account if asked. Refresh your app profile after saving.',
+ },
+ hi:{
+  guidance:'संपर्क विवरण के बिना प्रोफ़ाइल बना सकते हैं। सत्यापन से पहले कम से कम एक अधिकृत सार्वजनिक व्यवसाय ईमेल या फ़ोन जोड़ें। केवल वेबसाइट पर्याप्त नहीं है। निजी पहचान दस्तावेज़ यहाँ न दें।',
+  missing:'सत्यापन से पहले सार्वजनिक व्यवसाय ईमेल या फ़ोन आवश्यक है। अपने मौजूदा व्यवसाय की प्रोफ़ाइल में जोड़ें; नई प्रोफ़ाइल न बनाएँ।',
+  edit:'व्यवसाय संपर्क विवरण संपादित करें',
+  editWebsite:'वेबसाइट पर संपर्क विवरण संपादित करें',
+  websiteHelp:'उसी वेटिट विक्रेता वेबसाइट का उपयोग करें और आवश्यकता होने पर उसी खाते से साइन इन करें। सहेजने के बाद ऐप में प्रोफ़ाइल रीफ़्रेश करें।',
+ },
+};
+export function sellerVerificationContactCopy(language='en'){
+ return {...contactCopy[language==='hi'?'hi':'en']};
+}

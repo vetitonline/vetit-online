@@ -7,9 +7,10 @@ import {webInterfaceLocale} from '../../lib/i18n/web-language.js';
 import { authenticateApiRequest } from '../../lib/supabase/api-auth';
 import { loadSellerOnboarding } from '../../lib/seller/onboarding.server.js';
 import type { SellerOnboardingStatus } from '../../lib/seller/onboarding.js';
-import {sellerVerificationLabel} from '../../lib/seller/verification-copy.js';
+import {sellerVerificationLabel,sellerVerificationContactCopy} from '../../lib/seller/verification-copy.js';
 const language=webInterfaceLocale(Astro.request.headers.get('cookie'),true).contentLanguage;
 const t=(en:string,hi:string)=>language==='hi'?hi:en;
+const contactCopy=sellerVerificationContactCopy(language);
 
 let actorId: string | null = null;
 let status: SellerOnboardingStatus | null = null;
@@ -33,6 +34,7 @@ try {
   </section> : status.state === 'existing' ? <section class="seller-panel">
     <h1>{t('Your seller profile','आपकी विक्रेता प्रोफ़ाइल')}</h1>{Astro.url.searchParams.get('recovered') === 'business' && <p role="status">{t('Existing profile recovered. No details were replaced.','मौजूदा प्रोफ़ाइल मिल गई। कोई विवरण नहीं बदला गया।')}</p>}<h2>{status.business.displayName}</h2><p>{sellerVerificationLabel(status.business.verificationStatus,language)}</p>
     <p>{t('Use your existing business to manage products and review the verification application. Creating a new profile is unnecessary.','उत्पादों और सत्यापन आवेदन के लिए अपने मौजूदा व्यवसाय का उपयोग करें। नई प्रोफ़ाइल की आवश्यकता नहीं है।')}</p>
+    {status.business.verificationStatus!=='verified'&&status.business.verificationContactPresent===false&&<p class="seller-feedback is-error" role="status">{contactCopy.missing} <a href={`/seller#business-${status.business.id}`}>{contactCopy.edit}</a></p>}
     <a class="button button-primary" href="/seller">{t('Open seller workspace','विक्रेता कार्यक्षेत्र खोलें')}</a> · <a href={`/seller/review?kind=seller&subject=${status.business.id}`}>{t('View business verification','व्यवसाय सत्यापन देखें')}</a>
   </section> : <section class="seller-panel seller-form-panel">
     <span class="section-label dark-label"><span></span>{t('Seller onboarding','विक्रेता पंजीकरण')}</span><h1>{t('Create your seller profile','अपनी विक्रेता प्रोफ़ाइल बनाएँ')}</h1><p>{t('Use your existing Vetit account. Your business begins as pending verification, and all products start as drafts.','अपने मौजूदा वेटिट खाते का उपयोग करें। व्यवसाय का सत्यापन लंबित रहेगा और सभी उत्पाद ड्राफ्ट के रूप में शुरू होंगे।')}</p>
@@ -42,7 +44,7 @@ try {
       <label>{t('Business display name','व्यवसाय का नाम')}<input name="display_name" minlength="2" maxlength="120" required autocomplete="organization" placeholder={t("Your shop or farm name","आपकी दुकान या खेत का नाम")}></label>
       <label>{t('Legal name (optional)','कानूनी नाम (वैकल्पिक)')}<input name="legal_name" maxlength="180" autocomplete="organization-title"></label>
       <label>{t('Business type','व्यवसाय का प्रकार')}<select name="business_type" required><option value="individual">{t('Individual seller','व्यक्तिगत विक्रेता')}</option><option value="company">{t('Company','कंपनी')}</option><option value="farm">{t('Farm or livestock business','खेत या पशुधन व्यवसाय')}</option><option value="other">{t('Other seller','अन्य विक्रेता')}</option></select></label>
-      <p class="seller-form-hint">{t('Email, phone and website are optional public contact details. Do not enter private identity documents here.','ईमेल, फ़ोन और वेबसाइट वैकल्पिक सार्वजनिक संपर्क विवरण हैं। यहाँ निजी पहचान दस्तावेज़ न दें।')}</p>
+      <p class="seller-form-hint">{contactCopy.guidance}</p>
       <label>{t('Public email (optional)','सार्वजनिक ईमेल (वैकल्पिक)')}<input name="public_email" type="email" maxlength="254" autocomplete="email"></label>
       <label>{t('Public phone (optional)','सार्वजनिक फ़ोन (वैकल्पिक)')}<input name="public_phone" type="tel" maxlength="32" autocomplete="tel" placeholder="+91 98765 43210"></label>
       <p class="seller-form-hint">{t('Use 7–15 digits; spaces, brackets and dashes are allowed.','7–15 अंक लिखें; स्पेस, कोष्ठक और डैश स्वीकार हैं।')}</p>

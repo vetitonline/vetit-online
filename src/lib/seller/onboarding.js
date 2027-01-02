@@ -23,6 +23,10 @@ export function normalizeSellerOnboardingDetails(value){
  catch(error){fail(422,error instanceof Error?error.message:'Enter valid business details.');}
  return {display_name:normalized.displayName,legal_name:normalized.legalName??'',business_type:normalized.businessType,public_email:normalized.publicEmail??'',public_phone:normalized.publicPhone??'',website_url:normalized.websiteUrl??''};
 }
+// Contact presence is a prerequisite, not proof of ownership or delivery.
+export function sellerVerificationContactPresent(value){
+ return [value?.public_email,value?.public_phone].some(field=>typeof field==='string'&&field.trim().length>0);
+}
 const validBusinessType=value=>types.has(value)||['clinic','service_provider'].includes(value);
 export function projectSellerOnboardingStatus(value){
  if(!record(value)||!['can_create','existing','review_required'].includes(value.state))fail(503);
@@ -33,7 +37,9 @@ export function projectSellerOnboardingStatus(value){
  const row=value.business;
  if(!record(row)||!isSellerUuid(row.id)||typeof row.displayName!=='string'||row.displayName.trim().length<2||row.displayName.length>120||
     /[\u0000-\u001f\u007f]/.test(row.displayName)||!validBusinessType(row.businessType)||!['pending','verified','rejected'].includes(row.verificationStatus))fail(503);
- return {state:'existing',business:{id:row.id.toLowerCase(),displayName:row.displayName,businessType:row.businessType,verificationStatus:row.verificationStatus}};
+ // Older clients/servers may omit this additive field. Unknown is not missing.
+ if(own(row,'verificationContactPresent')&&typeof row.verificationContactPresent!=='boolean')fail(503);
+ return {state:'existing',business:{id:row.id.toLowerCase(),displayName:row.displayName,businessType:row.businessType,verificationStatus:row.verificationStatus,...(own(row,'verificationContactPresent')?{verificationContactPresent:row.verificationContactPresent}:{})}};
 }
 export function projectSellerOnboardingReceipt(value){
  const status=projectSellerOnboardingStatus(value);
