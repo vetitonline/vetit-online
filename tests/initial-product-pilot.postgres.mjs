@@ -76,10 +76,10 @@ for(const [version,path,rawHash,hostedForm] of additions){
  console.log('INITIAL PRODUCTS PREREQUISITE '+version);
 }
 
-const created=await json(asOwner(`select public.onboard_seller_business_v2(${q(ownerSpec.name)},null,${q(ownerSpec.businessType)},null,null,null);`));
+const created=await json(asOwner(`select public.onboard_seller_business_v2(${q(ownerSpec.name)},null,${q(ownerSpec.businessType)},'initial-product-pilot@example.invalid',null,null);`));
 assert.equal(created.outcome,'created');
 const business=created.businessId;
-const repeat=await json(asOwner(`select public.onboard_seller_business_v2(${q(ownerSpec.name)},null,${q(ownerSpec.businessType)},null,null,null);`));
+const repeat=await json(asOwner(`select public.onboard_seller_business_v2(${q(ownerSpec.name)},null,${q(ownerSpec.businessType)},'initial-product-pilot@example.invalid',null,null);`));
 assert.equal(repeat.outcome,'reused');assert.equal(repeat.businessId,business);
 assert.equal(await sql(`select verification_status from public.businesses where id=${q(business)};`),'pending');
 const revision='a'.repeat(40); // synthetic offline snapshot marker, not a hosted build
@@ -112,7 +112,8 @@ const readWindow=()=>json(anon('select public.read_public_catalogue_window();'))
 assert.equal((await page()).products.length,0);
 await asOwner(`select public.moderation_open('seller',${q(business)});`);
 await attest(await status('seller',business),['content','legal']);
-assert.equal((await decide(await status('seller',business),'screen')).state,'screened');
+const sellerScreen=await decide(await status('seller',business),'screen');
+assert.equal(sellerScreen.state,'screened');assert.deepEqual(sellerScreen.reasons,[],'Seller screening prerequisites');
 await assert.rejects(decide(await status('seller',business),'approve',limited),/Business reviewer permission required/);
 await assert.rejects(decide(await status('seller',business),'approve',unscoped),/Moderator access required|Business reviewer permission required/);
 assert.equal((await decide(await status('seller',business),'approve')).state,'approved');
@@ -144,7 +145,7 @@ for(const entry of plan.entries){
  }
  await attest(await status('product',listing),['content','images','legal']);
  const screened=await decide(await status('product',listing),'screen');
- assert.equal(screened.state,'screened');
+ assert.equal(screened.state,'screened');assert.deepEqual(screened.reasons,[],'Product screening prerequisites: '+entry.key);
  assert.ok(!(await page()).products.some(x=>x.id===listing));
  if(actual.size===0)await assert.rejects(decide(await status('product',listing),'approve',limited),/Business reviewer permission required/);
  assert.equal((await decide(await status('product',listing),'approve')).state,'approved');
