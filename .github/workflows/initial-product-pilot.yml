@@ -1,0 +1,56 @@
+name: Isolated initial product pilot
+on:
+  push:
+    branches:
+      - codex/development-readiness-2026-10-21
+    paths:
+      - '.github/workflows/initial-product-pilot.yml'
+      - 'tests/initial-product-pilot.postgres.mjs'
+      - 'scripts/prepare-test-fixture-drafts.mjs'
+      - 'scripts/test-fixture-scope.mjs'
+      - 'src/lib/seller/catalogue-contract.js'
+      - 'src/lib/seller/validation.js'
+      - 'supabase/test-project/fixtures/marketplace-acceptance-20261228.json'
+      - 'supabase/test-project/releases/vetit-test-20261021-r1/**'
+      - 'supabase/test-project/releases/vetit-onboarding-20261022-r2/**'
+      - 'supabase/test-project/releases/vetit-catalogue-20261022-r1/**'
+      - 'supabase/test-project/releases/provider-pilot-baseline-20261230.json'
+      - 'supabase/test-project/development/20261205104935_test_catalogue_anon_membership_policy_dependencies.sql'
+      - 'supabase/migrations/20261024134913_public_catalogue_page.sql'
+      - 'supabase/migrations/20261024151034_catalogue_indexed_search_cursor.sql'
+      - 'tests/synthetic-supabase-schema.mjs'
+      - 'tests/appointment-postgres-runner.mjs'
+permissions:
+  contents: read
+jobs:
+  product-pilot:
+    if: github.ref == 'refs/heads/codex/development-readiness-2026-10-21'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out exact branch commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Rehearse the seven products in a blank isolated database
+        shell: bash
+        run: |
+          set -euo pipefail
+          pg_bin="$(pg_config --bindir)"
+          cluster="$(mktemp -d "$RUNNER_TEMP/vetit-initial-products.XXXXXX")"
+          export PGPASSWORD="$(openssl rand -hex 24)"
+          umask 077
+          printf '%s\n' "$PGPASSWORD" > "$cluster/password"
+          "$pg_bin/initdb" -D "$cluster/data" --username=vetit_test --auth-local=trust --auth-host=scram-sha-256 --pwfile="$cluster/password"
+          "$pg_bin/pg_ctl" -D "$cluster/data" -l "$cluster/postgres.log" -o "-h 127.0.0.1 -p 53679 -k $cluster" -w start
+          trap '"$pg_bin/pg_ctl" -D "$cluster/data" -m fast -w stop' EXIT
+          "$pg_bin/createdb" -h 127.0.0.1 -p 53679 -U vetit_test vetit_disposable_initial_products_ci
+          export VETIT_INITIAL_PRODUCTS_TEST_DATABASE_URL="postgresql://vetit_test@127.0.0.1:53679/vetit_disposable_initial_products_ci"
+          export VETIT_TEST_PSQL="$pg_bin/psql"
+          "$pg_bin/psql" -X -w -v ON_ERROR_STOP=1 -d "$VETIT_INITIAL_PRODUCTS_TEST_DATABASE_URL" -c 'create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;'
+          node tests/initial-product-pilot.postgres.mjs
