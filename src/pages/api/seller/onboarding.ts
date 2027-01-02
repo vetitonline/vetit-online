@@ -16,7 +16,7 @@ export const GET:APIRoute=async({request,cookies})=>{
  if(auth.state!=='authenticated')return json({apiVersion:1,state:auth.state},auth.state==='unavailable'?503:401);
  const expected=request.headers.get('x-vetit-expected-user');
  if(expected!==null&&expected!==auth.user.id)return json({apiVersion:1,state:'unauthenticated'},401);
- try{return json({apiVersion:1,data:await loadSellerOnboarding(auth.supabase,auth.user.id)});}catch(error){return errorResponse(error);}
+ try{return json({apiVersion:1,data:await loadSellerOnboarding(auth.supabase,auth.user.id,{includeVerificationContact:true})});}catch(error){return errorResponse(error);}
 };
 export const POST:APIRoute=async({request,cookies})=>{
  if(new URL(request.url).search)return json({apiVersion:1,state:'invalid'},400);

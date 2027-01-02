@@ -4,7 +4,7 @@ const fail=status=>{throw new SellerOnboardingError(status);};
 const review=()=>({state:'review_required',business:null});
 /** The verified session is the only owner reference. Do not filter out suspended
  * or removed ownership, which would imply a replacement profile is permitted. */
-export async function loadSellerOnboarding(client,userId){
+export async function loadSellerOnboarding(client,userId,{includeVerificationContact=false}={}){
  if(!isSellerUuid(userId))fail(401);
  const actor=userId.toLowerCase();
  const {data:memberships,error,count}=await client.from('business_memberships')
@@ -16,13 +16,13 @@ export async function loadSellerOnboarding(client,userId){
  if(count!==1||memberships[0].membership_status!=='active')return review();
  const id=memberships[0].business_id.toLowerCase();
  const {data:business,error:businessError}=await client.from('businesses')
-  .select('id,display_name,business_type,verification_status,is_active,archived_at,country_code,public_email,public_phone').eq('id',id).maybeSingle();
+  .select('id,display_name,business_type,verification_status,is_active,archived_at,country_code'+(includeVerificationContact?',public_email,public_phone':'')).eq('id',id).maybeSingle();
  if(businessError)fail(503);
  if(!business||business.id!==id||business.is_active!==true||business.archived_at!==null||business.country_code!=='IN'||
     !['pending','verified','rejected'].includes(business.verification_status))return review();
  // Only the owner-scoped boolean crosses the API boundary, never the contact values.
- if([business.public_email,business.public_phone].some(v=>v!==null&&typeof v!=='string'))fail(503);
- return projectSellerOnboardingStatus({state:'existing',business:{id,displayName:business.display_name,businessType:business.business_type,verificationStatus:business.verification_status,verificationContactPresent:sellerVerificationContactPresent(business)}});
+ if(includeVerificationContact&&[business.public_email,business.public_phone].some(v=>v!==null&&typeof v!=='string'))fail(503);
+ return projectSellerOnboardingStatus({state:'existing',business:{id,displayName:business.display_name,businessType:business.business_type,verificationStatus:business.verification_status,...(includeVerificationContact?{verificationContactPresent:sellerVerificationContactPresent(business)}:{})}});
 }
 /** Uses only the existing v2 transaction. No legacy RPC fallback: an absent
  * migration must fail closed rather than risk duplicate business creation. */
@@ -35,7 +35,7 @@ export async function createSellerOnboarding(client,userId,input){
  });
  if(error)fail(error.code==='42501'?403:['21000','23505','40001','40P01'].includes(error.code)?409:['22023','23514'].includes(error.code)?422:503);
  if(data?.apiVersion!==2||!isSellerUuid(data.businessId)||!['created','reused'].includes(data.outcome))fail(503);
- const status=await loadSellerOnboarding(client,userId);
+ const status=await loadSellerOnboarding(client,userId,{includeVerificationContact:true});
  if(status.state!=='existing'||status.business.id!==data.businessId.toLowerCase())fail(503);
  return projectSellerOnboardingReceipt({...status,outcome:data.outcome});
 }

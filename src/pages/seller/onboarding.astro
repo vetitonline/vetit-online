@@ -21,7 +21,7 @@ try {
   if (auth.state === 'unauthenticated') return Astro.redirect('/login?mode=join&next=%2Fseller%2Fonboarding', 302);
   if (auth.state !== 'authenticated') throw new Error('Seller authentication unavailable.');
   actorId = auth.user.id;
-  status = await loadSellerOnboarding(auth.supabase, actorId);
+  status = await loadSellerOnboarding(auth.supabase, actorId,{includeVerificationContact:true});
 } catch {
   Astro.response.status = 503;
 }

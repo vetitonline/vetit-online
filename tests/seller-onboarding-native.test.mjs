@@ -46,7 +46,7 @@ test('business input uses shared validation and rejects identity, verification, 
 });
 test('ownership state is actor-bound and restricted or multiple owners cannot create replacements',async()=>{
  assert.deepEqual(await server.loadSellerOnboarding(database().client,actor),ready);
- const f=database({members:[member]});assert.deepEqual(await server.loadSellerOnboarding(f.client,actor),existing);
+ const f=database({members:[member]});assert.deepEqual(await server.loadSellerOnboarding(f.client,actor,{includeVerificationContact:true}),existing);
  assert.ok(f.log.some(row=>row[0]==='business_memberships'&&row[1]==='eq'&&row[2]==='profile_id'&&row[3]===actor));
  assert.ok(!f.log.some(row=>row[0]==='business_memberships'&&row[1]==='eq'&&row[2]==='membership_status'));
  for(const options of [{members:[{...member,membership_status:'removed'}]},{members:[member,{...member,business_id:id(4)}]},{members:[member],row:{...businessRow,is_active:false}},{members:[member],row:{...businessRow,verification_status:'suspended'}},{members:[member],row:{...businessRow,archived_at:'2026-12-23'}},{members:[member],row:{...businessRow,country_code:'GB'}}]){
@@ -58,7 +58,7 @@ test('ownership state is actor-bound and restricted or multiple owners cannot cr
 test('owner-scoped contact presence is a boolean only; email or phone satisfies presence, not verification',async()=>{
  for(const [email,phone,expected] of [[null,null,false],['   ','',false],['seller@example.invalid',null,true],[null,'+91 1234567890',true]]){
   const f=database({members:[member],row:{...businessRow,public_email:email,public_phone:phone}});
-  const result=await server.loadSellerOnboarding(f.client,actor);
+  const result=await server.loadSellerOnboarding(f.client,actor,{includeVerificationContact:true});
   assert.equal(result.business.verificationContactPresent,expected);
   assert.equal(result.business.verificationStatus,'pending');
   assert.doesNotMatch(JSON.stringify(result),/example\\.invalid|1234567890|public_email|public_phone/);
@@ -67,6 +67,10 @@ test('owner-scoped contact presence is a boolean only; email or phone satisfies 
  const old={...existing,business:{...existing.business}};
  delete old.business.verificationContactPresent;
  assert.deepEqual(schema.projectSellerOnboardingStatus(old),old,'older API must not fabricate missing contact');
+ const providerOwner=database({members:[member],row:{...businessRow,public_email:undefined,public_phone:undefined}});
+ assert.deepEqual(await server.loadSellerOnboarding(providerOwner.client,actor),old,'provider owner scope keeps the existing projection');
+ assert.ok(!providerOwner.log.some(r=>r[0]==='businesses'&&r[1]==='select'&&r[2].includes('public_email')));
+ await assert.rejects(server.loadSellerOnboarding(providerOwner.client,actor,{includeVerificationContact:true}),'contact-specific read refuses missing columns');
  assert.throws(()=>schema.projectSellerOnboardingStatus({...existing,business:{...existing.business,verificationContactPresent:'false'}}));
  assert.equal(schema.sellerVerificationContactPresent({website_url:'https://example.invalid'}),false);
  assert.equal(schema.sellerVerificationContactPresent({public_phone:'   '}),false);
@@ -183,7 +187,7 @@ for(const platform of ['ios','android'])test('actual native onboarding component
 test('a rejected but still active sole owner can recover the review target without creating a replacement',async()=>{
  const rejected={...existing,business:{...existing.business,verificationStatus:'rejected'}};
  const f=database({members:[member],row:{...businessRow,verification_status:'rejected'}});
- assert.deepEqual(await server.loadSellerOnboarding(f.client,actor),rejected);
+ assert.deepEqual(await server.loadSellerOnboarding(f.client,actor,{includeVerificationContact:true}),rejected);
  assert.throws(()=>schema.projectSellerOnboardingReceipt({...rejected,outcome:'reused'}));
  await assert.rejects(server.createSellerOnboarding(f.client,actor,fields));
  assert.equal(f.log.filter(x=>x[0]==='rpc').length,1);
