@@ -76,10 +76,10 @@ for(const [version,path,rawHash,hostedForm] of additions){
  console.log('INITIAL PRODUCTS PREREQUISITE '+version);
 }
 
-const created=await json(asOwner(`select public.onboard_seller_business_v2(${q(ownerSpec.name)},null,${q(ownerSpec.businessType)},'initial-product-pilot@example.invalid',null,null);`));
+const created=await json(asOwner(`select public.onboard_seller_business_v2(${q(ownerSpec.name)},null,${q(ownerSpec.businessType)},null,null,null);`));
 assert.equal(created.outcome,'created');
 const business=created.businessId;
-const repeat=await json(asOwner(`select public.onboard_seller_business_v2(${q(ownerSpec.name)},null,${q(ownerSpec.businessType)},'initial-product-pilot@example.invalid',null,null);`));
+const repeat=await json(asOwner(`select public.onboard_seller_business_v2(${q(ownerSpec.name)},null,${q(ownerSpec.businessType)},null,null,null);`));
 assert.equal(repeat.outcome,'reused');assert.equal(repeat.businessId,business);
 assert.equal(await sql(`select verification_status from public.businesses where id=${q(business)};`),'pending');
 const revision='a'.repeat(40); // synthetic offline snapshot marker, not a hosted build
@@ -112,6 +112,22 @@ const readWindow=()=>json(anon('select public.read_public_catalogue_window();'))
 assert.equal((await page()).products.length,0);
 await asOwner(`select public.moderation_open('seller',${q(business)});`);
 await attest(await status('seller',business),['content','legal']);
+const incomplete=await decide(await status('seller',business),'screen');
+assert.ok(incomplete.reasons.includes('APPLICATION_INCOMPLETE'));
+await assert.rejects(decide(await status('seller',business),'approve'),/Mandatory screening has not passed/);
+const oldCase=await status('seller',business);
+// Same narrow compare-and-set predicates as the authenticated contact PATCH.
+// No new SQL objects or role grants, no actual contact or notification.
+const addContact=address=>`with changed as (update public.businesses set public_email=${q(address)},public_phone=null where id=${q(business)} and country_code='IN' and is_active and archived_at is null and verification_status='pending' and public_email is null and public_phone is null returning id) select count(*) from changed;`;
+assert.equal(await actor(customer,addContact('forbidden@example.invalid')),'0');
+assert.equal(await asOwner(addContact('initial-product-pilot@example.invalid')),'1');
+assert.equal(await asOwner(addContact('stale-overwrite@example.invalid')),'0');
+assert.equal(await sql(`select verification_status||'|'||public_email from public.businesses where id=${q(business)};`),'pending|initial-product-pilot@example.invalid');
+await assert.rejects(decide(oldCase,'approve'),/Content changed; resubmit/);
+await asOwner(`select public.moderation_open('seller',${q(business)});`);
+assert.notEqual((await status('seller',business)).caseId,oldCase.caseId);
+await attest(await status('seller',business),['content','legal']);
+console.log('PASS authenticated missing-contact correction, foreign owner denial, stale retry refusal and old moderation evidence invalidation');
 const sellerScreen=await decide(await status('seller',business),'screen');
 assert.equal(sellerScreen.state,'screened');assert.deepEqual(sellerScreen.reasons,[],'Seller screening prerequisites');
 await assert.rejects(decide(await status('seller',business),'approve',limited),/Business reviewer permission required/);

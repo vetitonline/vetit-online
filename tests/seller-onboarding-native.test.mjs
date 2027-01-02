@@ -7,6 +7,7 @@ import * as verificationCopy from '../src/lib/seller/verification-copy.js';
 import * as server from '../src/lib/seller/onboarding.server.js';
 import {requestSellerOnboarding} from '../src/lib/seller/onboarding-client.js';
 import {createNativeSellerOnboarding} from '../mobile/src/seller-onboarding.js';
+import * as authToken from '../src/lib/supabase/auth-token.js';
 import * as security from '../src/lib/api/request-security.js';
 import * as jsonBody from '../src/lib/api/json-body.js';
 import {nativeTestApiRejection} from '../src/lib/api/native-test-boundary.ts';
@@ -21,13 +22,21 @@ const existing={state:'existing',business:{id:business,displayName:'Synthetic Fa
 const receipt={...existing,outcome:'created'};
 const member={profile_id:actor,business_id:business,member_role:'owner',membership_status:'active'};
 const businessRow={id:business,display_name:'Synthetic Farm',business_type:'farm',verification_status:'pending',country_code:'IN',is_active:true,archived_at:null,legal_name:'DO_NOT_RETURN',public_email:'sales@example.invalid',public_phone:null};
-function database({members=[],row=businessRow,rpcError=null,receiptOverride=null,afterCreate=true,countOverride}={}){
- let ownership=[...members];const log=[];
+function database({members=[],row=businessRow,rpcError=null,receiptOverride=null,afterCreate=true,countOverride,beforeUpdate,updateError,updateReceipt}={}){
+ let ownership=[...members],record=row?{...row}:null;const log=[];
  const client={from(table){
-  const q={};
-  for(const op of ['select','eq','limit'])q[op]=(...args)=>{log.push([table,op,...args]);return q;};
+  const q={},filters=[];let patch;
+  for(const op of ['select','eq','is','limit'])q[op]=(...args)=>{log.push([table,op,...args]);if(op==='eq'||op==='is')filters.push(args);return q;};
+  q.update=value=>{log.push([table,'update',value]);patch=value;return q;};
   q.then=(resolve,reject)=>Promise.resolve({data:ownership.slice(0,2),count:countOverride??ownership.length,error:null}).then(resolve,reject);
-  q.maybeSingle=async()=>({data:row,error:null});
+  q.maybeSingle=async()=>{
+   if(!patch)return {data:record,error:null};
+   if(beforeUpdate)beforeUpdate(record);
+   if(updateError)return {data:null,error:updateError};
+   if(!record||filters.some(([key,value])=>record[key]!==value))return {data:null,error:null};
+   record={...record,...patch};
+   return {data:updateReceipt??{id:record.id,public_email:record.public_email,public_phone:record.public_phone},error:null};
+  };
   return q;
  },async rpc(name,args){
    log.push(['rpc',name,args]);if(rpcError)return{data:null,error:rpcError};
@@ -93,10 +102,10 @@ function api(auth,client){
  const code=ts.transpileModule(readFileSync(new URL('../src/pages/api/seller/onboarding.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},reportDiagnostics:true});
  assert.deepEqual(code.diagnostics?.filter(d=>d.category===ts.DiagnosticCategory.Error)??[],[]);
  const deps={'../../../lib/supabase/api-auth':{authenticateApiRequest:async()=>auth.value==='authenticated'?{state:auth.value,user:{id:actor},supabase:client}:{state:auth.value}},
-  '../../../lib/api/request-security.js':security,'../../../lib/api/json-body.js':jsonBody,'../../../lib/seller/onboarding.server.js':server};
+  '../../../lib/supabase/auth-token.js':authToken,'../../../lib/api/request-security.js':security,'../../../lib/api/json-body.js':jsonBody,'../../../lib/seller/onboarding.server.js':server};
  const exports={};new Function('require','exports',code.outputText)(name=>{assert.ok(name in deps,name);return deps[name];},exports);return exports;
 }
-const req=(method='GET',path='/api/seller/onboarding',body,headers={})=>new Request(origin+path,{method,headers:{authorization:'Bearer '+token,...(method==='POST'?{'content-type':'application/json'}:{}),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
+const req=(method='GET',path='/api/seller/onboarding',body,headers={})=>new Request(origin+path,{method,headers:{authorization:'Bearer '+token,...(['POST','PATCH'].includes(method)?{'content-type':'application/json'}:{}),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
 test('actual API and device gateway deny unauthorized or cross-site writes, bound body size, and return private no-store receipts',async()=>{
  const f=database(),auth={value:'unauthenticated'},routes=api(auth,f.client),ctx=request=>({request,cookies:{}});
  assert.equal((await routes.GET(ctx(req()))).status,401);
@@ -118,7 +127,8 @@ test('actual API and device gateway deny unauthorized or cross-site writes, boun
   assert.equal(nativeTestApiRejection(new Request(origin+'/api/seller/onboarding',{method,headers:{cookie:'a=b'}}))?.status,401);
   assert.equal(nativeTestApiRejection(req(method,'/api/seller/onboarding?userId='+other))?.status,400);
  }
- assert.equal(nativeTestApiRejection(req('PATCH'))?.status,404);
+ assert.equal(nativeTestApiRejection(req('DELETE'))?.status,404);
+ assert.equal(nativeTestApiRejection(req('PATCH')),undefined);
 });
 test('native client sends explicit verified bearer to Test only and projects just the confirmed status',async()=>{
  const args={apiBaseUrl:origin,testApiOrigin:origin,accessToken:token,expectedUserId:actor};
@@ -239,4 +249,84 @@ test('contact guidance is available in one selected language and native handoff 
  assert.doesNotMatch(verificationCopy.sellerVerificationContactCopy('hi').guidance,/Before verification/);
  const account=readFileSync(new URL('../mobile/src/NativeAccount.tsx',import.meta.url),'utf8');
  assert.match(account,/onEditContact=\{webOrigin===apiOrigin\?businessId=>openWeb\('\/seller#business-'\+businessId\):undefined\}/);
+});
+
+const missing={...existing,business:{...existing.business,verificationContactPresent:false}};
+const missingRow={...businessRow,public_email:null,public_phone:null};
+const correction={businessId:business,public_email:' SALES@example.invalid ',public_phone:''};
+const normalizedCorrection={...correction,public_email:'sales@example.invalid'};
+const contactReceipt={...existing,outcome:'contact_added'};
+const corrections=f=>f.log.filter(x=>x[1]==='update');
+test('contact correction rejects forged, empty, malformed or mixed fields and accepts either public contact',()=>{
+ assert.deepEqual(schema.normalizeSellerContactCorrection(correction),normalizedCorrection);
+ assert.deepEqual(schema.normalizeSellerContactCorrection({businessId:business,public_email:'',public_phone:' +91 98765 43210 '}),{businessId:business,public_email:'',public_phone:'+91 98765 43210'});
+ for(const v of [{...correction,public_email:''},{...correction,public_email:'x'},{...correction,public_phone:'1'},{...correction,businessId:'bad'},{...correction,verification_status:'verified'},{...correction,public_phone:4},{...correction,public_email:'a@example.invalid\n'},{}])assert.throws(()=>schema.normalizeSellerContactCorrection(v));
+});
+test('contact correction only updates missing columns for the exact current pending/rejected owner business',async()=>{
+ for(const verification_status of ['pending','rejected']){
+  const f=database({members:[member],row:{...missingRow,verification_status,public_phone:'  '}});
+  const receipt=await server.correctSellerVerificationContact(f.client,actor,correction);
+  assert.equal(receipt.outcome,'contact_added');assert.equal(receipt.business.verificationStatus,verification_status);assert.equal(receipt.business.verificationContactPresent,true);
+  assert.doesNotMatch(JSON.stringify(receipt),/example.invalid|public_email|public_phone/);
+  assert.deepEqual(corrections(f),[['businesses','update',{public_email:'sales@example.invalid',public_phone:null}]]);
+  for(const expected of [['id',business],['country_code','IN'],['is_active',true],['verification_status',verification_status],['public_phone','  ']])assert.ok(f.log.some(x=>x[0]==='businesses'&&x[1]==='eq'&&x[2]===expected[0]&&x[3]===expected[1]));
+  for(const key of ['archived_at','public_email'])assert.ok(f.log.some(x=>x[0]==='businesses'&&x[1]==='is'&&x[2]===key&&x[3]===null));
+  await assert.rejects(server.correctSellerVerificationContact(f.client,actor,correction),{status:409});assert.equal(corrections(f).length,1);
+  assert.ok(!f.log.some(x=>x[0]==='rpc'));
+ }
+ for(const options of [{members:[]},{members:[{...member,membership_status:'removed'}]},{members:[member,{...member,business_id:id(4)}]},{row:{...missingRow,verification_status:'verified'}},{row:{...missingRow,is_active:false}},{row:{...missingRow,country_code:'GB'}},{row:{...missingRow,public_phone:'+91 1234567890'}}]){
+  const f=database({members:[member],row:missingRow,...options});await assert.rejects(server.correctSellerVerificationContact(f.client,actor,correction));assert.equal(corrections(f).length,0);
+ }
+ const wrong=database({members:[member],row:missingRow});await assert.rejects(server.correctSellerVerificationContact(wrong.client,actor,{...correction,businessId:other}),{status:403});assert.equal(corrections(wrong).length,0);
+});
+test('conditional update cannot overwrite a competing contact, verification decision or claim an unconfirmed receipt',async()=>{
+ for(const beforeUpdate of [row=>row.public_email='existing@example.invalid',row=>row.verification_status='verified',row=>row.is_active=false,row=>row.archived_at='2027-01-01']){
+  const f=database({members:[member],row:missingRow,beforeUpdate});
+  await assert.rejects(server.correctSellerVerificationContact(f.client,actor,correction),{status:409});assert.equal(corrections(f).length,1);
+ }
+ const denied=database({members:[member],row:missingRow,updateError:{code:'42501'}});await assert.rejects(server.correctSellerVerificationContact(denied.client,actor,correction),{status:403});
+ const mismatch=database({members:[member],row:missingRow,updateReceipt:{id:other,public_email:'sales@example.invalid',public_phone:null}});await assert.rejects(server.correctSellerVerificationContact(mismatch.client,actor,correction),{status:503});
+});
+test('actual PATCH route requires matching verified bearer, rejects query/extra body and returns only confirmed contact presence',async()=>{
+ const f=database({members:[member],row:missingRow}),auth={value:'authenticated'},routes=api(auth,f.client);
+ const call=(body=correction,headers={},path='/api/seller/onboarding')=>routes.PATCH({request:req('PATCH',path,body,headers),cookies:{}});
+ for(const [body,headers,path,status] of [[correction,{},undefined,401],[correction,{'x-vetit-expected-user':other},undefined,401],[correction,{'x-vetit-expected-user':actor,'sec-fetch-site':'cross-site'},undefined,403],[correction,{'x-vetit-expected-user':actor,authorization:'',origin},undefined,401],[{...correction,role:'admin'},{'x-vetit-expected-user':actor},undefined,400],[{...correction,public_email:'x'.repeat(3000)},{'x-vetit-expected-user':actor},undefined,413],[correction,{'x-vetit-expected-user':actor},'/api/seller/onboarding?businessId='+other,400]]){
+  assert.equal((await call(body,headers,path)).status,status);
+ }
+ assert.equal(corrections(f).length,0);
+ const response=await call(correction,{'x-vetit-expected-user':actor});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');assert.deepEqual(await response.json(),{apiVersion:1,data:contactReceipt});assert.equal(corrections(f).length,1);
+ assert.equal(nativeTestApiRejection(req('PATCH','/api/seller/onboarding?businessId='+other))?.status,400);
+});
+test('native contact transport PATCH is exact Test-only, no cookies, no unbound or unconfirmed receipt',async()=>{
+ const args={apiBaseUrl:origin,testApiOrigin:origin,accessToken:token,expectedUserId:actor,contactCorrection:correction};
+ const result=await requestSellerOnboarding({...args,fetchImpl:async(url,init)=>{
+  assert.equal(url,origin+'/api/seller/onboarding');assert.equal(init.method,'PATCH');assert.equal(init.credentials,'omit');assert.equal(init.redirect,'error');assert.equal(init.headers['x-vetit-expected-user'],actor);assert.deepEqual(JSON.parse(init.body),normalizedCorrection);
+  return Response.json({apiVersion:1,data:contactReceipt});
+ }});
+ assert.deepEqual(result,contactReceipt);
+ for(const data of [receipt,{...contactReceipt,business:{...existing.business,id:other}},{...contactReceipt,business:missing.business}])await assert.rejects(requestSellerOnboarding({...args,fetchImpl:async()=>Response.json({apiVersion:1,data})}));
+ await assert.rejects(requestSellerOnboarding({...args,details:fields,fetchImpl:()=>assert.fail('must not send mixed write')}));
+ await assert.rejects(requestSellerOnboarding({...args,apiBaseUrl:'https://vetit.online',testApiOrigin:'https://vetit.online',fetchImpl:()=>assert.fail('must not send production')}));
+});
+for(const platform of ['ios','android'])test('actual '+platform+' missing-contact correction reviews and saves in-app without a website handoff',async()=>{
+ const s=session(),writes=[],opened=[];let response=missing;
+ const ui=mountNativeComponent('NativeSellerOnboarding.tsx','NativeSellerOnboarding',{
+  session:s,apiBaseUrl:origin,testApiOrigin:origin,language:'en',onEditContact:id=>opened.push(id)
+ },{'./seller-onboarding.js':{createNativeSellerOnboarding:opts=>createNativeSellerOnboarding({...opts,request:async args=>{if(args.contactCorrection){writes.push(args);response=existing;return contactReceipt;}return response;}})},'../../src/lib/seller/onboarding.js':schema,'../../src/lib/seller/verification-copy.js':verificationCopy},{Platform:{OS:platform}});
+ try{
+  await drainNativeTasks();ui.render();ui.button('Add public business contact').props.onPress();ui.render();
+  ui.button('Review public contact').props.onPress();ui.render();assert.match(ui.text(),/Enter a valid public business email or phone/);
+  ui.input('Public email (optional)','SALES@example.invalid');ui.button('Review public contact').props.onPress();ui.render();
+  assert.match(ui.text(),/sales@example.invalid/);assert.equal(writes.length,0);
+  const confirm=ui.button('Confirm and save contact');confirm.props.onPress();confirm.props.onPress();await drainNativeTasks();ui.render();
+  assert.equal(writes.length,1);assert.deepEqual(writes[0].contactCorrection,normalizedCorrection);assert.match(ui.text(),/Contact saved/);
+  assert.doesNotMatch(ui.text(),/sales@example.invalid/);assert.equal(ui.button('Add public business contact'),undefined);
+  assert.deepEqual(opened,[]);assert.deepEqual(ui.openedLinks,[]);
+  s.change(other);ui.render();confirm.props.onPress();assert.equal(writes.length,1);
+ }finally{ui.unmount();}
+});
+test('uncertain contact write never automatically resends; refresh checks persisted presence only',async()=>{
+ let sent=0,current=missing;const f=controller({request:async args=>{if(args.contactCorrection){sent++;current=existing;throw Error('lost receipt');}return current;}});
+ await f.host.load();assert.equal(f.host.prepareContact(correction),true);await f.host.confirmContact();assert.equal(f.states.at(-1).phase,'uncertain');
+ await f.host.confirmContact();assert.equal(sent,1);await f.host.load();assert.deepEqual(f.states.at(-1).data,existing);assert.equal(f.states.at(-1).receipt,null);assert.equal(f.host.prepareContact(correction),false);f.host.dispose();
 });

@@ -16,6 +16,16 @@ export function assertSingleSellerFields(formData, fields) {
   }
 }
 
+/** Same validation for initial onboarding, web profile edits and contact-only correction. */
+export function sellerPublicContactInput(formData) {
+  assertSingleSellerFields(formData, ['public_email','public_phone']);
+  const publicEmail = String(formData.get('public_email') ?? '').trim().toLowerCase() || null;
+  const publicPhone = String(formData.get('public_phone') ?? '').trim() || null;
+  if (publicEmail && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(publicEmail) || publicEmail.length > 254)) throw new Error('Enter a valid public email address.');
+  if (publicPhone && (!/^\+?[0-9 ()-]{7,32}$/.test(publicPhone) || publicPhone.replace(/\D/g, '').length < 7 || publicPhone.replace(/\D/g, '').length > 15)) throw new Error('Enter a valid public phone number with 7 to 15 digits.');
+  return {publicEmail,publicPhone};
+}
+
 /** @param {FormData} formData @param {string | null} [existingBusinessType] */
 export function sellerBusinessInput(formData, existingBusinessType = null) {
   assertSingleSellerFields(formData, ['display_name', 'legal_name', 'business_type', 'public_email', 'public_phone', 'website_url']);
@@ -23,8 +33,6 @@ export function sellerBusinessInput(formData, existingBusinessType = null) {
   const legalName = String(formData.get('legal_name') ?? '').trim() || null;
   const hasBusinessType = formData.has('business_type');
   const businessType = String(hasBusinessType ? formData.get('business_type') : existingBusinessType ?? 'individual');
-  const publicEmail = String(formData.get('public_email') ?? '').trim().toLowerCase() || null;
-  const publicPhone = String(formData.get('public_phone') ?? '').trim() || null;
   const websiteUrl = String(formData.get('website_url') ?? '').trim() || null;
   const allowedTypes = hasBusinessType
     ? new Set(['individual', 'company', 'farm', 'other'])
@@ -32,8 +40,7 @@ export function sellerBusinessInput(formData, existingBusinessType = null) {
   if (displayName.length < 2 || displayName.length > 120) throw new Error('Enter a business name between 2 and 120 characters.');
   if (legalName && legalName.length > 180) throw new Error('Legal business name must be 180 characters or fewer.');
   if (!allowedTypes.has(businessType)) throw new Error('Choose a valid business type.');
-  if (publicEmail && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(publicEmail) || publicEmail.length > 254)) throw new Error('Enter a valid public email address.');
-  if (publicPhone && (!/^\+?[0-9 ()-]{7,32}$/.test(publicPhone) || publicPhone.replace(/\D/g, '').length < 7 || publicPhone.replace(/\D/g, '').length > 15)) throw new Error('Enter a valid public phone number with 7 to 15 digits.');
+  const {publicEmail,publicPhone}=sellerPublicContactInput(formData);
   if (websiteUrl) {
     if (websiteUrl.length > 2048 || /[\s\u0000-\u001f\u007f]/u.test(websiteUrl)) throw new Error('Website URL must be at most 2048 characters without whitespace or control characters.');
     let parsed;

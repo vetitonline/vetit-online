@@ -1,4 +1,4 @@
-import {isSellerUuid,sellerBusinessInput} from './validation.js';
+import {isSellerUuid,sellerBusinessInput,sellerPublicContactInput} from './validation.js';
 
 export const sellerBusinessTypes=['individual','company','farm','other'];
 const limits={display_name:120,legal_name:180,business_type:32,public_email:254,public_phone:32,website_url:2048};
@@ -26,6 +26,22 @@ export function normalizeSellerOnboardingDetails(value){
 // Contact presence is a prerequisite, not proof of ownership or delivery.
 export function sellerVerificationContactPresent(value){
  return [value?.public_email,value?.public_phone].some(field=>typeof field==='string'&&field.trim().length>0);
+}
+/** Strict missing-contact correction; no names, roles, arbitrary target fields or verification changes. */
+export function normalizeSellerContactCorrection(value){
+ if(!record(value)||Object.keys(value).length!==3||!['businessId','public_email','public_phone'].every(key=>own(value,key))||!isSellerUuid(value.businessId))fail(400,'Invalid business contact request.');
+ for(const key of ['public_email','public_phone']){
+  if(typeof value[key]!=='string'||value[key].length>limits[key]||/[\u0000-\u001f\u007f]/.test(value[key]))fail(422,'Enter valid public business contact details.');
+ }
+ let contact;
+ try{contact=sellerPublicContactInput({get:key=>value[key]??null});}catch(error){fail(422,error instanceof Error?error.message:'Enter valid public business contact details.');}
+ if(!contact.publicEmail&&!contact.publicPhone)fail(422,'Add a public business email or phone.');
+ return {businessId:value.businessId.toLowerCase(),public_email:contact.publicEmail??'',public_phone:contact.publicPhone??''};
+}
+export function projectSellerContactCorrectionReceipt(value,businessId){
+ const status=projectSellerOnboardingStatus(value);
+ if(status.state!=='existing'||status.business.id!==businessId||status.business.verificationContactPresent!==true||value.outcome!=='contact_added')fail(503);
+ return {...status,outcome:'contact_added'};
 }
 const validBusinessType=value=>types.has(value)||['clinic','service_provider'].includes(value);
 export function projectSellerOnboardingStatus(value){

@@ -1,10 +1,10 @@
 import {isSellerUuid} from './validation.js';
-import {normalizeSellerOnboardingDetails,projectSellerOnboardingStatus,projectSellerOnboardingReceipt,sellerVerificationContactPresent,SellerOnboardingError} from './onboarding.js';
+import {normalizeSellerOnboardingDetails,projectSellerOnboardingStatus,projectSellerOnboardingReceipt,sellerVerificationContactPresent,normalizeSellerContactCorrection,projectSellerContactCorrectionReceipt,SellerOnboardingError} from './onboarding.js';
 const fail=status=>{throw new SellerOnboardingError(status);};
 const review=()=>({state:'review_required',business:null});
 /** The verified session is the only owner reference. Do not filter out suspended
  * or removed ownership, which would imply a replacement profile is permitted. */
-export async function loadSellerOnboarding(client,userId,{includeVerificationContact=false}={}){
+async function readSellerOwner(client,userId,includeVerificationContact=false){
  if(!isSellerUuid(userId))fail(401);
  const actor=userId.toLowerCase();
  const {data:memberships,error,count}=await client.from('business_memberships')
@@ -22,7 +22,35 @@ export async function loadSellerOnboarding(client,userId,{includeVerificationCon
     !['pending','verified','rejected'].includes(business.verification_status))return review();
  // Only the owner-scoped boolean crosses the API boundary, never the contact values.
  if(includeVerificationContact&&[business.public_email,business.public_phone].some(v=>v!==null&&typeof v!=='string'))fail(503);
- return projectSellerOnboardingStatus({state:'existing',business:{id,displayName:business.display_name,businessType:business.business_type,verificationStatus:business.verification_status,...(includeVerificationContact?{verificationContactPresent:sellerVerificationContactPresent(business)}:{})}});
+ return {state:'existing',business};
+}
+function ownerStatus(row,includeVerificationContact){
+ if(row.state!=='existing')return projectSellerOnboardingStatus(row);
+ const business=row.business;
+ return projectSellerOnboardingStatus({state:'existing',business:{id:business.id,displayName:business.display_name,businessType:business.business_type,verificationStatus:business.verification_status,...(includeVerificationContact?{verificationContactPresent:sellerVerificationContactPresent(business)}:{})}});
+}
+export async function loadSellerOnboarding(client,userId,{includeVerificationContact=false}={}){
+ return ownerStatus(await readSellerOwner(client,userId,includeVerificationContact),includeVerificationContact);
+}
+/** Existing authenticated column grants and RLS authorize the mutation.
+ * Compare both original empty values and the pending/rejected state in the
+ * UPDATE itself. A competing web/native write cannot be overwritten. */
+export async function correctSellerVerificationContact(client,userId,input){
+ if(!isSellerUuid(userId))fail(401);
+ const requested=normalizeSellerContactCorrection(input);
+ const current=await readSellerOwner(client,userId,true);
+ if(current.state!=='existing'||current.business.id!==requested.businessId)fail(403);
+ const row=current.business;
+ if(!['pending','rejected'].includes(row.verification_status)||sellerVerificationContactPresent(row))fail(409);
+ const values={public_email:requested.public_email||null,public_phone:requested.public_phone||null};
+ let update=client.from('businesses').update(values).eq('id',row.id).eq('country_code','IN').eq('is_active',true).is('archived_at',null).eq('verification_status',row.verification_status);
+ for(const key of ['public_email','public_phone'])update=row[key]===null?update.is(key,null):update.eq(key,row[key]);
+ const {data,error}=await update.select('id,public_email,public_phone').maybeSingle();
+ if(error)fail(error.code==='42501'?403:503);
+ if(!data)fail(409);
+ if(data.id!==row.id||data.public_email!==values.public_email||data.public_phone!==values.public_phone)fail(503);
+ const status=await loadSellerOnboarding(client,userId,{includeVerificationContact:true});
+ return projectSellerContactCorrectionReceipt({...status,outcome:'contact_added'},row.id);
 }
 /** Uses only the existing v2 transaction. No legacy RPC fallback: an absent
  * migration must fail closed rather than risk duplicate business creation. */

@@ -39,7 +39,7 @@ const signedMethods = new Map<string,readonly string[]>([
   ['/api/checkout/quote',['POST']],
   ['/api/checkout/hold',['POST']],
   ['/api/seller/catalogue',['GET','POST']],
-  ['/api/seller/onboarding',['GET','POST']],
+  ['/api/seller/onboarding',['GET','POST','PATCH']],
   ['/api/seller/provider-setup',['GET','POST']],
   ['/api/seller/provider-setup-correction',['GET','PATCH']],
   ['/api/seller/provider-activation',['GET','POST']],
