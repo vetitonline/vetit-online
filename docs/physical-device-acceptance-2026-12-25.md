@@ -64,3 +64,31 @@ The preceding provider correction API/web checkpoint `7691711f4df078016bff3d72ac
 - The official domain support mailbox is a separate business/outreach prerequisite, not proof of corrected Test Auth templates.
 
 After the Test email template gate is resolved and an actual code is accepted, use the new **Retry session check** only if API session verification fails. It must not send another OTP or re-submit the original code. If deliberate local sign-out is needed, use the clear-local-sign-in option and confirm it before starting again. Do not intentionally reproduce a network failure on the owner's phone during the first successful Auth pass; the simulated regression covers that path.
+
+## 2 January 2027 — remaining device acceptance
+
+The latest verified code is `3476ef4c8ce558e61879f4ea55822ea2aa01c2d1`; full commerce CI `53286835258` passed, and the prior isolated product pilot `53286531268` passed. No physical-phone acceptance has been performed against that revision. The 25 December walkthrough remains historical evidence, not a pass for changed surfaces or for both devices.
+
+**Do not repeat completed development, migrations, fixture rehearsals, or email delivery tests.** Both signup and existing-account sign-in mail actually delivered a labelled code option on 28 December; the existing dedicated buyer's email was confirmed and direct isolated Auth session independently verified. That does not prove native typed OTP, current app role, session restoration or sign-out. Do not rewrite both templates or send another email merely to reproduce delivery. Recheck only if evidence of drift or an actual new failure appears.
+
+### Readiness gate before involving the owner
+
+| Gate | Status at this checkpoint | Action |
+|---|---|---|
+| Shared revision and development CI | Verified | Reconcile the clean laptop checkout and native/API build against the chosen verified source revision; no reset or overwriting. |
+| Private Test recovery | Blocked; 28 December recovery expired | Authorized operator takes a new encrypted private Test export and verifies its isolated restore using the existing recovery runbook. |
+| Protected web and device-reachable Test API | Unverified for chosen revision | Obtain separate approval for exact Test deployment/configuration; run the existing one-shot configuration/runtime diagnostics. Do not disable Preview protection. |
+| Initial fictional marketplace products | Blocked | Review the exact seven-product seller/contact, independently scoped reviewer and six missing moderation-policy proposal; after recovery, exact Test-only approval, and identity/role checks, use the existing workflows to upload and publish seven sample products. Preserve the unrelated business/two existing policies; verify real image bytes. |
+| Service provider and availability | Blocked separately | Complete approved provider workflow, role/category/slot prerequisites and independent publication/readback. Do not seed fake visible data or delay the already prepared product-only pilot on this prerequisite. |
+| Actual device sessions | Pending | After matching Test runtime and browser smoke, use the existing Expo bundle and accounts on both phones. Verify fresh existing-account typed OTP only when a device session actually needs it; never resend merely to reconfirm delivery. |
+
+### Owner session (target 30–45 minutes combined, after readiness)
+
+1. Browser first (assistant/operator): verify matching web and API runtime, approved fixture data and private role boundaries. No device setup until these are known good.
+2. One matching Expo Test bundle for existing iPhone and Android. Check the revision label and same Test API on both. Avoid account recreation, unnecessary reinstall/QR loops and duplicate initial Home/tab walkthroughs. Only recheck changed interfaces or an observed problem.
+3. Buyer on both: type a fresh OTP only if needed on that device, independently verify account/API role, relaunch, and verify sign-out clears private state. Use Retry session check after successful OTP if needed, not another email. Use known approved pet and livestock listings to check image, price, animal/category filters, detail and cart/checkout preview without purchase.
+4. Seller on both (separate approved existing role): check owner-only onboarding/contact UI, status/readback, known SKU stock visibility if an approved stock fixture exists, and no stale/foreign data after exit. A contact save is a separately scoped Test write: if approved, perform it once against an eligible blank-contact synthetic draft, verify the receipt and readback on the second device; otherwise inspect only. Do not create duplicate businesses or deliberately overwrite an existing contact.
+5. Services: when published Test fixtures exist, check exact city/PIN, category, provider details, and availability read-only. If service readiness is still blocked, complete the product-only pilot/acceptance when ready and defer only the service slice; do not repeat the product pass just for services. No booking mutation.
+6. Record one outcome per role, journey, platform and revision (pass/fail/blocked/not run), without private screenshots or tokens. Revisit failures only after resolving them. Payments, refunds, actual bookings, order creation and live operations are not authorized by this checklist. Release acceptance requires the separately approved remaining scope; this session is not production launch approval.
+
+No physical testing slot is booked. The owner can keep both phones available when notified of actual readiness; no immediate phone action is needed.
