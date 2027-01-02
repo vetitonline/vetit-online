@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import * as status from '../src/lib/api/test-runtime-status.js';
 import {nativeTestApiRejection} from '../src/lib/api/native-test-boundary.ts';
-import {probeTestRuntime,testRuntimeExitCode} from '../scripts/check-test-runtime.mjs';
+import * as formDocumentSecurity from '../src/lib/api/form-document-security.js';
+import {probeTestRuntime,testRuntimeExitCode,parseTestRuntimeArgs} from '../scripts/check-test-runtime.mjs';
 import {cleanCheckoutRevision} from '../scripts/test-build-revision.mjs';
 import {testApiBuildEnvironment} from '../scripts/build-native-test-api.mjs';
 
@@ -20,7 +21,7 @@ const response=(body,code=200,rev=revision)=>Response.json(body,{status:code,hea
 function middleware({enabled=true,baked=revision,provider=revision,selectedConfig=config}={}){
  const source=readFileSync(new URL('../src/middleware.ts',import.meta.url),'utf8').replaceAll('import.meta.env','buildEnv');
  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const deps={'astro:middleware':{defineMiddleware:fn=>fn},'./lib/auth/navigation.js':{isProtectedPath:()=>false},'./lib/api/native-test-boundary':{nativeTestApiRejection},'./lib/supabase/config':{getSupabasePublicConfig:()=>selectedConfig},'./lib/api/test-runtime-status.js':status};
+ const deps={'astro:middleware':{defineMiddleware:fn=>fn},'./lib/auth/navigation.js':{isProtectedPath:()=>false},'./lib/api/form-document-security.js':formDocumentSecurity,'./lib/api/native-test-boundary':{nativeTestApiRejection},'./lib/supabase/config':{getSupabasePublicConfig:()=>selectedConfig},'./lib/api/test-runtime-status.js':status};
  const exports={};
  new Function('require','exports','process','buildEnv',js)(name=>{assert.ok(deps[name],name);return deps[name];},exports,{env:{VETIT_NATIVE_TEST_API_ONLY:String(enabled),VERCEL_GIT_COMMIT_SHA:provider}},{VETIT_TEST_BUILD_REVISION:baked});
  return exports.onRequest;
@@ -33,8 +34,8 @@ function fixture(options={}){
   assert.equal(target.origin,origin);assert.equal(init.credentials,'omit');assert.equal(init.method,'GET');assert.equal(init.redirect,'error');assert.equal(init.cache,'no-store');assert.equal(init.headers.authorization,undefined);
   const request=new Request(url,{method:init.method,headers:init.headers});
   return run({request,url:target},async()=>{
-   if(target.pathname==='/api/catalog')return response(cat);
-   if(target.pathname==='/api/catalog/window')return response(window);
+   if(target.pathname==='/api/catalog')return response(options.pageProduct?{...cat,products:[options.pageProduct],pagination:{...cat.pagination,total:1}}:cat);
+   if(target.pathname==='/api/catalog/window')return response(options.windowProduct?{...window,products:[options.windowProduct]}:window);
    if(target.pathname==='/api/services')return response(services);
    throw Error('Private/admin handler reached!');
   });
@@ -140,7 +141,7 @@ test('public runtime success does not schedule device acceptance when sample dat
   };
   const r=await probeTestRuntime({expectedRevision:revision,fetchImpl});
   const ready=productPage&&productWindow&&servicePage;
-  assert.equal(r.runtimeVerified,true,JSON.stringify(r));assert.equal(r.populatedSamplesVerified,ready);
+  assert.equal(r.runtimeVerified,true,JSON.stringify(r));assert.equal(r.populatedSamplesVerified,ready);assert.equal(r.scope,'full');assert.equal(r.serviceScopeIncluded,true);assert.equal(r.selectedRuntimeVerified,true);assert.equal(r.selectedSamplesVerified,ready);
   assert.equal(r.nextAction,ready?'verify_exact_fixtures_auth_and_matching_builds':'prepare_approved_test_fixtures');
   assert.equal(testRuntimeExitCode(r),ready?0:3);
   assert.deepEqual(r.publicSamples,{catalogue:productPage?'sample_present':'empty_sample',catalogueWindow:productWindow?'sample_present':'empty_sample',services:servicePage?'sample_present':'empty_sample'});
@@ -150,4 +151,47 @@ test('public runtime success does not schedule device acceptance when sample dat
  const blocked=fixture({enabled:false}),r=await probeTestRuntime({expectedRevision:revision,fetchImpl:blocked.fetchImpl});
  assert.equal(testRuntimeExitCode(r),2);assert.equal(r.nextAction,'resolve_runtime_blockers');assert.equal(r.populatedSamplesVerified,false);
  assert.deepEqual(r.publicSamples,{catalogue:'not_verified',catalogueWindow:'not_verified',services:'not_verified'});assert.equal(blocked.calls.length,1);
+});
+
+test('the explicitly selected product-only runtime checks both catalogues and all four private boundaries without any service query',async()=>{
+ const product={id:'synthetic-product',slug:'synthetic-product',title:'Synthetic bowl',description:'Fixture',
+  category:'Category',categorySlug:'category',categoryId:'category',sellerName:'Synthetic seller',species:['dogs'],
+  priceMinor:49900,priceIsFrom:false,currencyCode:'INR',imageUrl:null,imageAlt:null};
+ const scope='initial-products';
+ for(const [page,window] of [[true,true],[false,true],[true,false],[false,false]]){
+  const f=fixture({pageProduct:page?product:null,windowProduct:window?product:null});
+  const r=await probeTestRuntime({expectedRevision:revision,fetchImpl:f.fetchImpl,scope});
+  assert.deepEqual(f.calls,['/api/test-readiness','/api/catalog','/api/catalog/window','/admin','/api/auth/otp','/api/moderation-session','/api/buyer/orders']);
+  assert.equal(r.scope,scope);assert.equal(r.serviceScopeIncluded,false);assert.equal(r.selectedRuntimeVerified,true);
+  assert.equal(r.selectedSamplesVerified,page&&window);assert.equal(testRuntimeExitCode(r),page&&window?0:3);
+  assert.equal(r.nextAction,page&&window?'verify_exact_product_fixtures_auth_and_matching_builds':'prepare_approved_product_fixtures');
+  assert.equal(r.publicSamples.services,'not_verified');
+  for(const key of ['runtimeVerified','populatedSamplesVerified','exactFixturesVerified','protectedBrowserVerified','nativeBundleVerified','physicalDeviceVerified','authenticatedRoleVerified'])assert.equal(r[key],false,key);
+  assert.doesNotMatch(JSON.stringify(r),/Synthetic bowl|Synthetic seller|synthetic-product/);
+ }
+});
+
+test('product-only mode still blocks old metadata, stale catalogue and unauthorized boundary responses',async()=>{
+ const scope='initial-products';
+ const stale=fixture({baked:old,provider:old});
+ let r=await probeTestRuntime({expectedRevision:revision,fetchImpl:stale.fetchImpl,scope});
+ assert.deepEqual(stale.calls,['/api/test-readiness']);assert.equal(r.selectedRuntimeVerified,false);assert.equal(testRuntimeExitCode(r),2);
+ const f=fixture();
+ r=await probeTestRuntime({expectedRevision:revision,scope,fetchImpl:(url,init)=>new URL(url).pathname==='/api/buyer/orders'?response({private:'no disclosure'},200):f.fetchImpl(url,init)});
+ assert.equal(r.selectedRuntimeVerified,false);assert.equal(r.selectedSamplesVerified,false);assert.equal(testRuntimeExitCode(r),2);
+ assert.ok(r.checks.some(x=>x.name==='orders_boundary'&&x.reason==='unexpected_boundary_status'));
+ assert.doesNotMatch(JSON.stringify(r),/no disclosure/);
+ const g=fixture();
+ r=await probeTestRuntime({expectedRevision:revision,scope,fetchImpl:(url,init)=>new URL(url).pathname==='/api/catalog/window'?response(window,200,old):g.fetchImpl(url,init)});
+ assert.equal(r.selectedRuntimeVerified,false);assert.equal(testRuntimeExitCode(r),2);
+ assert.ok(r.checks.some(x=>x.name==='catalogue_window'&&x.reason==='response_revision_mismatch'));
+});
+
+test('scope is explicit, default remains full, malformed or broadened arguments stop before network',async()=>{
+ assert.equal(parseTestRuntimeArgs([]),'full');
+ assert.equal(parseTestRuntimeArgs(['--scope=initial-products']),'initial-products');
+ for(const args of [['initial-products'],['--scope=full'],['--scope=expanded'],['--scope=initial-products','--scope=initial-products'],['--scope=initial-products','--host=https://vetit.online']])assert.throws(()=>parseTestRuntimeArgs(args));
+ await assert.rejects(()=>probeTestRuntime({expectedRevision:revision,scope:'whatever',fetchImpl:()=>assert.fail()}));
+ assert.equal(testRuntimeExitCode({scope:'initial-products',serviceScopeIncluded:true,selectedRuntimeVerified:true,selectedSamplesVerified:true}),2);
+ assert.equal(testRuntimeExitCode({scope:'unknown',runtimeVerified:true,populatedSamplesVerified:true}),2);
 });
